@@ -50,6 +50,11 @@ test("the served shell renders the dark theme it was designed in", () => {
   assert.match(html, /<html[^>]*class="[^"]*dark/, "el oscuro va activo, no el claro por defecto");
 });
 
+test("the version is stamped before building, never one behind", () => {
+  const pkg = JSON.parse(readFileSync(join(pwaDir, "..", "client", "package.json"), "utf8"));
+  assert.match(pkg.scripts.predeploy, /stamp/, "npm corre predeploy solo, antes del build");
+});
+
 test("the deploy keeps the shared grouping source the backend tests pin", () => {
   assert.ok(existsSync(join(pwaDir, "group.js")), "group.js sigue en pwa/");
 });
