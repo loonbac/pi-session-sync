@@ -37,3 +37,33 @@ export function groupByProject(sessions) {
   }
   return [...groups.values()];
 }
+
+/**
+ * PORT spaces with their pi sessions inside, matched by exact cwd.
+ *
+ * A pi session belongs to the space holding a tab with the same cwd — the
+ * same directory, not a sibling or a prefix, because sibling checkouts are
+ * different projects that happen to share a name stem. A space with no pi
+ * sessions is still listed, empty: it is open in PORT either way. Sessions no
+ * PORT tab covers fall back to their own project groups, so nothing vanishes
+ * when PORT is closed or a session lives outside every space.
+ */
+export function joinSpacesWithSessions(portSpaces, piSessions) {
+  const unmatched = [...(piSessions || [])];
+  const result = (portSpaces || []).map((space) => {
+    const tabCwds = new Set((space.tabs || []).map((tab) => tab.cwd).filter(Boolean));
+    const mine = [];
+    const rest = [];
+    for (const session of unmatched) {
+      if (session.cwd && tabCwds.has(session.cwd)) mine.push(session);
+      else rest.push(session);
+    }
+    unmatched.length = 0;
+    unmatched.push(...rest);
+    return { ...space, piSessions: mine };
+  });
+  for (const group of groupByProject(unmatched)) {
+    result.push({ name: group.name, tabs: [], piSessions: group.sessions });
+  }
+  return result;
+}
