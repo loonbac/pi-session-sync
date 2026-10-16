@@ -10,6 +10,7 @@ import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject } from "../../pwa/group.js";
+import { pickPrefetchIds, prefetchThreads, shouldPrefetchConnection } from "./lib/prefetch";
 
 type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error";
 
@@ -141,6 +142,42 @@ function App() {
     const timer = setInterval(() => void refresh(), 5000);
     return () => clearInterval(timer);
   }, [token, refresh]);
+
+  useEffect(() => {
+    // Idle prefetch: warm ./thread for unopened sessions without touching
+    // visible state. Respects data-saver and 2g-class links; failures vanish.
+    if (!token || selectedId) return;
+    const ids = groups.flatMap((group) => group.sessions.map((s) => s.sessionId));
+    const targets = pickPrefetchIds(ids, selectedId);
+    if (targets.length === 0) return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (!shouldPrefetchConnection(conn)) return;
+    let cancelled = false;
+    const run = () => {
+      if (cancelled || document.visibilityState === "hidden") return;
+      void prefetchThreads(async (id) => {
+        const params = new URLSearchParams({ sessionId: id });
+        const response = await fetch(`./thread?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!response.ok) throw new Error(`http ${response.status}`);
+        await response.json().catch(() => {});
+      }, targets);
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (h: number) => void });
+    let handle: number | undefined;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    if (ric.requestIdleCallback) {
+      handle = ric.requestIdleCallback(run, { timeout: 4000 });
+    } else {
+      fallback = setTimeout(run, 1500);
+    }
+    return () => {
+      cancelled = true;
+      if (handle !== undefined) ric.cancelIdleCallback?.(handle);
+      if (fallback !== undefined) clearTimeout(fallback);
+    };
+  }, [token, groups, selectedId]);
 
   useEffect(() => {
     // The phone resumes the PWA without navigating, so without this it would
