@@ -69,7 +69,11 @@
 import { groupByProject, joinSpacesWithSessions } from "./group.js";
 
 const params = new URLSearchParams(location.search);
-const token = params.get("token") || "";
+let token = params.get("token") || "";
+try {
+  if (token) localStorage.setItem("piToken", token);
+  else token = localStorage.getItem("piToken") || "";
+} catch (e) { /* sin almacenamiento se sigue con lo que trajo la URL */ }
 const spacesEl = document.getElementById("spaces");
 const detailEl = document.getElementById("detail");
 const statusEl = document.getElementById("status");
@@ -118,7 +122,22 @@ async function tick() {
 }
 
 if (!token) {
-  statusEl.textContent = "falta ?token= — es el mismo token del daemon (PI_SYNC_TOKEN)";
+  statusEl.textContent = "pega tu token una vez — queda guardado en este teléfono";
+  const box = document.createElement("input");
+  box.type = "password";
+  box.placeholder = "pega tu token";
+  box.setAttribute("autocomplete", "off");
+  spacesEl.appendChild(box);
+  const save = document.createElement("button");
+  save.textContent = "guardar";
+  save.onclick = () => {
+    token = box.value.trim();
+    if (!token) return;
+    try { localStorage.setItem("piToken", token); } catch (e) {}
+    box.remove();
+    save.remove();
+    void tick();
+  };
 } else {
   void tick();
 }
