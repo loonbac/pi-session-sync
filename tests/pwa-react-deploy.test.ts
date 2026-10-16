@@ -33,6 +33,13 @@ test("the deployed worker precaches exactly the built assets, never the API", ()
   assert.match(sw, /pi-chat-v\d+/, "versión propia que jubila las anteriores");
 });
 
+test("the document goes to the network first, so deploys arrive alone", () => {
+  const sw = deployed("sw.js");
+  assert.match(sw, /mode.*navigate|navigate/, "las navegaciones se detectan");
+  assert.match(sw, /network/i, "el documento se pide a la red primero");
+  assert.match(sw, /catch|fallback|offline/i, "y sin red cae al caché, no a un error");
+});
+
 test("the deploy keeps the shared grouping source the backend tests pin", () => {
   assert.ok(existsSync(join(pwaDir, "group.js")), "group.js sigue en pwa/");
 });

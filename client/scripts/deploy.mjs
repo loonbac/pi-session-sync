@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
-const WORKER_VERSION = "pi-chat-v1";
+const WORKER_VERSION = "pi-chat-v2";
 const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health"];
 
 function workerSource(shellFiles) {
@@ -54,6 +54,22 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const path = new URL(event.request.url).pathname;
   if (API_PATHS.some((api) => path === api || path.endsWith(api))) return;
+  // The document (navigations, /, index.html) goes to the network first so a
+  // deploy arrives by just opening the app; without a connection it falls
+  // back to the last cached copy. Hashed assets are immutable and stay
+  // cache-first.
+  if (event.request.mode === "navigate" || path === "/" || path.endsWith("/index.html")) {
+    event.respondWith(
+      fetch(event.request)
+        .then((fresh) => {
+          const copy = fresh.clone();
+          caches.open(VERSION).then((cache) => cache.put(event.request, copy));
+          return fresh;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
   event.respondWith(caches.match(event.request).then((hit) => hit ?? fetch(event.request)));
 });
 `;
