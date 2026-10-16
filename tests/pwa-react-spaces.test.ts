@@ -67,6 +67,13 @@ test("the app never bounces outside its edges", () => {
   assert.match(main, /overflow-y-auto/, "la lista hace scroll adentro, no en el body");
 });
 
+test("the app looks for updates and offers one-tap reload", () => {
+  const main = source("main.tsx");
+  assert.match(main, /registration\.update|\.update\(\)/, "busca worker nuevo al volver y cada tanto");
+  assert.match(main, /controllerchange/, "detecta cuando toma control otro worker");
+  assert.match(main, /Actualizar|reload/, "y actualizar es un toque, no un ritual");
+});
+
 test("live sessions render as Task Rows grouped by project", () => {
   const main = source("main.tsx");
   assert.match(main, /TaskRows/, "las sesiones se pintan con Task Rows");

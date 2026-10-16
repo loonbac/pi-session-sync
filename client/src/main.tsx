@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useState } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
@@ -68,6 +68,22 @@ function toRow(session: SessionSnapshot): TaskRow {
   };
 }
 
+let cleanupUpdateFlow = () => {};
+
+function UpdatePill() {
+  return (
+    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50">
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="flex h-11 w-full items-center justify-center rounded-full bg-ink text-[15px] font-medium text-canvas shadow-card enabled:active:opacity-80"
+      >
+        Nueva versión lista — Actualizar
+      </button>
+    </div>
+  );
+}
+
 function App() {
   const [token, setToken] = useState(readToken);
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
@@ -89,6 +105,8 @@ function App() {
 
   const visualHeight = useVisualHeight();
   const rootStyle = visualHeight ? { height: visualHeight } : undefined;
+  const [updateReady, setUpdateReady] = useState(false);
+  const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -124,8 +142,36 @@ function App() {
   }, [token, refresh]);
 
   useEffect(() => {
+    // The phone resumes the PWA without navigating, so without this it would
+    // keep the installed shell forever: look for a new worker when returning
+    // and every 15 minutes. When it takes control, reload only while hidden;
+    // in use, offer one-tap Actualizar instead of yanking the screen.
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      const onControllerChange = () => {
+        if (document.visibilityState === "hidden") window.location.reload();
+        else setUpdateReady(true);
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+      navigator.serviceWorker
+        .register("./sw.js")
+        .then((registration) => {
+          registrationRef.current = registration;
+          const check = () => void registration.update().catch(() => {});
+          const onVisible = () => {
+            if (document.visibilityState === "visible") check();
+          };
+          document.addEventListener("visibilitychange", onVisible);
+          const timer = setInterval(check, 15 * 60 * 1000);
+          cleanupUpdateFlow = () => {
+            document.removeEventListener("visibilitychange", onVisible);
+            clearInterval(timer);
+          };
+        })
+        .catch(() => {});
+      return () => {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+        cleanupUpdateFlow();
+      };
     }
     let wakeLock: { release: () => Promise<void> } | null = null;
     const keepAwake = async () => {
@@ -194,6 +240,7 @@ function App() {
   if (selected) {
     return (
       <main>
+        {updateReady && <UpdatePill />}
         <ChatView
           sessionId={selected.sessionId}
           name={selected.name}
@@ -211,6 +258,7 @@ function App() {
       className="flex h-dvh flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
       style={rootStyle}
     >
+      {updateReady && <UpdatePill />}
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
         <div className="rounded-card bg-surface p-4 shadow-card">
