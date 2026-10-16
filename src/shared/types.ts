@@ -1,0 +1,46 @@
+/**
+ * What one live Pi session publishes about itself, and what the PWA reads.
+ *
+ * Every field is observed, never invented: the extension reads its own session
+ * (id, name, cwd, model, activity) and reports it. A session the daemon never
+ * heard from simply is not in the aggregate.
+ */
+export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error";
+
+export interface SessionApproval {
+  /** Stable id of the pending question or consent inside the session. */
+  id: string;
+  /** What is waiting: a question, a choice, or a consent. */
+  kind: string;
+  /** One line for the phone screen, written by the session that asks. */
+  summary: string;
+  /** When it was asked, in milliseconds. */
+  askedAt: number;
+}
+
+export interface SessionPublish {
+  app: "pi-session-sync";
+  sessionId: string;
+  name: string;
+  cwd: string;
+  provider: string;
+  model: string;
+  activity: SessionActivity;
+  /** When the session started, in seconds. One clock per session. */
+  startedAt: number;
+  /** What this session is currently waiting on the user for. */
+  approvals: SessionApproval[];
+  /** When the user last started work here, in milliseconds. Foreground signal. */
+  lastPromptAtMs?: number;
+}
+
+export interface SessionSnapshot extends SessionPublish {
+  /** When the daemon last heard from this session, in milliseconds. */
+  lastSeen: number;
+}
+
+export interface SessionAggregate {
+  sessions: SessionSnapshot[];
+  /** Live subagents across this machine, counted from their task records. */
+  subagents: number;
+}
