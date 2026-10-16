@@ -6,7 +6,10 @@
  * list would show sessions that already closed, which is exactly the lie this
  * PWA exists to avoid.
  */
-const VERSION = "pi-sync-v1";
+// v1 stuck early phones on the original shell (cache-first, never revalidated),
+// so every shell change ships a new version and the activate handler below
+// deletes the old cache. Bump this whenever the shell changes.
+const VERSION = "pi-sync-v2";
 
 const SHELL = [
   "./",

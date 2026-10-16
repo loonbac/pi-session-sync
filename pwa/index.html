@@ -139,12 +139,24 @@ function showTokenBox(message) {
     return;
   }
   statusEl.textContent = message;
+  const card = document.createElement("div");
+  card.className = "space";
+  card.id = "logincard";
+  const heading = document.createElement("h2");
+  heading.textContent = "Tus sesiones";
+  card.appendChild(heading);
+  const help = document.createElement("p");
+  help.textContent = "Pega tu token de sesiones — queda guardado en este teléfono y no se pide más. Solo abre tus sesiones; el token PORT es opcional y vive en su panel.";
+  card.appendChild(help);
+  const label = document.createElement("label");
+  label.textContent = "Token de sesiones";
   const box = document.createElement("input");
   box.id = "tokenbox";
   box.type = "password";
   box.placeholder = "pega tu token de sesiones";
   box.setAttribute("autocomplete", "off");
-  spacesEl.appendChild(box);
+  label.appendChild(box);
+  card.appendChild(label);
   const save = document.createElement("button");
   save.id = "tokensave";
   save.textContent = "guardar";
@@ -152,10 +164,11 @@ function showTokenBox(message) {
     token = box.value.trim();
     if (!token) return;
     try { localStorage.setItem("piToken", token); } catch (e) {}
-    box.remove();
-    save.remove();
+    card.remove();
     void tick();
   };
+  card.appendChild(save);
+  spacesEl.appendChild(card);
 }
 if (!token) {
   showTokenBox("pega tu token una vez — abre tus sesiones (distinto del token PORT, que es opcional)");
@@ -235,6 +248,17 @@ async function refresh() {
     (subagents > 0 ? " · " + subagents + " subagentes" : "");
 
   spacesEl.innerHTML = "";
+  if (groups.length === 0) {
+    const help = document.createElement("div");
+    help.className = "space";
+    const heading = document.createElement("h2");
+    heading.textContent = "Sin sesiones publicando";
+    help.appendChild(heading);
+    const body = document.createElement("p");
+    body.textContent = "Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi para que aparezcan aquí: cargan el aviso al arrancar.";
+    help.appendChild(body);
+    spacesEl.appendChild(help);
+  }
   for (const group of groups) {
     const box = document.createElement("div");
     box.className = "space";

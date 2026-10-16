@@ -34,3 +34,15 @@ test("the shell registers the worker and retries the aggregate with backoff", ()
   assert.match(html, /setInterval|setTimeout/, "la shell reintenta sola");
   assert.match(html, /reintentando|reconnect|retry/i, "y lo dice en la pantalla, no en silencio");
 });
+
+test("the worker version moved past the stuck v1 cache", () => {
+  const source = sw();
+  assert.ok(!source.includes('"pi-sync-v1"'), "v1 dejó teléfonos con la primera cáscara para siempre");
+  assert.match(source, /pi-sync-v\d+/, "la versión existe y cambia");
+});
+
+test("an empty aggregate guides instead of going mute", () => {
+  const html = shell();
+  assert.match(html, /reinicia tus sesiones/i, "dice qué hacer cuando no publica nadie");
+  assert.match(html, /token funciona|token est[aá] bien/i, "separa token bueno de lista vacía");
+});
