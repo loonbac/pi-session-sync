@@ -21,3 +21,12 @@ test("markdown keeps lists and long tokens inside the bubble", () => {
   assert.match(html, /<ul>/, "listas con viñetas");
   assert.match(html, /5B1D0767/, "tokens largos se conservan íntegros");
 });
+
+test("when complete entry arrives, escape-first markdown handles formatted blocks cleanly", () => {
+  const completeText = "Aquí está el resultado:\n```ts\nconst x = 42;\n```\n*listo*";
+  const html = renderMarkdown(completeText);
+  assert.match(html, /<pre><code>const x = 42;<\/code><\/pre>/, "bloque de código delimitado");
+  assert.match(html, /<em>listo<\/em>/, "énfasis de markdown");
+  assert.match(html, /<p>Aquí está el resultado:<\/p>/, "párrafo formateado");
+});
+

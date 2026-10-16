@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
+import {
+  getPollIntervalMs,
+  isSessionActive,
+  partitionThreadEntries,
+  shouldReduceMotion
+} from "./lib/streaming";
 
 /**
  * Session text rendered as readable markdown. The raw text is escaped
@@ -27,12 +33,49 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
   );
 }
 
+/**
+ * Assistant live partial rendered as plain text with a caret.
+ * Incoming deltas resolve softly with blur-resolve from motion.css.
+ * Once complete, the parent drops the partial and fixes escape-first markdown
+ * with zero flicker.
+ */
+export function StreamingWords({ text }: { id?: string; text: string }) {
+  const reduceMotion = shouldReduceMotion();
+  const prevLenRef = useRef(0);
+  const prevTextRef = useRef("");
+
+  let stable = text;
+  let delta = "";
+
+  if (!reduceMotion && text.length > prevLenRef.current && text.startsWith(prevTextRef.current)) {
+    stable = text.slice(0, prevLenRef.current);
+    delta = text.slice(prevLenRef.current);
+  } else if (!reduceMotion && prevLenRef.current === 0) {
+    stable = "";
+    delta = text;
+  }
+
+  useEffect(() => {
+    prevLenRef.current = text.length;
+    prevTextRef.current = text;
+  }, [text]);
+
+  return (
+    <div className="min-w-0 max-w-full text-[14px] leading-[1.45] [overflow-wrap:anywhere] whitespace-pre-wrap">
+      <span>{stable}</span>
+      {delta ? <span className="blur-resolve inline-block">{delta}</span> : null}
+      <span className="stream-caret is-streaming" aria-hidden="true" />
+    </div>
+  );
+}
+
 export interface ChatEntry {
   id: string;
-  timestamp: string;
+  timestamp?: string;
   role: "user" | "assistant" | "note";
   text: string;
   thinking?: string;
+  partial?: boolean;
 }
 
 async function fetchThread(token: string, sessionId: string, since?: string): Promise<ChatEntry[]> {
@@ -77,6 +120,10 @@ export default function ChatView({
   onBack: () => void;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [partialEntry, setPartialEntry] = useState<ChatEntry | null>(null);
+  const [isDocVisible, setIsDocVisible] = useState(() =>
+    typeof document !== "undefined" ? document.visibilityState !== "hidden" : true
+  );
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const [sendState, setSendState] = useState<
@@ -91,42 +138,77 @@ export default function ChatView({
   const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
   useScrollLock(isKeyboardVisible);
 
+  const pollInterval = getPollIntervalMs({
+    visible: isDocVisible,
+    active: isSessionActive(activity),
+    hasPartial: Boolean(partialEntry)
+  });
+
+  const mountedRef = useRef(true);
   useEffect(() => {
-    setEntries([]);
-    setError("");
-    cursor.current = undefined;
-    let alive = true;
-    const load = async (initial: boolean) => {
-      if (!alive || document.visibilityState === "hidden") return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const load = useCallback(
+    async (initial: boolean) => {
+      if (!mountedRef.current) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       try {
         const fresh = await fetchThread(token, sessionId, initial ? undefined : cursor.current);
-        if (!alive) return;
-        if (fresh.length > 0) {
-          cursor.current = fresh[fresh.length - 1].timestamp || cursor.current;
+        if (!mountedRef.current) return;
+        const { partial, committed, nextCursor } = partitionThreadEntries(fresh);
+        if (nextCursor) {
+          cursor.current = nextCursor;
+        }
+        if (committed.length > 0) {
           setEntries((previous) => {
             const known = new Set(previous.map((entry) => entry.id));
-            return [...previous, ...fresh.filter((entry) => !known.has(entry.id))];
+            const newItems = committed.filter((entry) => !known.has(entry.id));
+            return newItems.length > 0 ? [...previous, ...newItems] : previous;
           });
         }
+        setPartialEntry(partial);
         setError("");
       } catch {
-        if (alive) setError("sin conexión — reintentando…");
+        if (mountedRef.current) setError("sin conexión — reintentando…");
+      }
+    },
+    [token, sessionId]
+  );
+
+  useEffect(() => {
+    setEntries([]);
+    setPartialEntry(null);
+    setError("");
+    cursor.current = undefined;
+    void load(true);
+  }, [sessionId, token, load]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const visible = document.visibilityState !== "hidden";
+      setIsDocVisible(visible);
+      if (visible) {
+        void load(false);
       }
     };
-    void load(true);
-    const timer = setInterval(() => void load(false), 2000);
-    const onVisible = () => void load(false);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [sessionId, token]);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [load]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void load(false);
+    }, pollInterval);
+    return () => clearInterval(timer);
+  }, [load, pollInterval]);
 
   useEffect(() => {
     msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
-  }, [entries.length]);
+  }, [entries.length, partialEntry?.text]);
 
   // The padded end must be consumed by scrolling the port itself: scrolling
   // a spacer that precedes the padding leaves it below the fold forever.
@@ -258,10 +340,27 @@ export default function ChatView({
                 </details>
               )}
               <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
-                <MarkdownText text={entry.text} />
+                {entry.partial ? <StreamingWords text={entry.text} /> : <MarkdownText text={entry.text} />}
               </div>
             </div>
           )
+        )}
+        {partialEntry && (
+          <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
+            {partialEntry.thinking && (
+              <details className="min-w-0 max-w-full rounded-xl bg-field px-3 py-1.5 text-[12.5px] text-ink-2">
+                <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
+                  pensando…
+                </summary>
+                <div className="mt-1 leading-[1.5]">
+                  <MarkdownText text={partialEntry.thinking} small />
+                </div>
+              </details>
+            )}
+            <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
+              <StreamingWords text={partialEntry.text} />
+            </div>
+          </div>
         )}
       </div>
 
