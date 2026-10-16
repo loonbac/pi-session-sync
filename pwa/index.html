@@ -48,11 +48,42 @@ const statusEl = document.getElementById("status");
 let selected = null;
 let timer = null;
 
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+// La pantalla se queda encendida mientras miras: es un monitor, no una página
+// para leer una vez. Sin wake lock se sigue igual; no es un error, es un lujo.
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if ("wakeLock" in navigator && document.visibilityState === "visible") {
+      wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch (e) { /* sin wake lock se sigue igual */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { void keepAwake(); void tick(); }
+  else if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+});
+void keepAwake();
+
+let failures = 0;
+function scheduleNext(ok) {
+  if (timer) clearTimeout(timer);
+  failures = ok ? 0 : failures + 1;
+  const wait = ok ? 5000 : Math.min(30000, 2000 * 2 ** Math.min(failures, 4));
+  timer = setTimeout(tick, wait);
+}
+async function tick() {
+  const ok = await refresh();
+  scheduleNext(ok);
+}
+
 if (!token) {
   statusEl.textContent = "falta ?token= — es el mismo token del daemon (PI_SYNC_TOKEN)";
 } else {
-  refresh();
-  timer = setInterval(refresh, 5000);
+  void tick();
 }
 
 function marker(activity) {
@@ -72,8 +103,8 @@ async function refresh() {
     if (!response.ok) throw new Error("http " + response.status);
     aggregate = await response.json();
   } catch (e) {
-    statusEl.textContent = "sin conexión — revisa VPN y token";
-    return;
+    statusEl.textContent = "sin conexión — reintentando… (revisa VPN y token)";
+    return false;
   }
   const groups = groupByProject(aggregate.sessions || []);
   const subagents = aggregate.subagents || 0;
@@ -116,6 +147,7 @@ async function refresh() {
     if (found) showDetail(found, true);
     else { selected = null; detailEl.hidden = true; }
   }
+  return true;
 }
 
 function showDetail(session, keep) {
