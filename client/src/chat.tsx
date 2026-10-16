@@ -1,6 +1,31 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
+import { renderMarkdown } from "./lib/markdown";
+
+/**
+ * Session text rendered as readable markdown. The raw text is escaped
+ * inside renderMarkdown, so this is safe for untrusted threads.
+ * Classes keep everything inside the phone width: long tokens wrap,
+ * only fenced code scrolls internally, never the page.
+ */
+function MarkdownText({ text, small }: { text: string; small?: boolean }) {
+  const html = useMemo(() => renderMarkdown(text), [text]);
+  return (
+    <div
+      className={
+        (small ? "text-[12.5px] leading-[1.5] " : "text-[14px] leading-[1.45] ") +
+        "min-w-0 max-w-full [overflow-wrap:anywhere] " +
+        "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 " +
+        "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
+        "[&_a]:underline " +
+        "[&_pre]:my-1 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[12.5px] " +
+        "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-2"
+      }
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
 
 export interface ChatEntry {
   id: string;
@@ -198,7 +223,7 @@ export default function ChatView({
       )}
       <div
         ref={msgsRef}
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-3 py-3"
         style={{ paddingBottom: keyboardHeight }}
       >
         {error !== "" && (
@@ -208,30 +233,32 @@ export default function ChatView({
         )}
         {entries.map((entry) =>
           entry.role === "user" ? (
-            <div key={entry.id} className="flex justify-end pl-12">
-              <div className="rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-[14px] leading-[1.45] text-canvas">
-                {entry.text}
+            <div key={entry.id} className="flex min-w-0 justify-end pl-12">
+              <div className="min-w-0 max-w-full rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-canvas">
+                <MarkdownText text={entry.text} />
               </div>
             </div>
           ) : entry.role === "note" ? (
-            <p
+            <div
               key={entry.id}
-              className="px-6 text-center text-[12px] leading-[1.4] text-ink-3"
+              className="min-w-0 max-w-full px-6 text-center text-[12px] leading-[1.4] text-ink-3"
             >
-              {entry.text}
-            </p>
+              <MarkdownText text={entry.text} small />
+            </div>
           ) : (
-            <div key={entry.id} className="flex flex-col gap-1 pr-8">
+            <div key={entry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
               {entry.thinking && (
-                <details className="rounded-xl bg-field px-3 py-1.5 text-[12.5px] text-ink-2">
+                <details className="min-w-0 max-w-full rounded-xl bg-field px-3 py-1.5 text-[12.5px] text-ink-2">
                   <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
                     pensando…
                   </summary>
-                  <p className="mt-1 leading-[1.5] whitespace-pre-wrap">{entry.thinking}</p>
+                  <div className="mt-1 leading-[1.5]">
+                    <MarkdownText text={entry.thinking} small />
+                  </div>
                 </details>
               )}
-              <div className="rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-[14px] leading-[1.45] text-ink shadow-card">
-                <span className="whitespace-pre-wrap">{entry.text}</span>
+              <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
+                <MarkdownText text={entry.text} />
               </div>
             </div>
           )
