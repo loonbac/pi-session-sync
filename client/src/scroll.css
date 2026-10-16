@@ -1,0 +1,30 @@
+/**
+ * The body never scrolls: it is a fixed canvas the app draws on, and each
+ * view scrolls inside its own port. That plus overscroll-behavior is what
+ * kills the iOS rubber-band (the bounce that shows white past the edges):
+ * with no body scroll there is nothing to stretch, and the canvas color
+ * behind everything is the app's own, never white.
+ */
+html,
+body {
+  height: 100%;
+  overscroll-behavior: none;
+  background: var(--canvas, #0d0d12);
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+#root {
+  height: 100%;
+}
+
+/* Inner scroll ports (list, thread) do not chain or glow past their ends. */
+.overflow-y-auto {
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}

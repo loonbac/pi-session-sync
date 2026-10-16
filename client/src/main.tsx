@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
+import "./scroll.css";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
@@ -202,7 +203,7 @@ function App() {
   }
 
   return (
-    <main className="pt-[max(0.75rem,env(safe-area-inset-top))]">
+    <main className="flex h-dvh flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]">
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
         <div className="rounded-card bg-surface p-4 shadow-card">

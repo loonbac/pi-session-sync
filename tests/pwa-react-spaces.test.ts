@@ -49,6 +49,18 @@ test("the list starts below the Dynamic Island too", () => {
   assert.match(main, /safe-area-inset-top/, "la lista tampoco nace detrás de la isla");
 });
 
+test("the app never bounces outside its edges", () => {
+  const cssPath = join(clientDir, "scroll.css");
+  assert.ok(existsSync(cssPath), "scroll.css existe en la app React");
+  const css = readFileSync(cssPath, "utf8");
+  assert.match(css, /overscroll-behavior:\s*none/, "sin goma en los bordes");
+  assert.match(css, /overflow:\s*hidden/, "el body no hace scroll");
+  assert.match(css, /--canvas|#0d0d12|#111/i, "el fondo es el del lienzo, no blanco");
+  const main = source("main.tsx");
+  assert.match(main, /scroll\.css/, "y la app lo carga");
+  assert.match(main, /overflow-y-auto/, "la lista hace scroll adentro, no en el body");
+});
+
 test("live sessions render as Task Rows grouped by project", () => {
   const main = source("main.tsx");
   assert.match(main, /TaskRows/, "las sesiones se pintan con Task Rows");
