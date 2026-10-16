@@ -87,6 +87,15 @@ document.addEventListener("visibilitychange", () => {
 });
 void keepAwake();
 
+// El teléfono sabe cuándo pierde la red antes que cualquier fetch: se dice en
+// la pantalla y al volver se retoma solo, sin recargar.
+function showOffline() {
+  statusEl.textContent = "sin conexión — el teléfono está offline, reintentando…";
+}
+window.addEventListener("offline", showOffline);
+window.addEventListener("online", () => { void tick(); });
+if (!navigator.onLine) showOffline();
+
 let failures = 0;
 function scheduleNext(ok) {
   if (timer) clearTimeout(timer);
