@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
-import SessionDetail from "./detail";
+import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject } from "../../pwa/group.js";
@@ -107,7 +107,13 @@ function App() {
   if (selected) {
     return (
       <main>
-        <SessionDetail session={selected} token={token} onBack={() => setSelectedId(null)} />
+        <ChatView
+          sessionId={selected.sessionId}
+          name={selected.name}
+          activity={selected.activity}
+          token={token}
+          onBack={() => setSelectedId(null)}
+        />
       </main>
     );
   }
