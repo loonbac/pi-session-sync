@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
+import SessionDetail from "./detail";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject } from "../../pwa/group.js";
@@ -68,6 +69,7 @@ function App() {
   const [token] = useState(readToken);
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
   const [error, setError] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -99,6 +101,17 @@ function App() {
     );
   }
 
+  const allSessions = groups.flatMap((group) => group.sessions);
+  const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
+
+  if (selected) {
+    return (
+      <main>
+        <SessionDetail session={selected} token={token} onBack={() => setSelectedId(null)} />
+      </main>
+    );
+  }
+
   return (
     <main>
       {error !== "" && <p role="status">{error}</p>}
@@ -108,7 +121,7 @@ function App() {
         groups.map((group) => (
           <section key={group.name}>
             <h2>{group.name}</h2>
-            <TaskRows rows={group.sessions.map(toRow)} />
+            <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />
           </section>
         ))
       )}
