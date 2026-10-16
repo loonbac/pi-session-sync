@@ -45,6 +45,11 @@ test("the document goes to the network first, so deploys arrive alone", () => {
   assert.match(sw, /catch|fallback|offline/i, "y sin red cae al caché, no a un error");
 });
 
+test("the served shell renders the dark theme it was designed in", () => {
+  const html = deployed("index.html");
+  assert.match(html, /<html[^>]*class="[^"]*dark/, "el oscuro va activo, no el claro por defecto");
+});
+
 test("the deploy keeps the shared grouping source the backend tests pin", () => {
   assert.ok(existsSync(join(pwaDir, "group.js")), "group.js sigue en pwa/");
 });
