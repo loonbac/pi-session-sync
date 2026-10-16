@@ -12,6 +12,11 @@ function deployed(name: string): string {
   return readFileSync(path, "utf8");
 }
 
+test("the viewport lets supporting browsers resize with the keyboard", () => {
+  const html = deployed("index.html");
+  assert.match(html, /interactive-widget=resizes-content/, "Chromium empuja el contenido sobre el teclado");
+});
+
 test("the deployed shell is the React chat app, installable", () => {
   const html = deployed("index.html");
   assert.match(html, /manifest\.webmanifest/, "enlaza el manifiesto");

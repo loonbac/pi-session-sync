@@ -55,6 +55,7 @@ export default function ChatView({
   const [sendState, setSendState] = useState<
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
+  const [keyboardInset, setKeyboardInset] = useState(0);
   const cursor = useRef<string | undefined>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -94,6 +95,24 @@ export default function ChatView({
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [entries.length]);
+
+  // iOS does not shrink dvh with the keyboard, so the composer would float
+  // above a gap: measure the real keyboard and ride on top of it. The
+  // safe-area base stays for the keyboard-closed case.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      setKeyboardInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
 
   const typing = typingText(activity);
 
@@ -183,7 +202,10 @@ export default function ChatView({
         <div ref={bottom} />
       </div>
 
-      <div className="shrink-0 border-t border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div
+        className="shrink-0 border-t border-line bg-surface p-2"
+        style={{ paddingBottom: `calc(max(0.5rem, env(safe-area-inset-bottom)) + ${keyboardInset}px)` }}
+      >
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}

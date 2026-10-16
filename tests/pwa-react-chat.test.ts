@@ -43,6 +43,12 @@ test("offline is said out loud instead of spinning forever", () => {
   assert.match(chat, /visibilitychange|online/, "y retoma al volver");
 });
 
+test("the composer rides above the iOS keyboard instead of leaving a gap", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /visualViewport/, "mide el teclado real, no supone el viewport");
+  assert.match(chat, /--keyboard-inset|keyboardInset/, "y lo suma como aire abajo del composer");
+});
+
 test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");
