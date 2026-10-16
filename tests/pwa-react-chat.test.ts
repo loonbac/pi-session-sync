@@ -97,6 +97,12 @@ test("the vendored keyboard technique carries its attribution", () => {
   assert.match(notices, /MIT/, "MIT verificado en su LICENSE");
 });
 
+test("the messages ride up with the composer, never hidden behind it", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /paddingBottom:\s*keyboardHeight/, "el hilo deja sitio al teclado");
+  assert.match(chat, /isKeyboardVisible[\s\S]{0,300}scrollIntoView/, "y baja al final al abrirse");
+});
+
 test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");

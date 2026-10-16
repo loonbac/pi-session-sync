@@ -63,6 +63,8 @@ export default function ChatView({
   const rootRef = useRef<HTMLDivElement>(null);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
   const [debugInfo, setDebugInfo] = useState("");
+  const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
+  useScrollLock(isKeyboardVisible);
 
   useEffect(() => {
     setEntries([]);
@@ -101,6 +103,10 @@ export default function ChatView({
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [entries.length]);
 
+  useEffect(() => {
+    if (isKeyboardVisible) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [isKeyboardVisible]);
+
   // The composer grows with the text up to a cap instead of scrolling one
   // row: reset, measure, clamp. Past the cap it scrolls inside (max-h-28).
   useEffect(() => {
@@ -131,9 +137,6 @@ export default function ChatView({
       viewport?.removeEventListener("scroll", update);
     };
   }, [showDebug]);
-
-  const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
-  useScrollLock(isKeyboardVisible);
 
   const typing = typingText(activity);
 
@@ -189,7 +192,10 @@ export default function ChatView({
           </p>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3"
+        style={{ paddingBottom: keyboardHeight }}
+      >
         {error !== "" && (
           <p role="status" className="text-center text-[12px] text-ink-3">
             {error}
