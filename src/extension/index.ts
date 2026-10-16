@@ -25,6 +25,85 @@ interface PiHost {
   events: { on(channel: string, handler: (data: unknown) => void): () => void };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * Extract live text delta from a raw provider stream event before normalization.
+ *
+ * Supports Anthropic (content_block_delta text_delta), OpenAI completions
+ * (choices delta content), OpenAI responses (response.*.delta), Google (parts text),
+ * and Bedrock. Excludes thinking deltas and non-text events.
+ */
+export function extractTextDelta(data: unknown): string | null {
+  if (typeof data === "string") return data || null;
+  if (!isRecord(data)) return null;
+
+  // Anthropic SSE parsed event: content_block_delta with text_delta
+  if (data.type === "content_block_delta" && isRecord(data.delta)) {
+    if (data.delta.type === "text_delta" && typeof data.delta.text === "string") {
+      return data.delta.text || null;
+    }
+    return null;
+  }
+
+  // OpenAI completions chunk: choices[0].delta.content
+  if (Array.isArray(data.choices) && data.choices.length > 0 && isRecord(data.choices[0])) {
+    const choice = data.choices[0] as Record<string, unknown>;
+    if (isRecord(choice.delta) && typeof choice.delta.content === "string") {
+      return choice.delta.content || null;
+    }
+  }
+
+  // OpenAI Responses API: response.output_text.delta or response.text.delta
+  if (
+    (data.type === "response.output_text.delta" || data.type === "response.text.delta") &&
+    typeof data.delta === "string"
+  ) {
+    return data.delta || null;
+  }
+
+  // Bedrock converse stream: contentBlockDelta.delta.text
+  if (isRecord(data.contentBlockDelta) && isRecord(data.contentBlockDelta.delta)) {
+    const delta = data.contentBlockDelta.delta as Record<string, unknown>;
+    if (typeof delta.text === "string") {
+      return delta.text || null;
+    }
+  }
+
+  // Google Generative AI / Vertex: candidates[0].content.parts[...].text
+  if (Array.isArray(data.candidates) && data.candidates.length > 0 && isRecord(data.candidates[0])) {
+    const candidate = data.candidates[0] as Record<string, unknown>;
+    if (isRecord(candidate.content) && Array.isArray(candidate.content.parts)) {
+      const parts = candidate.content.parts as unknown[];
+      const texts: string[] = [];
+      for (const part of parts) {
+        if (isRecord(part) && !part.thought && typeof part.text === "string") {
+          texts.push(part.text);
+        }
+      }
+      if (texts.length > 0) return texts.join("") || null;
+    }
+  }
+
+  // Generic fallback: type "text_delta"
+  if (data.type === "text_delta" && typeof data.delta === "string") {
+    return data.delta || null;
+  }
+  if (data.type === "text_delta" && typeof data.text === "string") {
+    return data.text || null;
+  }
+
+  // Direct delta or text field when not thinking
+  if (data.type !== "thinking_delta" && !data.thought) {
+    if (typeof data.delta === "string") return data.delta || null;
+    if (typeof data.text === "string") return data.text || null;
+  }
+
+  return null;
+}
+
 /**
  * Publishes this session's state to the local sync daemon.
  *
@@ -40,6 +119,44 @@ export default function (pi: PiHost): void {
   let lastPublishedKey: string | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let promptCount = 0;
+
+  const STREAM_DEBOUNCE_MS = 250;
+  const streamQueue: unknown[] = [];
+  let accumulatedLiveText = "";
+  let streamDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushLivePartial = (): void => {
+    if (!accumulatedLiveText) return;
+    state.setLivePartial({
+      text: accumulatedLiveText,
+      updatedAtMs: Date.now()
+    });
+    void publishCurrent({ force: true });
+  };
+
+  const scheduleStreamDebounce = (): void => {
+    if (streamDebounceTimer) return;
+    streamDebounceTimer = setTimeout(() => {
+      streamDebounceTimer = null;
+      flushLivePartial();
+    }, STREAM_DEBOUNCE_MS);
+    streamDebounceTimer.unref?.();
+  };
+
+  const processStreamQueue = (): void => {
+    let hadText = false;
+    while (streamQueue.length > 0) {
+      const raw = streamQueue.shift();
+      const delta = extractTextDelta(raw);
+      if (delta) {
+        accumulatedLiveText += delta;
+        hadText = true;
+      }
+    }
+    if (hadText) {
+      scheduleStreamDebounce();
+    }
+  };
 
   const publishCurrent = async (options: { force?: boolean } = {}): Promise<void> => {
     const payload = state.view();
@@ -70,6 +187,12 @@ export default function (pi: PiHost): void {
   };
 
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
+    if (streamDebounceTimer) {
+      clearTimeout(streamDebounceTimer);
+      streamDebounceTimer = null;
+    }
+    streamQueue.length = 0;
+    accumulatedLiveText = "";
     sessionId = ctx.sessionManager.getSessionId();
     state.startSession({
       sessionId,
@@ -92,11 +215,33 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
+  pi.on("turn_start", () => {
+    if (streamDebounceTimer) {
+      clearTimeout(streamDebounceTimer);
+      streamDebounceTimer = null;
+    }
+    streamQueue.length = 0;
+    accumulatedLiveText = "";
+  });
+
   pi.on("agent_start", async () => {
     promptCount += 1;
+    if (streamDebounceTimer) {
+      clearTimeout(streamDebounceTimer);
+      streamDebounceTimer = null;
+    }
+    streamQueue.length = 0;
+    accumulatedLiveText = "";
+    state.setLivePartial(undefined);
     state.setActivity("thinking");
     state.update({ lastPromptAtMs: Date.now() });
     await publishCurrent();
+  });
+
+  pi.on("provider_stream_event", (event: unknown) => {
+    const data = isRecord(event) && "data" in event ? event.data : event;
+    streamQueue.push(data);
+    processStreamQueue();
   });
 
   pi.on("tool_execution_start", async (event: unknown) => {
@@ -112,12 +257,21 @@ export default function (pi: PiHost): void {
   });
 
   pi.on("agent_end", async () => {
+    if (streamDebounceTimer) {
+      clearTimeout(streamDebounceTimer);
+      streamDebounceTimer = null;
+      flushLivePartial();
+    }
     state.setActivity("idle");
     await publishCurrent();
   });
 
   pi.on("session_shutdown", async () => {
     stopHeartbeat();
+    if (streamDebounceTimer) {
+      clearTimeout(streamDebounceTimer);
+      streamDebounceTimer = null;
+    }
     if (!sessionId) return;
     try {
       await retireSession(sessionId);

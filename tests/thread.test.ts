@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
@@ -23,7 +23,7 @@ function fixtureTranscript(dir: string): void {
 }
 
 async function withThreadServer(
-  run: (context: { base: string }) => Promise<void>
+  run: (context: { base: string; registry: ReturnType<typeof createSessionRegistry>; sessionsDir: string }) => Promise<void>
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "pi-sync-thread-"));
   try {
@@ -42,7 +42,7 @@ async function withThreadServer(
     });
     const port = (server.address() as AddressInfo).port;
     try {
-      await run({ base: `http://127.0.0.1:${port}` });
+      await run({ base: `http://127.0.0.1:${port}`, registry, sessionsDir: dir });
     } finally {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -102,5 +102,83 @@ test("since= returns only what came after the cursor", async () => {
     const { body } = await get(base, `/thread?sessionId=${SESSION_ID}&since=2026-10-16T16:00:06.000Z`, TOKEN);
     const entries = (body as { entries: { id: string }[] }).entries;
     assert.deepEqual(entries.map((e) => e.id), ["m3"]);
+  });
+});
+
+test("live partial is appended as a synthetic entry when no complete entry is newer", async () => {
+  await withThreadServer(async ({ base, registry, sessionsDir }) => {
+    (registry as any).setLivePartial(SESSION_ID, {
+      text: "generando respuesta en vivo...",
+      updatedAtMs: Date.parse("2026-10-16T16:00:10.000Z")
+    });
+
+    const { status, body } = await get(base, `/thread?sessionId=${SESSION_ID}`, TOKEN);
+    assert.equal(status, 200);
+    const entries = (body as { entries: any[] }).entries;
+    assert.equal(entries.length, 4);
+    const last = entries[3];
+    assert.deepEqual(last, {
+      id: `live-${SESSION_ID}`,
+      role: "assistant",
+      text: "generando respuesta en vivo...",
+      partial: true
+    });
+
+    // Verify transcript on disk was NEVER modified
+    const diskContent = readFileSync(join(sessionsDir, "proj", `2026-10-16T16-00-00-000Z_${SESSION_ID}.jsonl`), "utf8");
+    assert.equal(diskContent.includes("live-"), false);
+    assert.equal(diskContent.includes("generando respuesta en vivo..."), false);
+  });
+});
+
+test("complete entry wins when its timestamp is posterior to the live partial", async () => {
+  await withThreadServer(async ({ base, registry }) => {
+    // Transcript has entries up to 2026-10-16T16:00:09.000Z.
+    // Live partial with an older timestamp should be ignored ("el completo siempre gana").
+    (registry as any).setLivePartial(SESSION_ID, {
+      text: "parcial viejo que ya terminó",
+      updatedAtMs: Date.parse("2026-10-16T16:00:04.000Z")
+    });
+
+    const { status, body } = await get(base, `/thread?sessionId=${SESSION_ID}`, TOKEN);
+    assert.equal(status, 200);
+    const entries = (body as { entries: any[] }).entries;
+    assert.equal(entries.length, 3);
+    assert.equal(entries.some((e) => e.id === `live-${SESSION_ID}`), false);
+  });
+});
+
+test("live partial is appended alongside since= filtered entries when partial is newer", async () => {
+  await withThreadServer(async ({ base, registry }) => {
+    (registry as any).setLivePartial(SESSION_ID, {
+      text: "continuación en streaming",
+      updatedAtMs: Date.parse("2026-10-16T16:00:10.000Z")
+    });
+
+    const { status, body } = await get(
+      base,
+      `/thread?sessionId=${SESSION_ID}&since=2026-10-16T16:00:06.000Z`,
+      TOKEN
+    );
+    assert.equal(status, 200);
+    const entries = (body as any[]).entries ?? (body as { entries: any[] }).entries;
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].id, "m3");
+    assert.deepEqual(entries[1], {
+      id: `live-${SESSION_ID}`,
+      role: "assistant",
+      text: "continuación en streaming",
+      partial: true
+    });
+  });
+});
+
+test("PRESERVE: /thread without a live partial returns standard transcript entries unmodified", async () => {
+  await withThreadServer(async ({ base }) => {
+    const { status, body } = await get(base, `/thread?sessionId=${SESSION_ID}`, TOKEN);
+    assert.equal(status, 200);
+    const entries = (body as { entries: { id: string; partial?: boolean }[] }).entries;
+    assert.equal(entries.length, 3);
+    assert.equal(entries.some((e) => e.partial === true), false);
   });
 });

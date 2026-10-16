@@ -1,5 +1,5 @@
 import { resolveSyncConfig } from "../shared/config.js";
-import type { SessionActivity, SessionApproval, SessionPublish } from "../shared/types.js";
+import type { LivePartial, SessionActivity, SessionApproval, SessionPublish } from "../shared/types.js";
 
 /**
  * What this session looks like to the PWA.
@@ -31,6 +31,7 @@ export class SessionState {
       startedAt: partial.startedAt ?? Math.floor(Date.now() / 1000),
       approvals: partial.approvals ?? []
     };
+    delete this.snapshot.livePartial;
     return this.view();
   }
 
@@ -47,8 +48,26 @@ export class SessionState {
     return this.update({ approvals });
   }
 
+  setLivePartial(livePartial?: LivePartial): SessionPublish {
+    if (livePartial) {
+      this.snapshot = { ...this.snapshot, livePartial };
+    } else {
+      const next = { ...this.snapshot };
+      delete next.livePartial;
+      this.snapshot = next;
+    }
+    return this.view();
+  }
+
   view(): SessionPublish {
-    return { ...this.snapshot, approvals: [...this.snapshot.approvals] };
+    const copy: SessionPublish = {
+      ...this.snapshot,
+      approvals: [...this.snapshot.approvals]
+    };
+    if (this.snapshot.livePartial) {
+      copy.livePartial = { ...this.snapshot.livePartial };
+    }
+    return copy;
   }
 }
 

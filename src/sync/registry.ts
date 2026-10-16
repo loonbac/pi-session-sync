@@ -1,4 +1,4 @@
-import type { SessionAggregate, SessionPublish, SessionSnapshot } from "../shared/types.js";
+import type { LivePartial, SessionAggregate, SessionPublish, SessionSnapshot } from "../shared/types.js";
 
 export interface SessionRegistryOptions {
   now?: () => number;
@@ -12,6 +12,8 @@ export interface SessionRegistry {
   publish(payload: SessionPublish): void;
   retire(sessionId: string): void;
   aggregate(): SessionAggregate;
+  getLivePartial(sessionId: string): LivePartial | undefined;
+  setLivePartial(sessionId: string, partial: LivePartial | undefined): void;
 }
 
 const DEFAULT_SESSION_TTL_MS = 300_000;
@@ -29,12 +31,16 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
   const sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
   const subagentCount = options.subagentCount ?? (() => 0);
   const live = new Map<string, SessionSnapshot>();
+  const livePartials = new Map<string, LivePartial>();
 
   function prune(): void {
     if (sessionTtlMs <= 0) return;
     const cutoff = now() - sessionTtlMs;
     for (const [key, session] of live) {
-      if (session.lastSeen <= cutoff) live.delete(key);
+      if (session.lastSeen <= cutoff) {
+        live.delete(key);
+        livePartials.delete(key);
+      }
     }
   }
 
@@ -42,15 +48,29 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
     publish(payload: SessionPublish): void {
       const at = now();
       live.set(payload.sessionId, { ...payload, lastSeen: at });
+      if (payload.livePartial) {
+        livePartials.set(payload.sessionId, payload.livePartial);
+      }
       prune();
     },
     retire(sessionId: string): void {
       live.delete(sessionId);
+      livePartials.delete(sessionId);
       prune();
     },
     aggregate(): SessionAggregate {
       prune();
       return { sessions: [...live.values()], subagents: subagentCount() };
+    },
+    getLivePartial(sessionId: string): LivePartial | undefined {
+      return livePartials.get(sessionId);
+    },
+    setLivePartial(sessionId: string, partial: LivePartial | undefined): void {
+      if (partial) {
+        livePartials.set(sessionId, partial);
+      } else {
+        livePartials.delete(sessionId);
+      }
     }
   };
 }

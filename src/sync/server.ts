@@ -84,7 +84,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function parsePublish(value: unknown): SessionPublish | null {
   if (!isRecord(value)) return null;
-  const { app, sessionId, name, cwd, provider, model, activity, startedAt, approvals, lastPromptAtMs } = value;
+  const { app, sessionId, name, cwd, provider, model, activity, startedAt, approvals, lastPromptAtMs, livePartial } = value;
   if (app !== "pi-session-sync") return null;
   if (typeof sessionId !== "string" || sessionId.length < 1) return null;
   if (typeof name !== "string" || typeof cwd !== "string") return null;
@@ -93,6 +93,15 @@ function parsePublish(value: unknown): SessionPublish | null {
   if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
   if (!Array.isArray(approvals)) return null;
   if (lastPromptAtMs !== undefined && (typeof lastPromptAtMs !== "number" || !Number.isFinite(lastPromptAtMs))) return null;
+  if (
+    livePartial !== undefined &&
+    (!isRecord(livePartial) ||
+      typeof livePartial.text !== "string" ||
+      typeof livePartial.updatedAtMs !== "number" ||
+      !Number.isFinite(livePartial.updatedAtMs))
+  ) {
+    return null;
+  }
   const clean: SessionPublish = {
     app: "pi-session-sync",
     sessionId,
@@ -110,6 +119,12 @@ function parsePublish(value: unknown): SessionPublish | null {
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;
+  if (livePartial !== undefined) {
+    clean.livePartial = {
+      text: (livePartial as Record<string, unknown>).text as string,
+      updatedAtMs: (livePartial as Record<string, unknown>).updatedAtMs as number
+    };
+  }
   return clean;
 }
 
@@ -197,10 +212,27 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         return;
       }
       const sessionsDir = options.sessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
-      const entries = readThreadEntries(sessionsDir, sessionId, query.get("since") ?? undefined);
+      const sinceParam = query.get("since") ?? undefined;
+      const entries = readThreadEntries(sessionsDir, sessionId, sinceParam);
       if (!entries) {
         res.writeHead(404).end("Not Found");
         return;
+      }
+      const partial = registry.getLivePartial?.(sessionId);
+      if (partial && partial.text) {
+        const allEntries = readThreadEntries(sessionsDir, sessionId);
+        const hasLaterComplete = (allEntries ?? []).some((entry) => {
+          const entryTime = Date.parse(entry.timestamp);
+          return Number.isFinite(entryTime) && entryTime >= partial.updatedAtMs;
+        });
+        if (!hasLaterComplete) {
+          entries.push({
+            id: `live-${sessionId}`,
+            role: "assistant",
+            text: partial.text,
+            partial: true
+          } as unknown as (typeof entries)[number]);
+        }
       }
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ entries }));
       return;

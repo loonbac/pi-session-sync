@@ -155,3 +155,178 @@ test("agent activity updates what the PWA shows without republishing the identit
     recorder.restore();
   }
 });
+
+test("provider_stream_event enqueues without blocking and accumulates live text debounced (~250ms)", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("agent_start")!({}, ctx);
+
+    const streamHandler = pi.handlers.get("provider_stream_event");
+    assert.ok(streamHandler, "extension must register provider_stream_event handler");
+
+    // Emit stream event with Anthropic content_block_delta format
+    const beforeCall = Date.now();
+    const result1 = streamHandler(
+      {
+        type: "provider_stream_event",
+        provider: "anthropic",
+        api: "anthropic-messages",
+        model: "claude-3-7-sonnet",
+        data: {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "Hola " }
+        }
+      },
+      ctx
+    );
+    // Handler must never block or return a pending promise that blocks the caller
+    assert.ok(Date.now() - beforeCall < 50, "handler must be non-blocking and return immediately");
+
+    // Emit second chunk
+    streamHandler(
+      {
+        type: "provider_stream_event",
+        provider: "anthropic",
+        api: "anthropic-messages",
+        model: "claude-3-7-sonnet",
+        data: {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "mundo" }
+        }
+      },
+      ctx
+    );
+
+    // Immediately after emission, debounced publish has not happened yet
+    let latest = publishes(recorder).at(-1)!.body;
+    assert.equal((latest.livePartial as any)?.text, undefined, "live partial should be debounced, not published synchronously");
+
+    // Wait for the debounce (~250ms) to trigger publish
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    latest = publishes(recorder).at(-1)!.body;
+    assert.ok(latest.livePartial, "debounced publish must include livePartial");
+    assert.equal((latest.livePartial as any).text, "Hola mundo");
+    assert.ok(typeof (latest.livePartial as any).updatedAtMs === "number");
+    assert.ok((latest.livePartial as any).updatedAtMs > 0);
+  } finally {
+    recorder.restore();
+  }
+});
+
+test("provider_stream_event supports OpenAI format and ignores thinking deltas", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("agent_start")!({}, ctx);
+
+    const streamHandler = pi.handlers.get("provider_stream_event")!;
+
+    // Thinking delta should be ignored
+    streamHandler(
+      {
+        type: "provider_stream_event",
+        provider: "anthropic",
+        api: "anthropic-messages",
+        model: "claude-3-7-sonnet",
+        data: {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "thinking_delta", thinking: "pensando..." }
+        }
+      },
+      ctx
+    );
+
+    // OpenAI format chunk
+    streamHandler(
+      {
+        type: "provider_stream_event",
+        provider: "openai",
+        api: "openai-completions",
+        model: "gpt-4o",
+        data: {
+          choices: [{ delta: { content: "Respuesta clara" } }]
+        }
+      },
+      ctx
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    const latest = publishes(recorder).at(-1)!.body;
+    assert.ok(latest.livePartial);
+    assert.equal((latest.livePartial as any).text, "Respuesta clara");
+  } finally {
+    recorder.restore();
+  }
+});
+
+test("a new agent_start resets the accumulated live text", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("agent_start")!({}, ctx);
+
+    const streamHandler = pi.handlers.get("provider_stream_event")!;
+    streamHandler(
+      {
+        data: {
+          type: "content_block_delta",
+          delta: { type: "text_delta", text: "Turno uno" }
+        }
+      },
+      ctx
+    );
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal((publishes(recorder).at(-1)!.body.livePartial as any)?.text, "Turno uno");
+
+    await pi.handlers.get("agent_end")!({}, ctx);
+
+    // Second turn
+    await pi.handlers.get("agent_start")!({}, ctx);
+    streamHandler(
+      {
+        data: {
+          type: "content_block_delta",
+          delta: { type: "text_delta", text: "Turno dos" }
+        }
+      },
+      ctx
+    );
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal((publishes(recorder).at(-1)!.body.livePartial as any)?.text, "Turno dos");
+  } finally {
+    recorder.restore();
+  }
+});
+
+test("PRESERVE: regular activity changes still publish cleanly without livePartial when stream has not started", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("agent_start")!({}, ctx);
+    await pi.handlers.get("tool_execution_start")!({ toolName: "read" }, ctx);
+
+    const latest = publishes(recorder).at(-1)!.body;
+    assert.equal(latest.activity, "tooling");
+    assert.equal(latest.livePartial, undefined);
+  } finally {
+    recorder.restore();
+  }
+});

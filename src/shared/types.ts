@@ -18,6 +18,11 @@ export interface SessionApproval {
   askedAt: number;
 }
 
+export interface LivePartial {
+  text: string;
+  updatedAtMs: number;
+}
+
 export interface SessionPublish {
   app: "pi-session-sync";
   sessionId: string;
@@ -32,6 +37,8 @@ export interface SessionPublish {
   approvals: SessionApproval[];
   /** When the user last started work here, in milliseconds. Foreground signal. */
   lastPromptAtMs?: number;
+  /** Live in-progress text delta from provider streaming. */
+  livePartial?: LivePartial;
 }
 
 export interface SessionSnapshot extends SessionPublish {
