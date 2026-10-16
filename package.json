@@ -1,0 +1,30 @@
+{
+  "name": "pi-session-sync",
+  "version": "0.1.0",
+  "description": "Sync live Pi sessions to a mobile PWA: a Pi extension publishes each session's state and a local daemon aggregates, serves and forwards writes.",
+  "type": "module",
+  "main": "dist/helper/index.js",
+  "bin": {
+    "pi-session-sync-helper": "dist/cli/run-helper.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist",
+    "test": "tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "prepare": "npm run build"
+  },
+  "pi": {
+    "extensions": [
+      "./src/extension/index.ts"
+    ]
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
