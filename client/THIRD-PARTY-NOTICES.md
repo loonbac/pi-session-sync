@@ -17,3 +17,15 @@ Files taken (each self-contained per the project's own guidance):
 
 Modifications vs upstream: import paths only (vendored tree), plus any
 pi-specific wiring noted at the top of each file.
+
+## ios-pwa-keyboard-fix (MIT)
+
+Pre-lift + stability filter + scroll lock for the iOS keyboard, vendored as
+`client/src/lib/use-keyboard-height.ts` and `use-scroll-lock.ts`:
+
+- Repository: https://github.com/Crscristi28/ios-pwa-keyboard-fix
+- License: MIT © 2026 Cristian Bucioaca
+
+Modifications vs upstream: wired to our in-flow composer (the lift is
+consumed as a translateY on the composer instead of a fixed bottom bar);
+comments trimmed to our usage. No behavior change to the technique.

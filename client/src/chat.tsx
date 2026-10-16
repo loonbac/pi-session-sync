@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useVisualHeight } from "./lib/use-visual-height";
+import { useKeyboardHeight } from "./lib/use-keyboard-height";
+import { useScrollLock } from "./lib/use-scroll-lock";
 
 export interface ChatEntry {
   id: string;
@@ -131,7 +132,8 @@ export default function ChatView({
     };
   }, [showDebug]);
 
-  const visualHeight = useVisualHeight();
+  const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
+  useScrollLock(isKeyboardVisible);
 
   const typing = typingText(activity);
 
@@ -159,17 +161,13 @@ export default function ChatView({
   };
 
   return (
-    <div
-      ref={rootRef}
-      className="flex h-dvh w-full flex-col bg-canvas"
-      style={visualHeight ? { height: visualHeight } : undefined}
-    >
+    <div ref={rootRef} className="flex h-dvh w-full flex-col overflow-hidden bg-canvas">
       {showDebug && (
         <div className="pointer-events-none fixed bottom-0 left-0 z-[60] bg-black/80 px-2 py-1 font-mono text-[10px] text-white">
           {debugInfo}
         </div>
       )}
-      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
+      <header className="flex shrink-0 touch-none items-center gap-2 border-b border-line bg-surface px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <button
           type="button"
           onClick={onBack}
@@ -230,7 +228,13 @@ export default function ChatView({
         <div ref={bottom} />
       </div>
 
-      <div className="shrink-0 border-t border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div
+        className="shrink-0 border-t border-line bg-surface p-2"
+        style={{
+          paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+          transform: keyboardHeight > 0 ? `translateY(-${keyboardHeight}px)` : "none"
+        }}
+      >
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
@@ -243,6 +247,11 @@ export default function ChatView({
             ref={draftRef}
             value={draft}
             rows={1}
+            onMouseDown={(event) => {
+              triggerPreLift();
+              event.currentTarget.focus({ preventScroll: true });
+              event.preventDefault();
+            }}
             placeholder="Escribe un mensaje…"
             aria-label="Mensaje para la sesión"
             onChange={(event) => setDraft(event.target.value)}
@@ -258,6 +267,7 @@ export default function ChatView({
             type="button"
             aria-label="Enviar"
             disabled={draft.trim().length === 0 || sendState.kind === "sending"}
+            onMouseDown={() => triggerPreLift()}
             onClick={() => void send()}
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink text-[17px] text-canvas transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
           >

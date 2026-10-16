@@ -43,11 +43,11 @@ test("offline is said out loud instead of spinning forever", () => {
   assert.match(chat, /visibilitychange|online/, "y retoma al volver");
 });
 
-test("the chat root matches the visible height, never dvh guesses", () => {
+test("the chat root stays full height, the composer lifts instead of the root shrinking", () => {
   const chat = source("chat.tsx");
-  assert.match(chat, /useVisualHeight/, "la raíz usa la altura visible medida");
-  const hook = source("lib/use-visual-height.ts");
-  assert.match(hook, /visualViewport/, "medida del viewport real, no unidades supuestas");
+  assert.ok(!chat.includes("useVisualHeight"), "la raíz no se encoge: eso sobrecompensaba");
+  assert.match(chat, /h-dvh/, "raíz completa siempre");
+  assert.match(chat, /keyboardHeight/, "el lift lo manda el hook del teclado");
 });
 
 test("the composer placeholder does not repeat the session title", () => {
@@ -71,6 +71,30 @@ test("a debug overlay exposes the real viewport numbers on demand", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /debug/, "solo con ?debug=1, nunca por defecto");
   assert.match(chat, /clientHeight|activeElement/, "raíz real y foco, no suposiciones");
+});
+
+test("the composer pre-lifts before focus so Safari never scrolls the page", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /useKeyboardHeight/, "mide el teclado con el hook dedicado");
+  assert.match(chat, /onMouseDown/, "actúa antes del foco, no después");
+  assert.match(chat, /preventScroll/, "Safari no decide por nosotros");
+  assert.match(chat, /translateY/, "el lift es transform GPU, no reflow");
+});
+
+test("keyboard height settles before committing, no transient jumps", () => {
+  const hook = source("lib/use-keyboard-height.ts");
+  assert.match(hook, /80|STABILITY/, "filtro de estabilidad, no lista quemada");
+  assert.match(hook, /orientationchange/, "rotar resetea lo aprendido");
+  const lock = source("lib/use-scroll-lock.ts");
+  assert.match(lock, /scrollY/, "la red cubre el cambio de teclado sin mousedown");
+  const chat = source("chat.tsx");
+  assert.match(chat, /useScrollLock\(isKeyboardVisible\)/, "el hilo la activa al escribir");
+});
+
+test("the vendored keyboard technique carries its attribution", () => {
+  const notices = readFileSync(join(srcDir, "..", "THIRD-PARTY-NOTICES.md"), "utf8");
+  assert.match(notices, /ios-pwa-keyboard-fix/, "quién y con qué licencia");
+  assert.match(notices, /MIT/, "MIT verificado en su LICENSE");
 });
 
 test("the view polls for what is new and shows typing honestly", () => {
