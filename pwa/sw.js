@@ -10,7 +10,7 @@ const SHELL = [
   "./index.html",
   "./manifest.webmanifest",
   "./assets/index-4AFzyiil.css",
-  "./assets/index-CpRXXtxd.js",
+  "./assets/index-CJXOGjf_.js",
   "./icon.svg",
   "./icon-192.png",
   "./icon-512.png",

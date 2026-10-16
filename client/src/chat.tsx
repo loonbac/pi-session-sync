@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
+import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -120,6 +121,7 @@ export default function ChatView({
   onBack: () => void;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [echoes, setEchoes] = useState<LocalEcho[]>([]);
   const [partialEntry, setPartialEntry] = useState<ChatEntry | null>(null);
   const [isDocVisible, setIsDocVisible] = useState(() =>
     typeof document !== "undefined" ? document.visibilityState !== "hidden" : true
@@ -169,6 +171,10 @@ export default function ChatView({
             const newItems = committed.filter((entry) => !known.has(entry.id));
             return newItems.length > 0 ? [...previous, ...newItems] : previous;
           });
+          const serverUserTexts = new Set(
+            committed.filter((entry) => entry.role === "user").map((entry) => entry.text)
+          );
+          setEchoes((previous) => pruneEchoes(serverUserTexts, previous));
         }
         setPartialEntry(partial);
         setError("");
@@ -181,6 +187,7 @@ export default function ChatView({
 
   useEffect(() => {
     setEntries([]);
+    setEchoes([]);
     setPartialEntry(null);
     setError("");
     cursor.current = undefined;
@@ -208,7 +215,7 @@ export default function ChatView({
 
   useEffect(() => {
     msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
-  }, [entries.length, partialEntry?.text]);
+  }, [entries.length, echoes.length, partialEntry?.text]);
 
   // The padded end must be consumed by scrolling the port itself: scrolling
   // a spacer that precedes the padding leaves it below the fold forever.
@@ -254,6 +261,8 @@ export default function ChatView({
   const send = async () => {
     const text = draft.trim();
     if (!text) return;
+    setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text }]);
+    setDraft("");
     setSendState({ kind: "sending" });
     try {
       const response = await fetch("./send", {
@@ -262,7 +271,6 @@ export default function ChatView({
         body: JSON.stringify({ sessionId, message: text })
       });
       if (response.ok) {
-        setDraft("");
         setSendState({ kind: "sent" });
       } else if (response.status === 404) {
         setSendState({ kind: "closed" });
@@ -345,6 +353,13 @@ export default function ChatView({
             </div>
           )
         )}
+        {echoes.map((echo) => (
+          <div key={echo.id} className="flex min-w-0 justify-end pl-12">
+            <div className="min-w-0 max-w-full rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-canvas">
+              <MarkdownText text={echo.text} />
+            </div>
+          </div>
+        ))}
         {partialEntry && (
           <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
             {partialEntry.thinking && (
