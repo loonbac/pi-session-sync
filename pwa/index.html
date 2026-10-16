@@ -20,6 +20,10 @@
   #detail dd { margin: 0 0 8px; }
   #status { padding: 8px; color: #999; font-size: 12px; }
   #back { margin: 0 8px 8px; background: #222; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 8px 12px; }
+  #detail textarea { width: 100%; box-sizing: border-box; background: #1a1a1a; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 8px; font-size: 15px; }
+  #detail button.action { background: #0a4; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-size: 15px; margin-top: 6px; }
+  #detail button.action:disabled { opacity: 0.5; }
+  #sendresult { color: #999; font-size: 12px; margin-top: 6px; min-height: 16px; }
 </style>
 </head>
 <body>
@@ -148,6 +152,48 @@ function showDetail(session, keep) {
     }
     detailEl.appendChild(ul);
   }
+  const composeTitle = document.createElement("h2");
+  composeTitle.textContent = "escribir a esta sesión";
+  detailEl.appendChild(composeTitle);
+  const box = document.createElement("textarea");
+  box.rows = 3;
+  box.placeholder = "mensaje para " + (session.name || session.sessionId);
+  box.setAttribute("autocomplete", "off");
+  detailEl.appendChild(box);
+  const send = document.createElement("button");
+  send.className = "action";
+  send.textContent = "enviar";
+  detailEl.appendChild(send);
+  const sendResult = document.createElement("div");
+  sendResult.id = "sendresult";
+  detailEl.appendChild(sendResult);
+  send.onclick = async () => {
+    const text = box.value.trim();
+    if (!text) return;
+    send.disabled = true;
+    sendResult.textContent = "enviando…";
+    try {
+      const response = await fetch("send", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ sessionId: session.sessionId, message: text })
+      });
+      if (response.ok) {
+        sendResult.textContent = "enviado — llega como turno nuevo y gasta sus tokens";
+        box.value = "";
+      } else if (response.status === 404) {
+        sendResult.textContent = "esa sesión ya no está abierta";
+      } else if (response.status === 504) {
+        sendResult.textContent = "la sesión no respondió a tiempo";
+      } else {
+        sendResult.textContent = "no se pudo enviar (http " + response.status + ")";
+      }
+    } catch (e) {
+      sendResult.textContent = "sin conexión — revisa VPN y token";
+    } finally {
+      send.disabled = false;
+    }
+  };
   if (!keep) {
     for (const button of spacesEl.querySelectorAll(".session")) button.classList.remove("active");
   }
