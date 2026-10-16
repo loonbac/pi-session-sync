@@ -100,7 +100,10 @@ test("the vendored keyboard technique carries its attribution", () => {
 test("the messages ride up with the composer, never hidden behind it", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /paddingBottom:\s*keyboardHeight/, "el hilo deja sitio al teclado");
-  assert.match(chat, /isKeyboardVisible[\s\S]{0,300}scrollIntoView/, "y baja al final al abrirse");
+  assert.match(chat, /msgsRef/, "el puerto tiene su propio ref");
+  assert.match(chat, /scrollTo\(\{\s*top:\s*msgsRef/, "nuevas entradas bajan el puerto");
+  assert.match(chat, /isKeyboardVisible[\s\S]{0,300}scrollTop\s*=/, "al abrir el teclado baja al final exacto");
+  assert.ok(!chat.includes("ref={bottom}"), "sin espaciador que deje el padding fuera");
 });
 
 test("the view polls for what is new and shows typing honestly", () => {

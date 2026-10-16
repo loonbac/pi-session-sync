@@ -75,10 +75,12 @@ export function useKeyboardHeight() {
     };
 
     viewport.addEventListener("resize", handleResize);
+    viewport.addEventListener("scroll", handleResize);
     window.addEventListener("orientationchange", handleOrientationChange);
     return () => {
       if (stabilityTimer) clearTimeout(stabilityTimer);
       viewport.removeEventListener("resize", handleResize);
+      viewport.removeEventListener("scroll", handleResize);
       window.removeEventListener("orientationchange", handleOrientationChange);
     };
   }, []);

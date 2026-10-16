@@ -58,7 +58,7 @@ export default function ChatView({
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const cursor = useRef<string | undefined>(undefined);
-  const bottom = useRef<HTMLDivElement>(null);
+  const msgsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
@@ -100,11 +100,15 @@ export default function ChatView({
   }, [sessionId, token]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
   }, [entries.length]);
 
+  // The padded end must be consumed by scrolling the port itself: scrolling
+  // a spacer that precedes the padding leaves it below the fold forever.
   useEffect(() => {
-    if (isKeyboardVisible) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (isKeyboardVisible && msgsRef.current) {
+      msgsRef.current.scrollTop = msgsRef.current.scrollHeight;
+    }
   }, [isKeyboardVisible]);
 
   // The composer grows with the text up to a cap instead of scrolling one
@@ -193,6 +197,7 @@ export default function ChatView({
         </div>
       )}
       <div
+        ref={msgsRef}
         className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3"
         style={{ paddingBottom: keyboardHeight }}
       >
@@ -231,7 +236,6 @@ export default function ChatView({
             </div>
           )
         )}
-        <div ref={bottom} />
       </div>
 
       <div
