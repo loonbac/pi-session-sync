@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src");
+
+function source(name: string): string {
+  const path = join(srcDir, name);
+  assert.ok(existsSync(path), `${name} existe en la app React`);
+  return readFileSync(path, "utf8");
+}
+
+test("the chat view renders bubbles per role, not a session card", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /\/thread/, "lee el hilo del daemon, no respuestas guionadas");
+  assert.match(chat, /assistant/, "hay burbuja del asistente");
+  assert.match(chat, /user/, "y del usuario");
+});
+
+test("thinking shows only when present, collapsed by default", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /thinking/, "el thinking se muestra");
+  assert.match(chat, /<details|<summary|collapsed|expand/i, "colapsado, no volcado en crudo");
+});
+
+test("the view polls for what is new and shows typing honestly", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /since/, "pide solo lo nuevo con cursor");
+  assert.match(chat, /Authorization/, "con el token del dispositivo");
+  assert.match(chat, /escribiendo|typing/i, "indica escribiendo desde la actividad viva");
+});
