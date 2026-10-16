@@ -212,7 +212,7 @@ export default function ChatView({
             ref={draftRef}
             value={draft}
             rows={1}
-            placeholder={`Mensaje para ${name || "la sesión"}…`}
+            placeholder="Escribe un mensaje…"
             aria-label="Mensaje para la sesión"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {

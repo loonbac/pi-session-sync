@@ -60,6 +60,7 @@ test("the app never bounces outside its edges", () => {
   const css = readFileSync(cssPath, "utf8");
   assert.match(css, /overscroll-behavior:\s*none/, "sin goma en los bordes");
   assert.match(css, /overflow:\s*hidden/, "el body no hace scroll");
+  assert.ok(!/body\s*{[^}]*position:\s*fixed/.test(css), "el body no es fijo: Safari lo resuelve mal con su barra");
   assert.match(css, /--canvas|#0d0d12|#111/i, "el fondo es el del lienzo, no blanco");
   const main = source("main.tsx");
   assert.match(main, /scroll\.css/, "y la app lo carga");

@@ -50,6 +50,12 @@ test("the chat root matches the visible height, never dvh guesses", () => {
   assert.match(hook, /visualViewport/, "medida del viewport real, no unidades supuestas");
 });
 
+test("the composer placeholder does not repeat the session title", () => {
+  const chat = source("chat.tsx");
+  assert.ok(!chat.includes("Mensaje para ${"), "el nombre ya está en el header");
+  assert.match(chat, /placeholder=\{?"Escribe un mensaje/, "placeholder simple");
+});
+
 test("the composer grows with the text up to a cap, then scrolls inside", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /scrollHeight/, "mide lo que escribe para crecer");

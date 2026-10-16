@@ -1,9 +1,10 @@
 /**
- * The body never scrolls: it is a fixed canvas the app draws on, and each
- * view scrolls inside its own port. That plus overscroll-behavior is what
- * kills the iOS rubber-band (the bounce that shows white past the edges):
- * with no body scroll there is nothing to stretch, and the canvas color
- * behind everything is the app's own, never white.
+ * The body never scrolls: each view scrolls inside its own port exactly the
+ * visible height, and overscroll-behavior kills the rubber-band. The body is
+ * deliberately NOT fixed: iOS Safari resolves fixed against a layout viewport
+ * that goes wrong with the toolbar (stranded bars, phantom gaps), while a
+ * static body exactly the viewport height never scrolls and never bounces.
+ * The canvas color behind everything is the app's own, never white.
  */
 html,
 body {
@@ -13,8 +14,6 @@ body {
 }
 
 body {
-  position: fixed;
-  inset: 0;
   width: 100%;
   overflow: hidden;
 }
