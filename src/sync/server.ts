@@ -1,14 +1,55 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
 
 export interface SyncServerOptions {
   registry: SessionRegistry;
-  /** Device token every caller must present, except on `/health`. */
+  /** Device token every caller must present, except on `/health` and the shell. */
   token: string;
   /** Live subagents behind the aggregate; 0 when there is no evidence of any. */
   subagentCount?: () => number;
+  /**
+   * Directory with the PWA shell, served without a token like the mobile
+   * shell. Absent, the daemon is API-only and every unknown path is a 404.
+   */
+  assetsDir?: string;
+}
+
+const STATIC_CONTENT_TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  json: "application/json",
+  webmanifest: "application/manifest+json",
+  svg: "image/svg+xml",
+  png: "image/png"
+};
+
+/**
+ * Resolve a request path inside the shell directory, or null when it must not
+ * be served. Only single segments of a known alphabet are accepted, so an
+ * encoded traversal can never disguise itself as another path and leave the root.
+ */
+function resolveAsset(root: string, urlPath: string): string | null {
+  const path = urlPath.split("?", 1)[0];
+  const trimmed = path === "/" ? "/index.html" : path;
+  const parts: string[] = [];
+  for (const segment of trimmed.split("/")) {
+    if (segment === "" || segment === "." || segment === "..") {
+      if (segment === "..") return null;
+      continue;
+    }
+    if (!/^[A-Za-z0-9._-]+$/.test(segment)) return null;
+    parts.push(segment);
+  }
+  if (parts.length === 0) return null;
+  const resolved = resolve(root, ...parts);
+  const rootResolved = resolve(root);
+  if (resolved !== rootResolved && !resolved.startsWith(`${rootResolved}/`)) return null;
+  return resolved;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -91,22 +132,50 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
-    const presented = req.headers.authorization?.startsWith("Bearer ")
-      ? req.headers.authorization.slice("Bearer ".length)
-      : "";
-    if (!safeEqual(presented, token)) {
-      res.writeHead(401).end("Unauthorized");
+    // Fixed API routes carry their own auth: they must demand the token even
+    // when no shell is configured and even when the path matches no file. The
+    // shell is the fallback for anything else, so an unknown path never leaks
+    // whether it would need auth: without a shell it is a 404 either way.
+    const path = (req.url ?? "/").split("?", 1)[0];
+    const isApiRoute =
+      (req.method === "GET" && path === "/sessions") ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire"));
+    if (isApiRoute) {
+      const presented = req.headers.authorization?.startsWith("Bearer ")
+        ? req.headers.authorization.slice("Bearer ".length)
+        : "";
+      if (!safeEqual(presented, token)) {
+        res.writeHead(401).end("Unauthorized");
+        return;
+      }
+    } else if (req.method === "GET" && options.assetsDir) {
+      const file = resolveAsset(options.assetsDir, req.url ?? "/");
+      if (file !== null) {
+        try {
+          const data = readFileSync(file);
+          const extension = file.split(".").pop() ?? "";
+          const contentType = STATIC_CONTENT_TYPES[extension] ?? "application/octet-stream";
+          res.writeHead(200, { "content-type": contentType }).end(data);
+          return;
+        } catch {
+          // A missing file is a 404 below, not a 500: the shell is static.
+        }
+      }
+      res.writeHead(404).end("Not Found");
+      return;
+    } else {
+      res.writeHead(404).end("Not Found");
       return;
     }
 
-    if (req.method === "GET" && req.url === "/sessions") {
+    if (path === "/sessions") {
       const aggregate = registry.aggregate();
       const body = JSON.stringify({ sessions: aggregate.sessions, subagents: subagentCount() });
       res.writeHead(200, { "content-type": "application/json" }).end(body);
       return;
     }
 
-    if (req.method === "POST" && req.url === "/publish") {
+    if (path === "/publish") {
       readBody(req).then(
         (text) => {
           let value: unknown;
@@ -131,7 +200,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
-    if (req.method === "POST" && req.url === "/retire") {
+    if (path === "/retire") {
       readBody(req).then(
         (text) => {
           let value: unknown;
