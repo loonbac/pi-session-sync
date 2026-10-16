@@ -113,14 +113,23 @@ test("a blocked session publishes what it is waiting on, and clears it when unbl
     assert.equal(publishes(recorder).at(-1)!.body.approvals.length, 0);
 
     pi.emit("gentle-pi:ask-user-question:blocked", { active: true });
-    await new Promise((resolve) => setImmediate(resolve));
-    const blocked = publishes(recorder).at(-1)!.body;
+    // Publish is async (token file read, then fetch): poll for the effect
+    // instead of assuming it lands within one tick.
+    let blocked = publishes(recorder).at(-1)!.body;
+    for (let i = 0; i < 50 && blocked.approvals.length !== 1; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      blocked = publishes(recorder).at(-1)!.body;
+    }
     assert.equal(blocked.approvals.length, 1);
     assert.equal(blocked.approvals[0].kind, "question");
 
     pi.emit("gentle-pi:ask-user-question:blocked", { active: false });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(publishes(recorder).at(-1)!.body.approvals.length, 0);
+    let cleared = publishes(recorder).at(-1)!.body;
+    for (let i = 0; i < 50 && cleared.approvals.length !== 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      cleared = publishes(recorder).at(-1)!.body;
+    }
+    assert.equal(cleared.approvals.length, 0);
   } finally {
     recorder.restore();
   }
