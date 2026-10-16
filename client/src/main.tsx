@@ -4,6 +4,7 @@ import "./tokens.css";
 import "./motion.css";
 import "./scroll.css";
 import { useVisualHeight } from "./lib/use-visual-height";
+import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
@@ -276,6 +277,9 @@ function App() {
           </section>
         ))
       )}
+      <p className="px-1 pb-2 pt-3 text-center font-mono text-[10.5px] text-ink-3">
+        v{APP_VERSION}
+      </p>
     </main>
   );
 }

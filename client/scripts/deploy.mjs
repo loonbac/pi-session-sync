@@ -12,6 +12,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -73,6 +74,21 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(caches.match(event.request).then((hit) => hit ?? fetch(event.request)));
 });
 `;
+}
+
+// Stamp the build number so the app shows its own version (a stale phone
+// is one glance away). Dev trees without git keep the placeholder.
+try {
+  const count = execSync("git rev-list --count HEAD", {
+    cwd: join(here, "..", ".."),
+    encoding: "utf8"
+  }).trim();
+  writeFileSync(
+    join(here, "..", "src", "version.ts"),
+    `// Written by client/scripts/deploy.mjs on every deploy (commit count).\n// The list view prints it so a stale phone is one glance away.\nexport const APP_VERSION = "${count}";\n`
+  );
+} catch {
+  // keep the placeholder
 }
 
 const distIndex = join(distDir, "index.html");

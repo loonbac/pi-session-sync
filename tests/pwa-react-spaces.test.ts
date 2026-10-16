@@ -74,6 +74,11 @@ test("the app looks for updates and offers one-tap reload", () => {
   assert.match(main, /Actualizar|reload/, "y actualizar es un toque, no un ritual");
 });
 
+test("the app shows its own version so staleness is one glance away", () => {
+  const main = source("main.tsx");
+  assert.match(main, /APP_VERSION|appVersion/, "la versión sale en pantalla");
+});
+
 test("live sessions render as Task Rows grouped by project", () => {
   const main = source("main.tsx");
   assert.match(main, /TaskRows/, "las sesiones se pintan con Task Rows");
