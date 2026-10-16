@@ -23,7 +23,7 @@ const SHELL = [
 ];
 
 /** Live endpoints are network-only: they answer what is open right now. */
-const API_PATHS = ["/sessions", "/send", "/publish", "/retire", "/health"];
+const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

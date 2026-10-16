@@ -1,7 +1,9 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { readThreadEntries } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
 import { ForwardError, forwardMessage } from "./forward.js";
@@ -22,6 +24,12 @@ export interface SyncServerOptions {
    * agent directory; tests point it at a scratch directory instead.
    */
   presenceDir?: string;
+  /**
+   * Directory with the session transcripts (`<project>/`*_<sessionId>.jsonl`).
+   * Defaults to this machine's agent directory; tests point it at a scratch
+   * directory instead.
+   */
+  sessionsDir?: string;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -144,7 +152,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // whether it would need auth: without a shell it is a 404 either way.
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
-      (req.method === "GET" && path === "/sessions") ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread")) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -178,6 +186,23 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       const aggregate = registry.aggregate();
       const body = JSON.stringify({ sessions: aggregate.sessions, subagents: subagentCount() });
       res.writeHead(200, { "content-type": "application/json" }).end(body);
+      return;
+    }
+
+    if (path === "/thread") {
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const sessionId = query.get("sessionId") ?? "";
+      if (!sessionId) {
+        res.writeHead(400).end("Bad Request");
+        return;
+      }
+      const sessionsDir = options.sessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
+      const entries = readThreadEntries(sessionsDir, sessionId, query.get("since") ?? undefined);
+      if (!entries) {
+        res.writeHead(404).end("Not Found");
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ entries }));
       return;
     }
 
