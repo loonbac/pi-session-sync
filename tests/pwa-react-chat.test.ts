@@ -25,6 +25,18 @@ test("thinking shows only when present, collapsed by default", () => {
   assert.match(chat, /<details|<summary|collapsed|expand/i, "colapsado, no volcado en crudo");
 });
 
+test("pending approvals stay visible inside the thread", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /approvals/, "lo pendiente se ve en el hilo, no solo en insignia");
+  assert.match(chat, /pendiente/, "y se dice en palabras");
+});
+
+test("offline is said out loud instead of spinning forever", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /sin conexi[oó]n/i, "el hilo dice cuando no hay red");
+  assert.match(chat, /visibilitychange|online/, "y retoma al volver");
+});
+
 test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");

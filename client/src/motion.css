@@ -1,0 +1,17 @@
+/**
+ * The OS setting wins over every animation in the app: when the phone asks
+ * for reduced motion, transitions and animations collapse to instant (the
+ * 0.01ms keeps keyframe end-states applied instead of freezing mid-way) and
+ * smooth scrolling goes back to instant jumps. State never depends on
+ * movement, so nothing is lost.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

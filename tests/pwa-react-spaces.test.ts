@@ -18,6 +18,32 @@ test("the React app reads the live aggregate, not demo data", () => {
   assert.match(main, /Authorization/, "con el token del dispositivo");
 });
 
+test("an empty aggregate guides instead of going mute", () => {
+  const main = source("main.tsx");
+  assert.match(main, /reinicia tus sesiones/i, "dice qué hacer cuando no publica nadie");
+});
+
+test("a wrong token re-asks instead of sulking", () => {
+  const main = source("main.tsx");
+  assert.match(main, /401/, "el 401 se distingue del resto");
+  assert.match(main, /removeItem/, "el token malo se olvida");
+  assert.match(main, /tokensave/, "y se puede pegar otro sin recargar");
+});
+
+test("a pasted token is remembered and the URL token still wins", () => {
+  const main = source("main.tsx");
+  assert.match(main, /get\("token"\)/, "el ?token= se lee");
+  assert.match(main, /localStorage/, "y queda guardado en el teléfono");
+});
+
+test("reduced motion is respected without losing any state", () => {
+  const cssPath = join(clientDir, "motion.css");
+  assert.ok(existsSync(cssPath), "motion.css existe en la app React");
+  const css = readFileSync(cssPath, "utf8");
+  assert.match(css, /prefers-reduced-motion/, "respeta el ajuste del teléfono");
+  assert.match(source("main.tsx"), /motion\.css/, "y la app lo carga");
+});
+
 test("live sessions render as Task Rows grouped by project", () => {
   const main = source("main.tsx");
   assert.match(main, /TaskRows/, "las sesiones se pintan con Task Rows");

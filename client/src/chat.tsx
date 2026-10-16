@@ -38,12 +38,14 @@ export default function ChatView({
   sessionId,
   name,
   activity,
+  approvals,
   token,
   onBack
 }: {
   sessionId: string;
   name: string;
   activity: string;
+  approvals: { summary: string }[];
   token: string;
   onBack: () => void;
 }) {
@@ -135,6 +137,13 @@ export default function ChatView({
         </div>
       </header>
 
+      {approvals.length > 0 && (
+        <div className="shrink-0 border-b border-line bg-surface px-3 py-2" role="status">
+          <p className="text-[12.5px] text-ink">
+            {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
+          </p>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
         {error !== "" && (
           <p role="status" className="text-center text-[12px] text-ink-3">

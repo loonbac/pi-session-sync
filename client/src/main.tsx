@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
+import "./motion.css";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
@@ -66,10 +67,23 @@ function toRow(session: SessionSnapshot): TaskRow {
 }
 
 function App() {
-  const [token] = useState(readToken);
+  const [token, setToken] = useState(readToken);
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tokenDraft, setTokenDraft] = useState("");
+
+  const saveToken = () => {
+    const value = tokenDraft.trim();
+    if (!value) return;
+    try {
+      localStorage.setItem("piToken", value);
+    } catch {
+      // Sin almacenamiento se sigue con lo que dure la sesión.
+    }
+    setTokenDraft("");
+    setToken(value);
+  };
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -77,7 +91,18 @@ function App() {
       const response = await fetch("./sessions", {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (!response.ok) throw new Error(`http ${response.status}`);
+      if (!response.ok) {
+        if (response.status === 401) {
+          try {
+            localStorage.removeItem("piToken");
+          } catch {
+            // Igual se sigue: al olvidar el estado se pide otro.
+          }
+          setToken("");
+          return;
+        }
+        throw new Error(`http ${response.status}`);
+      }
       const aggregate = (await response.json()) as Aggregate;
       setGroups(groupByProject(aggregate.sessions || []));
       setError("");
@@ -93,10 +118,67 @@ function App() {
     return () => clearInterval(timer);
   }, [token, refresh]);
 
+  useEffect(() => {
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const keepAwake = async () => {
+      try {
+        const withWake = navigator as Navigator & {
+          wakeLock?: { request: (kind: string) => Promise<{ release: () => Promise<void> }> };
+        };
+        if (withWake.wakeLock && document.visibilityState === "visible") {
+          wakeLock = await withWake.wakeLock.request("screen");
+        }
+      } catch {
+        // Sin wake lock se sigue igual; es un lujo, no un error.
+      }
+    };
+    const onVisible = () => void keepAwake();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    void keepAwake();
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
+      wakeLock?.release().catch(() => {});
+    };
+  }, []);
+
   if (!token) {
     return (
       <main>
-        <p>pega tu token una vez — queda guardado en este teléfono</p>
+        <div className="rounded-card bg-surface p-4 shadow-card">
+          <h2 className="text-[15px] font-semibold text-ink">Tus sesiones</h2>
+          <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">
+            Pega tu token de sesiones — queda guardado en este teléfono y no se pide más.
+          </p>
+          <label className="mt-2 block text-[12.5px] text-ink-2">
+            Token de sesiones
+            <input
+              id="tokenbox"
+              type="password"
+              autoComplete="off"
+              value={tokenDraft}
+              onChange={(event) => setTokenDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") saveToken();
+              }}
+              placeholder="pega tu token de sesiones"
+              className="mt-1 w-full rounded-control border border-line bg-field px-3 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:border-line-strong"
+            />
+          </label>
+          <button
+            id="tokensave"
+            type="button"
+            onClick={saveToken}
+            disabled={tokenDraft.trim().length === 0}
+            className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-ink text-[15px] font-medium text-canvas transition-opacity duration-150 enabled:active:opacity-80 disabled:opacity-40"
+          >
+            guardar
+          </button>
+        </div>
       </main>
     );
   }
@@ -111,6 +193,7 @@ function App() {
           sessionId={selected.sessionId}
           name={selected.name}
           activity={selected.activity}
+          approvals={selected.approvals}
           token={token}
           onBack={() => setSelectedId(null)}
         />
@@ -122,7 +205,13 @@ function App() {
     <main>
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
-        <p>sin sesiones abiertas</p>
+        <div className="rounded-card bg-surface p-4 shadow-card">
+          <h2 className="text-[15px] font-semibold text-ink">Sin sesiones publicando</h2>
+          <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">
+            Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
+            para que aparezcan aquí: cargan el aviso al arrancar.
+          </p>
+        </div>
       ) : (
         groups.map((group) => (
           <section key={group.name}>
