@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>pi · sesiones</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 14px/1.4 system-ui, sans-serif; padding-bottom: env(safe-area-inset-bottom); }
+  #spaces { padding: 8px; }
+  .space { background: #1a1a1a; border: 1px solid #333; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+  .space > h2 { margin: 0; padding: 8px 10px; font-size: 14px; background: #222; }
+  .session { display: block; width: 100%; box-sizing: border-box; text-align: left; background: none; color: #eee; border: 0; border-top: 1px solid #333; padding: 8px 10px; font-size: 14px; }
+  .session.active { background: #1d2b1d; }
+  .session .meta { color: #999; font-size: 12px; }
+  .badge { display: inline-block; background: #a60; border-radius: 8px; padding: 0 6px; font-size: 12px; margin-left: 6px; }
+  #detail { padding: 8px; }
+  #detail h2 { margin: 4px 0; font-size: 16px; }
+  #detail dl { margin: 8px 0; }
+  #detail dt { color: #999; font-size: 12px; }
+  #detail dd { margin: 0 0 8px; }
+  #status { padding: 8px; color: #999; font-size: 12px; }
+  #back { margin: 0 8px 8px; background: #222; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 8px 12px; }
+</style>
+</head>
+<body>
+<div id="spaces"></div>
+<div id="detail" hidden></div>
+<div id="status">conectando…</div>
+<script type="module">
+import { groupByProject } from "./group.js";
+
+const params = new URLSearchParams(location.search);
+const token = params.get("token") || "";
+const spacesEl = document.getElementById("spaces");
+const detailEl = document.getElementById("detail");
+const statusEl = document.getElementById("status");
+let selected = null;
+let timer = null;
+
+if (!token) {
+  statusEl.textContent = "falta ?token= — es el mismo token del daemon (PI_SYNC_TOKEN)";
+} else {
+  refresh();
+  timer = setInterval(refresh, 5000);
+}
+
+function marker(activity) {
+  if (activity === "thinking") return "● working";
+  if (activity === "tooling") return "● running tools";
+  if (activity === "editing") return "● editing";
+  if (activity === "blocked") return "● espera tu respuesta";
+  if (activity === "idle") return "✓ listo";
+  if (activity === "error") return "● error";
+  return "○ " + activity;
+}
+
+async function refresh() {
+  let aggregate;
+  try {
+    const response = await fetch("sessions", { headers: { Authorization: "Bearer " + token } });
+    if (!response.ok) throw new Error("http " + response.status);
+    aggregate = await response.json();
+  } catch (e) {
+    statusEl.textContent = "sin conexión — revisa VPN y token";
+    return;
+  }
+  const groups = groupByProject(aggregate.sessions || []);
+  const subagents = aggregate.subagents || 0;
+  statusEl.textContent = groups.length + " spaces · " +
+    (aggregate.sessions || []).length + " sesiones" +
+    (subagents > 0 ? " · " + subagents + " subagentes" : "");
+
+  spacesEl.innerHTML = "";
+  for (const group of groups) {
+    const box = document.createElement("div");
+    box.className = "space";
+    const title = document.createElement("h2");
+    title.textContent = group.name;
+    box.appendChild(title);
+    for (const session of group.sessions) {
+      const button = document.createElement("button");
+      button.className = "session" + (selected === session.sessionId ? " active" : "");
+      const pending = (session.approvals || []).length;
+      button.innerHTML = "";
+      const line = document.createElement("div");
+      line.textContent = marker(session.activity) + " " + (session.name || session.sessionId);
+      button.appendChild(line);
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = session.model || "";
+      button.appendChild(meta);
+      if (pending > 0) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = pending + " pendiente" + (pending === 1 ? "" : "s");
+        button.appendChild(badge);
+      }
+      button.onclick = () => showDetail(session);
+      box.appendChild(button);
+    }
+    spacesEl.appendChild(box);
+  }
+  if (selected) {
+    const found = (aggregate.sessions || []).find((s) => s.sessionId === selected);
+    if (found) showDetail(found, true);
+    else { selected = null; detailEl.hidden = true; }
+  }
+}
+
+function showDetail(session, keep) {
+  selected = session.sessionId;
+  detailEl.hidden = false;
+  detailEl.innerHTML = "";
+  const back = document.createElement("button");
+  back.id = "back";
+  back.textContent = "← spaces";
+  back.onclick = () => { selected = null; detailEl.hidden = true; refresh(); };
+  detailEl.appendChild(back);
+  const title = document.createElement("h2");
+  title.textContent = session.name || session.sessionId;
+  detailEl.appendChild(title);
+  const list = document.createElement("dl");
+  const rows = [
+    ["estado", marker(session.activity)],
+    ["modelo", (session.provider ? session.provider + "/" : "") + (session.model || "")],
+    ["carpeta", session.cwd || ""],
+    ["sesión", session.sessionId]
+  ];
+  for (const [term, value] of rows) {
+    const dt = document.createElement("dt");
+    dt.textContent = term;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    list.appendChild(dt);
+    list.appendChild(dd);
+  }
+  detailEl.appendChild(list);
+  const pending = session.approvals || [];
+  if (pending.length > 0) {
+    const h = document.createElement("h2");
+    h.textContent = "pendientes (" + pending.length + ")";
+    detailEl.appendChild(h);
+    const ul = document.createElement("ul");
+    for (const approval of pending) {
+      const li = document.createElement("li");
+      li.textContent = approval.summary || approval.kind;
+      ul.appendChild(li);
+    }
+    detailEl.appendChild(ul);
+  }
+  if (!keep) {
+    for (const button of spacesEl.querySelectorAll(".session")) button.classList.remove("active");
+  }
+  window.scrollTo(0, 0);
+}
+</script>
+</body>
+</html>
