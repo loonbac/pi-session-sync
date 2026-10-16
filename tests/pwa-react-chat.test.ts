@@ -49,6 +49,12 @@ test("the composer rides above the iOS keyboard instead of leaving a gap", () =>
   assert.match(chat, /--keyboard-inset|keyboardInset/, "y lo suma como aire abajo del composer");
 });
 
+test("the composer grows with the text up to a cap, then scrolls inside", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /scrollHeight/, "mide lo que escribe para crecer");
+  assert.match(chat, /max-h|maxHeight|112/, "con tope, no infinito");
+});
+
 test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");

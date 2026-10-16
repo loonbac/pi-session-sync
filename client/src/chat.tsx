@@ -58,6 +58,7 @@ export default function ChatView({
   const [keyboardInset, setKeyboardInset] = useState(0);
   const cursor = useRef<string | undefined>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setEntries([]);
@@ -97,22 +98,40 @@ export default function ChatView({
   }, [entries.length]);
 
   // iOS does not shrink dvh with the keyboard, so the composer would float
-  // above a gap: measure the real keyboard and ride on top of it. The
-  // safe-area base stays for the keyboard-closed case.
+  // above a gap: measure the real keyboard and ride on top of it. The inset
+  // applies only while typing — otherwise the browser toolbar (same signal,
+  // no keyboard) would leave a phantom gap forever. The safe-area base stays
+  // for the keyboard-closed case.
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
     const update = () => {
-      setKeyboardInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+      const open = document.activeElement === draftRef.current;
+      setKeyboardInset(
+        open ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0
+      );
     };
     update();
     viewport.addEventListener("resize", update);
     viewport.addEventListener("scroll", update);
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
     return () => {
       viewport.removeEventListener("resize", update);
       viewport.removeEventListener("scroll", update);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
     };
   }, []);
+
+  // The composer grows with the text up to a cap instead of scrolling one
+  // row: reset, measure, clamp. Past the cap it scrolls inside (max-h-28).
+  useEffect(() => {
+    const el = draftRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [draft]);
 
   const typing = typingText(activity);
 
@@ -215,6 +234,7 @@ export default function ChatView({
         )}
         <div className="flex items-end gap-2">
           <textarea
+            ref={draftRef}
             value={draft}
             rows={1}
             placeholder={`Mensaje para ${name || "la sesión"}…`}
