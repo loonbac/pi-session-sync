@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
+import { ForwardError, forwardMessage } from "./forward.js";
 
 export interface SyncServerOptions {
   registry: SessionRegistry;
@@ -16,6 +17,11 @@ export interface SyncServerOptions {
    * shell. Absent, the daemon is API-only and every unknown path is a 404.
    */
   assetsDir?: string;
+  /**
+   * Directory with the session presence records. Defaults to this machine's
+   * agent directory; tests point it at a scratch directory instead.
+   */
+  presenceDir?: string;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -139,7 +145,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
       (req.method === "GET" && path === "/sessions") ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire"));
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice("Bearer ".length)
@@ -219,6 +225,53 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         },
         () => {
           res.writeHead(400).end("Bad Request");
+        }
+      );
+      return;
+    }
+
+    if (path === "/send") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (!isRecord(value) || typeof value.sessionId !== "string" || typeof value.message !== "string") {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          // The daemon delivers as itself: the receiving session sees
+          // senderSessionId "pi-sync-daemon" and answers accept/reject the
+          // same way it answers another session. Its consent gate lives in
+          // the sender's tool, not on the wire, so this endpoint IS the gate:
+          // no token, no delivery.
+          forwardMessage({
+            ...(options.presenceDir !== undefined ? { presenceDir: options.presenceDir } : {}),
+            sessionId: value.sessionId,
+            message: value.message
+          }).then(
+            (result) => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ForwardError ? error.code : "io_error";
+              const status =
+                code === "not_found" ? 404
+                : code === "empty" || code === "too_large" ? 400
+                : code === "connect_timeout" || code === "ack_timeout" ? 504
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
         }
       );
       return;

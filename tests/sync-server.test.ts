@@ -104,6 +104,31 @@ test("a malformed publish is rejected without touching the registry", async () =
   });
 });
 
+test("a message without a token or a target goes nowhere", async () => {
+  await withServer(async ({ base }) => {
+    const noAuth = await fetch(`${base}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "hola" })
+    });
+    assert.equal(noAuth.status, 401);
+
+    const noTarget = await fetch(`${base}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify({ sessionId: "01a13d56b06974b0a93a325cf20314ba", message: "hola" })
+    });
+    assert.equal(noTarget.status, 404);
+
+    const noMessage = await fetch(`${base}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify({ sessionId: "s1", message: "" })
+    });
+    assert.equal(noMessage.status, 400);
+  });
+});
+
 test("retiring one session keeps the others; retiring needs the token too", async () => {
   await withServer(async ({ base }) => {
     const headers = { "content-type": "application/json", ...auth };
