@@ -4,12 +4,38 @@ import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
 import { createSyncServer } from "../sync/server.js";
 import { defaultSubagentTasksDirectory, liveSubagentCount } from "../sync/subagents.js";
+import { existsSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface SyncDaemonOptions {
   config?: SyncConfig;
   registry?: SessionRegistry;
   tasksDirectory?: string;
   subagentCount?: () => number;
+  /**
+   * Directory with the PWA shell, served same-origin without a token.
+   * Defaults to the packaged `pwa/` next to this module when it exists;
+   * unset, the daemon is API-only.
+   */
+  pwaDir?: string;
+}
+
+/**
+ * The packaged shell, when this copy of the code ships one.
+ *
+ * Resolved from this module's own location rather than the working directory,
+ * so the daemon serves its shell no matter where it is started from. Missing,
+ * it is simply absent: the daemon stays API-only instead of serving surprises.
+ */
+function defaultPwaDir(): string | undefined {
+  try {
+    const candidate = resolve(dirname(fileURLToPath(import.meta.url)), "../../pwa");
+    if (existsSync(candidate) && statSync(candidate).isDirectory()) return candidate;
+  } catch {
+    // Unresolvable location is not a shell: API-only, like a bare checkout.
+  }
+  return undefined;
 }
 
 export interface RunningDaemon {
@@ -35,7 +61,13 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
       if (!config.hasToken) {
         throw new Error("pi-session-sync: refusing to serve without a device token (PI_SYNC_TOKEN)");
       }
-      const server: Server = createSyncServer({ registry, token: config.deviceToken, subagentCount });
+      const pwaDir = (options.pwaDir ?? process.env.PI_SYNC_PWA_DIR?.trim()) || defaultPwaDir();
+      const server: Server = createSyncServer({
+        registry,
+        token: config.deviceToken,
+        subagentCount,
+        ...(pwaDir ? { assetsDir: pwaDir } : {})
+      });
       await new Promise<void>((resolve, reject) => {
         server.once("listening", () => resolve());
         server.once("error", reject);

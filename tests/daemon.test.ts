@@ -56,6 +56,28 @@ test("with a token the daemon serves health and the session aggregate", async ()
   }
 });
 
+test("the daemon serves the packaged shell from the same origin", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-shell-"));
+  try {
+    writeFileSync(join(dir, "index.html"), "<h1>pi</h1>");
+    const config = resolveSyncConfig(env({ PI_SYNC_TOKEN: "secreto" }));
+    const daemon = createSyncDaemon({ config, pwaDir: dir });
+    const { base, close } = await daemon.start();
+    try {
+      const shell = await fetch(`${base}/`);
+      assert.equal(shell.status, 200);
+      assert.match(await shell.text(), /<h1>pi<\/h1>/);
+    } finally {
+      await close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a stopped daemon answers nothing and a second stop is safe", async () => {
   const config = resolveSyncConfig(env({ PI_SYNC_TOKEN: "secreto" }));
   const daemon = createSyncDaemon({ config });
