@@ -122,12 +122,12 @@ export default function ChatView({
 
   return (
     <div className="flex h-dvh w-full flex-col bg-canvas">
-      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 py-2.5">
+      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <button
           type="button"
           onClick={onBack}
           aria-label="Volver a spaces"
-          className="flex size-9 items-center justify-center rounded-full text-[17px] text-ink transition-colors duration-100 hover:bg-hover active:bg-hover"
+          className="flex size-11 items-center justify-center rounded-full text-[17px] text-ink transition-colors duration-100 hover:bg-hover active:bg-hover"
         >
           ←
         </button>

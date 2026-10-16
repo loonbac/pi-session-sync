@@ -44,6 +44,11 @@ test("reduced motion is respected without losing any state", () => {
   assert.match(source("main.tsx"), /motion\.css/, "y la app lo carga");
 });
 
+test("the list starts below the Dynamic Island too", () => {
+  const main = source("main.tsx");
+  assert.match(main, /safe-area-inset-top/, "la lista tampoco nace detrás de la isla");
+});
+
 test("live sessions render as Task Rows grouped by project", () => {
   const main = source("main.tsx");
   assert.match(main, /TaskRows/, "las sesiones se pintan con Task Rows");

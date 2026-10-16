@@ -31,6 +31,12 @@ test("pending approvals stay visible inside the thread", () => {
   assert.match(chat, /pendiente/, "y se dice en palabras");
 });
 
+test("the chat header clears the Dynamic Island and the back button is tappable", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /safe-area-inset-top/, "el header deja aire arriba");
+  assert.match(chat, /size-11|h-11.*w-11|44/, "el botón atrás mide dedo, no migaja");
+});
+
 test("offline is said out loud instead of spinning forever", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /sin conexi[oó]n/i, "el hilo dice cuando no hay red");

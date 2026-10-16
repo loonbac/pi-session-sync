@@ -148,7 +148,7 @@ function App() {
 
   if (!token) {
     return (
-      <main>
+      <main className="pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="rounded-card bg-surface p-4 shadow-card">
           <h2 className="text-[15px] font-semibold text-ink">Tus sesiones</h2>
           <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">
@@ -202,7 +202,7 @@ function App() {
   }
 
   return (
-    <main>
+    <main className="pt-[max(0.75rem,env(safe-area-inset-top))]">
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
         <div className="rounded-card bg-surface p-4 shadow-card">
