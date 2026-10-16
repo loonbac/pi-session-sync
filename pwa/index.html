@@ -129,14 +129,24 @@ async function tick() {
   scheduleNext(ok);
 }
 
-if (!token) {
-  statusEl.textContent = "pega tu token una vez — queda guardado en este teléfono";
+// La caja del token se puede volver a mostrar: con un token incorrecto el
+// servidor responde 401 para siempre, y sin campo donde pegarlo de nuevo la
+// app quedaría muda. Solo hay un token que importa acá, el de las sesiones;
+// el de PORT es opcional y vive en su propio panel.
+function showTokenBox(message) {
+  if (document.getElementById("tokenbox")) {
+    statusEl.textContent = message;
+    return;
+  }
+  statusEl.textContent = message;
   const box = document.createElement("input");
+  box.id = "tokenbox";
   box.type = "password";
-  box.placeholder = "pega tu token";
+  box.placeholder = "pega tu token de sesiones";
   box.setAttribute("autocomplete", "off");
   spacesEl.appendChild(box);
   const save = document.createElement("button");
+  save.id = "tokensave";
   save.textContent = "guardar";
   save.onclick = () => {
     token = box.value.trim();
@@ -146,6 +156,9 @@ if (!token) {
     save.remove();
     void tick();
   };
+}
+if (!token) {
+  showTokenBox("pega tu token una vez — abre tus sesiones (distinto del token PORT, que es opcional)");
 } else {
   void tick();
 }
@@ -202,9 +215,13 @@ async function refresh() {
   let aggregate;
   try {
     const response = await fetch("sessions", { headers: { Authorization: "Bearer " + token } });
-    if (!response.ok) throw new Error("http " + response.status);
+    if (!response.ok) throw { status: response.status };
     aggregate = await response.json();
   } catch (e) {
+    if (e && e.status === 401) {
+      showTokenBox("token incorrecto — pégalo de nuevo");
+      return false;
+    }
     statusEl.textContent = "sin conexión — reintentando… (revisa VPN y token)";
     return false;
   }
