@@ -31,6 +31,9 @@
   #detail button.action { background: #0a4; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-size: 15px; margin-top: 6px; }
   #detail button.action:disabled { opacity: 0.5; }
   #sendresult { color: #999; font-size: 12px; margin-top: 6px; min-height: 16px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
 </style>
 </head>
 <body>
