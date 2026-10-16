@@ -103,6 +103,29 @@ test("shutdown retires only this session, never clears the others", async () => 
   }
 });
 
+test("a blocked session publishes what it is waiting on, and clears it when unblocked", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.approvals.length, 0);
+
+    pi.emit("gentle-pi:ask-user-question:blocked", { active: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    const blocked = publishes(recorder).at(-1)!.body;
+    assert.equal(blocked.approvals.length, 1);
+    assert.equal(blocked.approvals[0].kind, "question");
+
+    pi.emit("gentle-pi:ask-user-question:blocked", { active: false });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(publishes(recorder).at(-1)!.body.approvals.length, 0);
+  } finally {
+    recorder.restore();
+  }
+});
+
 test("agent activity updates what the PWA shows without republishing the identity", async () => {
   const pi = createMockPi();
   extension(pi.api as never);
