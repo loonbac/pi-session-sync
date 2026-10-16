@@ -43,10 +43,11 @@ test("offline is said out loud instead of spinning forever", () => {
   assert.match(chat, /visibilitychange|online/, "y retoma al volver");
 });
 
-test("the composer rides above the iOS keyboard instead of leaving a gap", () => {
+test("the chat root matches the visible height, never dvh guesses", () => {
   const chat = source("chat.tsx");
-  assert.match(chat, /visualViewport/, "mide el teclado real, no supone el viewport");
-  assert.match(chat, /--keyboard-inset|keyboardInset/, "y lo suma como aire abajo del composer");
+  assert.match(chat, /useVisualHeight/, "la raíz usa la altura visible medida");
+  const hook = source("lib/use-visual-height.ts");
+  assert.match(hook, /visualViewport/, "medida del viewport real, no unidades supuestas");
 });
 
 test("the composer grows with the text up to a cap, then scrolls inside", () => {

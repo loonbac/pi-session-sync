@@ -44,6 +44,11 @@ test("reduced motion is respected without losing any state", () => {
   assert.match(source("main.tsx"), /motion\.css/, "y la app lo carga");
 });
 
+test("the list root matches the visible height too", () => {
+  const main = source("main.tsx");
+  assert.match(main, /useVisualHeight|visual-height/, "la lista tampoco supone el viewport");
+});
+
 test("the list starts below the Dynamic Island too", () => {
   const main = source("main.tsx");
   assert.match(main, /safe-area-inset-top/, "la lista tampoco nace detrás de la isla");
