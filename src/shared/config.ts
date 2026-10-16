@@ -1,0 +1,54 @@
+export interface SyncConfig {
+  serverHost: string;
+  serverPort: number;
+  /** Device token callers must present; empty means the daemon must not serve. */
+  deviceToken: string;
+  hasToken: boolean;
+  /** How long a session stays live without reporting, in milliseconds. */
+  sessionTtlMs: number;
+  /** Where the subagent task records live, when it is not the machine default. */
+  subagentTasksDir?: string;
+  /** How often the subagent count is re-read, in milliseconds. */
+  subagentRefreshMs: number;
+  /** How often an open session re-publishes to stay live, in milliseconds. */
+  heartbeatMs: number;
+}
+
+const DEFAULT_PORT = 42771;
+
+function port(value: string | undefined): number {
+  if (!value) return DEFAULT_PORT;
+  const parsed = Number(value);
+  // 0 is a real port: ephemeral. Anything outside 0-65535 falls back.
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) return DEFAULT_PORT;
+  return parsed;
+}
+
+function positiveMs(value: string | undefined, fallback: number): number {
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.floor(parsed);
+}
+
+/**
+ * The daemon's configuration, from the environment with safe defaults.
+ *
+ * A garbage port never becomes a listening socket and a garbage timeout never
+ * becomes a dead TTL: both fall back. A blank token is no token — the daemon
+ * refuses to serve without one because session cwds and pending approvals are
+ * not public, and without auth any local process could invent sessions.
+ */
+export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncConfig {
+  const deviceToken = env.PI_SYNC_TOKEN?.trim() ?? "";
+  return {
+    serverHost: env.PI_SYNC_HOST?.trim() || "127.0.0.1",
+    serverPort: port(env.PI_SYNC_PORT?.trim()),
+    deviceToken,
+    hasToken: deviceToken.length > 0,
+    sessionTtlMs: positiveMs(env.PI_SYNC_SESSION_TTL_MS?.trim(), 300_000),
+    subagentTasksDir: env.PI_SYNC_SUBAGENT_TASKS_DIR?.trim() || undefined,
+    subagentRefreshMs: positiveMs(env.PI_SYNC_SUBAGENT_REFRESH_MS?.trim(), 15_000),
+    heartbeatMs: positiveMs(env.PI_SYNC_HEARTBEAT_MS?.trim(), 60_000)
+  };
+}
