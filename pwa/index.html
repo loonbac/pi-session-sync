@@ -47,6 +47,9 @@
   #detail button.action { background: #0a4; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-size: 15px; margin-top: 6px; }
   #detail button.action:disabled { opacity: 0.5; }
   #sendresult { color: var(--muted); font-size: 12px; margin-top: 6px; min-height: 16px; }
+  #portsettings { padding: 0 8px 8px; color: var(--muted); font-size: 13px; }
+  #portsettings input { width: 100%; box-sizing: border-box; background: var(--panel); color: var(--fg); border: 1px solid var(--border2); border-radius: 6px; padding: 6px; margin: 4px 0; font-size: 14px; }
+  #portsettings button { background: var(--panel2); color: var(--fg); border: 1px solid var(--border2); border-radius: 6px; padding: 6px 10px; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }
   }
@@ -56,8 +59,14 @@
 <div id="spaces"></div>
 <div id="detail" hidden></div>
 <div id="status">conectando…</div>
+<details id="portsettings">
+  <summary>PORT</summary>
+  <label>URL del servidor mobile <input id="portUrl" type="text" inputmode="url" placeholder="http://127.0.0.1:PUERTO"></label>
+  <label>Token PORT <input id="portToken" type="password" autocomplete="off"></label>
+  <button id="portsave">conectar</button>
+</details>
 <script type="module">
-import { groupByProject } from "./group.js";
+import { groupByProject, joinSpacesWithSessions } from "./group.js";
 
 const params = new URLSearchParams(location.search);
 const token = params.get("token") || "";
@@ -124,6 +133,44 @@ function marker(activity) {
   return "○ " + activity;
 }
 
+// Spaces reales de PORT: el servidor mobile publica su layout por el mismo
+// socket que la terminal remota, con cwd por pestaña. Sin esto la PWA agrupa
+// por proyecto, que es lo mismo cuando cada proyecto es un space.
+let portSpaces = null;
+let portSocket = null;
+function connectPort() {
+  const url = (params.get("portUrl") || localStorage.getItem("portUrl") || "").trim();
+  const portToken = (params.get("portToken") || localStorage.getItem("portToken") || "").trim();
+  if (!url || !portToken || (portSocket && portSocket.readyState <= 1)) return;
+  let socket;
+  try {
+    socket = new WebSocket(url.replace(/^http/, "ws") + "/ws?token=" + encodeURIComponent(portToken));
+  } catch (e) { return; }
+  portSocket = socket;
+  socket.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg.type === "layout" && msg.layout && Array.isArray(msg.layout.spaces)) {
+      portSpaces = msg.layout.spaces;
+      void tick();
+    }
+  };
+  socket.onclose = () => { if (portSocket === socket) portSocket = null; };
+}
+{
+  const urlInput = document.getElementById("portUrl");
+  const tokenInput = document.getElementById("portToken");
+  urlInput.value = params.get("portUrl") || localStorage.getItem("portUrl") || "";
+  tokenInput.value = params.get("portToken") || localStorage.getItem("portToken") || "";
+  document.getElementById("portsave").onclick = () => {
+    localStorage.setItem("portUrl", urlInput.value.trim());
+    localStorage.setItem("portToken", tokenInput.value.trim());
+    if (portSocket) { try { portSocket.close(); } catch (e) {} portSocket = null; }
+    connectPort();
+    void tick();
+  };
+}
+
 async function refresh() {
   let aggregate;
   try {
@@ -134,7 +181,10 @@ async function refresh() {
     statusEl.textContent = "sin conexión — reintentando… (revisa VPN y token)";
     return false;
   }
-  const groups = groupByProject(aggregate.sessions || []);
+  connectPort();
+  const groups = portSpaces
+    ? joinSpacesWithSessions(portSpaces, aggregate.sessions || [])
+    : groupByProject(aggregate.sessions || []);
   const subagents = aggregate.subagents || 0;
   statusEl.textContent = groups.length + " spaces · " +
     (aggregate.sessions || []).length + " sesiones" +
@@ -147,7 +197,7 @@ async function refresh() {
     const title = document.createElement("h2");
     title.textContent = group.name;
     box.appendChild(title);
-    for (const session of group.sessions) {
+    for (const session of (group.piSessions || group.sessions)) {
       const button = document.createElement("button");
       button.className = "session" + (selected === session.sessionId ? " active" : "");
       const pending = (session.approvals || []).length;
