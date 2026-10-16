@@ -62,6 +62,17 @@ test("the composer grows with the text up to a cap, then scrolls inside", () => 
   assert.match(chat, /max-h|maxHeight|112/, "con tope, no infinito");
 });
 
+test("inputs are 16px so iOS never focus-zooms and breaks the layout", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /text-\[16px\]/, "el campo no dispara el zoom de iOS");
+});
+
+test("a debug overlay exposes the real viewport numbers on demand", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /debug/, "solo con ?debug=1, nunca por defecto");
+  assert.match(chat, /clientHeight|activeElement/, "raíz real y foco, no suposiciones");
+});
+
 test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");

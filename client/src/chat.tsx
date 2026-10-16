@@ -59,6 +59,9 @@ export default function ChatView({
   const cursor = useRef<string | undefined>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const showDebug = new URLSearchParams(location.search).get("debug") === "1";
+  const [debugInfo, setDebugInfo] = useState("");
 
   useEffect(() => {
     setEntries([]);
@@ -106,6 +109,28 @@ export default function ChatView({
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   }, [draft]);
 
+  // ?debug=1 paints the real numbers on screen: visual vs layout viewport,
+  // rendered root height and focus. Safari disagreements show up here.
+  useEffect(() => {
+    if (!showDebug) return;
+    const viewport = window.visualViewport;
+    const update = () =>
+      setDebugInfo(
+        `vv:${Math.round(viewport?.height ?? -1)} off:${Math.round(viewport?.offsetTop ?? -1)} ` +
+          `inner:${window.innerHeight} root:${rootRef.current?.clientHeight ?? -1} ` +
+          `focus:${document.activeElement?.tagName ?? "?"}`
+      );
+    update();
+    const timer = setInterval(update, 500);
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    return () => {
+      clearInterval(timer);
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+    };
+  }, [showDebug]);
+
   const visualHeight = useVisualHeight();
 
   const typing = typingText(activity);
@@ -135,9 +160,15 @@ export default function ChatView({
 
   return (
     <div
+      ref={rootRef}
       className="flex h-dvh w-full flex-col bg-canvas"
       style={visualHeight ? { height: visualHeight } : undefined}
     >
+      {showDebug && (
+        <div className="pointer-events-none fixed bottom-0 left-0 z-[60] bg-black/80 px-2 py-1 font-mono text-[10px] text-white">
+          {debugInfo}
+        </div>
+      )}
       <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <button
           type="button"
@@ -221,7 +252,7 @@ export default function ChatView({
                 void send();
               }
             }}
-            className="max-h-28 min-h-10 flex-1 resize-none rounded-2xl border border-line bg-field px-3.5 py-2 text-[14px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 focus:border-line-strong"
+            className="max-h-28 min-h-10 flex-1 resize-none rounded-2xl border border-line bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 focus:border-line-strong"
           />
           <button
             type="button"
