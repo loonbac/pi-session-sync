@@ -386,7 +386,9 @@ export default function ChatView({
       <div
         className="shrink-0 border-t border-line bg-surface p-2"
         style={{
-          paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+          // Con el teclado abierto el inset del home indicator es espacio muerto
+          // encima de él: se anula, como documenta la guía de teclado de iOS.
+          paddingBottom: keyboardHeight > 0 ? "0.5rem" : "max(0.5rem, env(safe-area-inset-bottom))",
           transform: keyboardHeight > 0 ? `translateY(-${keyboardHeight}px)` : "none"
         }}
       >

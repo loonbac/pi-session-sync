@@ -58,7 +58,6 @@ function toRow(session: SessionSnapshot): TaskRow {
   return {
     key: session.sessionId,
     label: session.name || session.sessionId,
-    amount: session.model || session.provider,
     status: session.activity === "idle" ? "done" : "running",
     details: [
       { label: "model", meta: session.model || session.provider },

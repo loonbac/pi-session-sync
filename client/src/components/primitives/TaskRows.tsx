@@ -82,7 +82,9 @@ export type TaskDetail = { label: string; meta: string };
 export type TaskRow = {
   key: string;
   label: string;
-  amount: string;
+  /** Columna opcional del primitivo: la app no la usa porque el modelo ya
+   * viaja en `details`, y repetirlo en la cabecera cortaba el título. */
+  amount?: string;
   status: "done" | "running" | "sequence";
   step?: number;
   details: TaskDetail[];
@@ -205,14 +207,8 @@ export default function TaskRows({
               {(row.amount || pillFor(row)) && (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {row.amount && (
-                    // En un teléfono el modelo ya viaja en el detalle: repetirlo aquí
-                    // aprieta el título hasta cortarlo. La regla del sistema es
-                    // esconder la información secundaria, no truncar la principal.
-                    <span className="hidden text-[12px] text-ink-3 tabular-nums min-[430px]:inline">
-                      {row.amount}
-                    </span>
+                    <span className="text-[12px] text-ink-3 tabular-nums">{row.amount}</span>
                   )}
-                  {pillFor(row)}
                 </div>
               )}
             </div>
