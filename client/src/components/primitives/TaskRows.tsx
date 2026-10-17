@@ -205,7 +205,12 @@ export default function TaskRows({
               {(row.amount || pillFor(row)) && (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {row.amount && (
-                    <span className="text-[12px] text-ink-3 tabular-nums">{row.amount}</span>
+                    // En un teléfono el modelo ya viaja en el detalle: repetirlo aquí
+                    // aprieta el título hasta cortarlo. La regla del sistema es
+                    // esconder la información secundaria, no truncar la principal.
+                    <span className="hidden text-[12px] text-ink-3 tabular-nums min-[430px]:inline">
+                      {row.amount}
+                    </span>
                   )}
                   {pillFor(row)}
                 </div>
