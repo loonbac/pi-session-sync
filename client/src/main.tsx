@@ -238,8 +238,8 @@ function App() {
   if (!token) {
     return (
       <main className="pt-[max(0.75rem,env(safe-area-inset-top))]" style={rootStyle}>
-        <div className="rounded-card bg-surface p-4 shadow-card">
-          <h2 className="text-[15px] font-semibold text-ink">Tus sesiones</h2>
+        <div className="mx-3 rounded-card bg-surface p-3 shadow-card">
+          <h2 className="text-[13.5px] font-semibold text-ink">Tus sesiones</h2>
           <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">
             Pega tu token de sesiones — queda guardado en este teléfono y no se pide más.
           </p>
@@ -299,17 +299,19 @@ function App() {
       {updateReady && <UpdatePill />}
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
-        <div className="rounded-card bg-surface p-4 shadow-card">
-          <h2 className="text-[15px] font-semibold text-ink">Sin sesiones publicando</h2>
-          <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">
+        <div className="mx-3 rounded-card bg-surface p-3 shadow-card">
+          <h2 className="text-[13.5px] font-semibold text-ink">Sin sesiones publicando</h2>
+          <p className="mt-1 text-[12px] leading-[1.4] text-ink-2">
             Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
             para que aparezcan aquí: cargan el aviso al arrancar.
           </p>
         </div>
       ) : (
         groups.map((group) => (
-          <section key={group.name}>
-            <h2>{group.name}</h2>
+          <section key={group.name} className="px-3 pb-2 pt-1">
+            <h2 className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+              {group.name}
+            </h2>
             <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />
           </section>
         ))

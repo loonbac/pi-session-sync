@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { renderMarkdown } from "../client/src/lib/markdown.ts";
 
 test("markdown renders the common session symbols", () => {
@@ -29,4 +32,22 @@ test("when complete entry arrives, escape-first markdown handles formatted block
   assert.match(html, /<em>listo<\/em>/, "énfasis de markdown");
   assert.match(html, /<p>Aquí está el resultado:<\/p>/, "párrafo formateado");
 });
+
+test("the session list renders dense compact rows with inline details", () => {
+  const taskRowsPath = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src", "components", "primitives", "TaskRows.tsx");
+  const taskRows = readFileSync(taskRowsPath, "utf8");
+  assert.ok(!taskRows.includes("min-h-[196px]"), "sin espacio vertical muerto min-h-[196px]");
+  assert.ok(!taskRows.includes("grid-cols-[24px_1fr]"), "sin acordeón desplegable pesado con sangría");
+  assert.match(taskRows, /row\.details/, "detalles presentes en la fila");
+  assert.match(taskRows, /d\.label[\s\S]*d\.meta/, "detalles mostrados inline");
+});
+
+test("the session list uses compact group headers and a smaller empty state", () => {
+  const mainPath = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src", "main.tsx");
+  const main = readFileSync(mainPath, "utf8");
+  assert.match(main, /<h2[^>]*text-\[1[012]\.?[0-9]?px\][^>]*>[^<]*\{group\.name\}/, "encabezados de grupo compactos");
+  assert.match(main, /Sin sesiones publicando[\s\S]*reinicia tus sesiones/i, "estado vacío guía al usuario");
+  assert.ok(!main.includes('rounded-card bg-surface p-4 shadow-card">\n          <h2 className="text-[15px]'), "el estado vacío no desperdicia padding de 4");
+});
+
 

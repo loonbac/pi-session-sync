@@ -147,7 +147,6 @@ export default function TaskRows({
   onToggleRow?: (key: string, open: boolean) => void;
 }) {
   const tick = useTick(TICKS);
-  const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   const row2: "pending" | "failed" | "done" = tick < 3 ? "pending" : tick === 3 ? "failed" : "done";
   const copy = { ...DEFAULT_LABELS, ...labels };
 
@@ -166,17 +165,17 @@ export default function TaskRows({
   const pillFor = (row: TaskRow) => {
     if (row.status === "done")
       return (
-        <span className="inline-flex h-5.5 items-center rounded-full bg-green-tint px-2 text-[11.5px] font-medium text-green">
+        <span className="inline-flex h-5 items-center rounded-full bg-green-tint px-2 text-[11px] font-medium text-green">
           {copy.completed}
         </span>
       );
     if (row.status === "running") return null;
     return row2 === "failed" ? (
-      <span className="inline-flex h-5.5 items-center gap-1.5 rounded-full bg-red-tint px-2 text-[11.5px] font-medium text-red" style={{ animation: "fade-in 200ms ease-out both" }}>
+      <span className="inline-flex h-5 items-center gap-1.5 rounded-full bg-red-tint px-2 text-[11px] font-medium text-red" style={{ animation: "fade-in 200ms ease-out both" }}>
         {copy.failed} <span style={{ animation: "spin 1.2s linear infinite" }} className="flex">{RetryIcon}</span>
       </span>
     ) : row2 === "done" ? (
-      <span className="inline-flex h-5.5 items-center gap-1.5 rounded-full bg-green-tint px-2 text-[11.5px] font-medium text-green" style={{ animation: "fade-in 200ms ease-out both" }}>
+      <span className="inline-flex h-5 items-center gap-1.5 rounded-full bg-green-tint px-2 text-[11px] font-medium text-green" style={{ animation: "fade-in 200ms ease-out both" }}>
         {copy.completed}
       </span>
     ) : null;
@@ -185,90 +184,54 @@ export default function TaskRows({
   const list = variant === "List";
   return (
     <div
-      className={`flex w-full max-w-110 flex-col ${
-        list ? "gap-0 self-start overflow-hidden rounded-card bg-surface shadow-card" : "min-h-[196px] gap-2"
+      className={`flex w-full flex-col ${
+        list ? "gap-0 self-start overflow-hidden rounded-card bg-surface shadow-card" : "gap-1"
       }${className ? ` ${className}` : ""}`}
     >
-      {rows.map((row, i) => {
-        const open = manualOpen[row.key] ?? (row.key === "index" && tick === 2);
-        return (
-          <div
-            key={row.key}
-            className={`self-stretch overflow-hidden transition-[border-radius,background-color] duration-300 hover:bg-inset ${
-              list ? "border-b border-line last:border-0" : "bg-surface shadow-card"
-            }`}
-            style={{
-              borderRadius: list ? 0 : open ? 14 : 22,
-              animation: `fade-up 450ms cubic-bezier(0.23,1,0.32,1) ${i * 80}ms both`,
-            }}
+      {rows.map((row, i) => (
+        <div
+          key={row.key}
+          className={`self-stretch overflow-hidden transition-colors duration-150 hover:bg-inset active:bg-inset ${
+            list ? "border-b border-line last:border-0" : "rounded-card bg-surface shadow-card"
+          }`}
+          style={{
+            animation: `fade-up 300ms cubic-bezier(0.23,1,0.32,1) ${i * 40}ms both`,
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => onToggleRow?.(row.key, true)}
+            className="flex w-full items-start gap-2.5 px-3 py-2 text-left"
           >
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => {
-                setManualOpen((current) => ({ ...current, [row.key]: !open }));
-                onToggleRow?.(row.key, !open);
-              }}
-              className="flex h-11 w-full items-center gap-2.5 px-2.5 text-left"
-            >
-              <span className="flex size-6 shrink-0 items-center justify-center">
-                {badgeFor(row)}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-                {row.label}
-              </span>
-              <span className="text-[12.5px] text-ink-2 tabular-nums">{row.amount}</span>
-              {pillFor(row)}
-              <span
-                aria-hidden="true"
-                className="-ml-2 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3"
-              >
-                <svg
-                  width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
-                  className="transition-transform duration-300"
-                  style={{ transform: open ? "rotate(180deg)" : "rotate(0)" }}
-                >
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-              </span>
-            </button>
-
-            {/* dropdown detail — same expandable grammar as Chain of Thought */}
-            <div
-              className="grid transition-[grid-template-rows,opacity] duration-300"
-                style={{
-                  gridTemplateRows: open ? "1fr" : "0fr",
-                  opacity: open ? 1 : 0,
-                  transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)",
-                }}
-              >
-                <div className="overflow-hidden">
-                  <div className="mb-2.5 grid grid-cols-[24px_1fr] gap-2.5 px-2.5">
-                    <span aria-hidden className="mx-auto h-full w-px bg-line" />
-                    <div className="flex flex-col gap-1.5">
-                      {row.details.map((d, j) => (
-                        <div
-                          key={d.label}
-                          className="flex items-center justify-between"
-                          style={
-                            open
-                              ? { animation: `fade-up 300ms cubic-bezier(0.23,1,0.32,1) ${120 + j * 100}ms both` }
-                              : undefined
-                          }
-                        >
-                          <span className="text-[12px] text-ink-2">{d.label}</span>
-                          <span className="font-mono text-[11.5px] text-ink-3 tabular-nums">
-                            {d.meta}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+            <span className="mt-0.5 flex size-5.5 shrink-0 items-center justify-center">
+              {badgeFor(row)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-[13px] font-medium text-ink">
+                  {row.label}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {row.amount && (
+                    <span className="text-[11.5px] text-ink-3 tabular-nums">{row.amount}</span>
+                  )}
+                  {pillFor(row)}
                 </div>
               </div>
-          </div>
-        );
-      })}
+              {row.details && row.details.length > 0 && (
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-ink-3">
+                  {row.details.map((d) => (
+                    <span key={d.label} className="truncate">
+                      <span className="text-ink-3">{d.label}: </span>
+                      <span className="font-mono text-ink-2">{d.meta}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
