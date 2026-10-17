@@ -35,7 +35,9 @@
   --hover-2: #e8e8ed;
 
   /* ink ramp — grises; la jerarquía la llevan peso + tamaño, no el color.
-   * ink-2 es cuerpo largo, ink-3 metadata, ink-4 placeholder/faint. */
+   * ink-2 es cuerpo largo, ink-3 metadata y también placeholder (a diferencia
+   * del #aeaeb2 que nombra la skill: medido sobre el gris del campo da 1.81:1
+   * y era ilegible, así que el nivel queda documentado pero sin uso). */
   --ink: #1d1d1f;
   --ink-2: #424245;
   --ink-3: #6e6e73;
@@ -371,6 +373,9 @@ a:focus-visible .animated-underline::after {
    * SOLO con el prefijado, y Chromium no lo conoce: el frost desaparecía
    * fuera de Safari (medido con getComputedStyle en headless Chromium). */
   backdrop-filter: blur(0) saturate(180%);
+  /* Mientras no está visible no existe para el dedo ni para el tabulador: sin
+   * esto queda un botón interactivo y focable con opacidad 0. */
+  pointer-events: none;
   opacity: 0;
   transform: translateY(-8px) scale(0.98);
   transition:
@@ -380,6 +385,7 @@ a:focus-visible .animated-underline::after {
 }
 
 .glass-pill.is-in {
+  pointer-events: auto;
   opacity: 1;
   transform: none;
   backdrop-filter: blur(20px) saturate(180%);
@@ -392,7 +398,12 @@ a:focus-visible .animated-underline::after {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .glass-pill {
+  /* El selector necesita la clase que gana la cascada: `.glass-pill` a secas
+   * pierde por especificidad contra `.glass-pill.is-in`, que es justo el
+   * estado visible, y el frost seguía activo contra el ajuste del teléfono
+   * (medido con getComputedStyle y la preferencia emulada). */
+  .glass-pill,
+  .glass-pill.is-in {
     background: var(--surface);
     backdrop-filter: none;
   }

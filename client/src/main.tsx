@@ -81,7 +81,7 @@ function UpdatePill() {
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50">
+    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-[720px]">
       <button
         type="button"
         onClick={() => window.location.reload()}
@@ -265,7 +265,7 @@ function App() {
                 if (event.key === "Enter") saveToken();
               }}
               placeholder="pega tu token de sesiones"
-              className="mt-1.5 w-full rounded-control bg-field px-3.5 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-4 focus:ring-1 focus:ring-accent"
+              className="mt-1.5 w-full rounded-control bg-field px-3.5 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent"
             />
           </label>
           <button

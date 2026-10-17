@@ -236,6 +236,7 @@ export default function TaskRows({
             strokeWidth="1.75"
             strokeLinecap="round"
             strokeLinejoin="round"
+            aria-hidden="true"
             className="shrink-0 text-faint"
           >
             <path d="M9 6l6 6-6 6" />
