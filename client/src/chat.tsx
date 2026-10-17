@@ -261,7 +261,7 @@ export default function ChatView({
   const send = async () => {
     const text = draft.trim();
     if (!text) return;
-    setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text }]);
+    setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
     setDraft("");
     setSendState({ kind: "sending" });
     try {
