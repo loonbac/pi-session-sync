@@ -14,8 +14,12 @@ Aplicar la skill `apple-liquid-glass` (instalada en `.agents/skills/`) a la PWA 
 - T2 (S4,S5): pantalla de spaces como un panel por grupo con hairlines — **hecho**, commit `83088ae` (writer `mvbsw201`: `TaskRows.tsx` + `main.tsx`, 19/19 en su suite enfocada, `tsc` limpio).
 - T3 (S4,S5): chat con las superficies, la tipografía y los iconos del sistema — **hecho**, commit `c0a9e89` (writer `mvbsw205`: `chat.tsx` + `lib/streaming-text.tsx`, 29/29).
 - T4 (S4,S5): capas que sí solapan — **hecho**, commit `701a01a`. Solo `UpdatePill`: es el único overlay vivo. `ApprovalCard`, `GlideMenu` y `Button` no los importa nadie (código muerto de plantilla): no se pulen.
-- T5 (S5): deploy a `pwa/` + bump de `WORKER_VERSION` + marcador de tema a claro + suite completa + `tsc` + capturas en Chromium 390×844 + checklist — **en curso** (writer `mvbtawdi`).
+- T5 (S5): deploy a `pwa/` + bump de `WORKER_VERSION` a `pi-chat-v3` + marcador de tema a claro + suite completa + capturas + checklist — **hecho**, commits `54c87f8` y `17f130e`. Suite completa 139/139; `tsc` del cliente limpio; capturas en `/tmp/apple-shots/`.
 - T6 (S3): auditoría de teclado con evidencia — **hecho**. Único fix candidato: `chat.tsx:373` (inset inferior incondicional), esperando verificación en teléfono.
+
+## Rebanadas (límite ~400 líneas autoradas)
+- **Rebanada A** — `ab64e71`…`701a01a` (5 commits, 400 líneas): la feature completa de diseño, ya revisada por RDD y aprobada.
+- **Rebanada B** — `54c87f8`…`17f130e` (2 commits, 155 líneas): los tres defectos que la checklist y el navegador destaparon, más el despliegue del shell claro. Entrega: candidato propio para PR o para la revisión nativa del usuario.
 
 ## Log
 - L1 (usuario, verbatim): "https://github.com/naplesblue/apple-design-skill descarga y carga esta skill en este proyecto"
@@ -29,3 +33,8 @@ Aplicar la skill `apple-liquid-glass` (instalada en `.agents/skills/`) a la PWA 
 - L9: hallazgo de diseño: `--font-inter` nunca estuvo definida (no había webfont) y el `font-feature-settings: "cv11","ss01"` era de Inter; ambos fuera. El rayado diagonal decorativo del `body` también.
 - L10: hallazgo de arquitectura: `client/src/components/primitives/{ApprovalCard,GlideMenu}.tsx` y `atoms/Button.tsx` (≈700 líneas) no los importa nadie, y `tokens.css` carga bloques COMPONENT-SPECIFIC (RecordsTable, FilterTable, InsightCards, SidebarNav, StreamText) que solo usan esos primitives. Candidato a limpieza en otra tarea.
 - L11: el primer slice quedó en 400 líneas autoradas / 5 commits, el límite de la rebanada: T5 abre rebanada nueva.
+- L12: la checklist del delegate marcó un valor de `--shadow-raised` que **no existe** (`0 1px 2px…, 0 4px 12px…`): el emitido es el tier panel de la skill (`0 1px 3px #0000000d, 0 14px 40px #0000000d`), verificado leyendo el CSS construido. Sus capturas y conteos sí eran correctos.
+- L13: **defecto real encontrado midiendo, no leyendo**: declarar a mano `backdrop-filter` y `-webkit-backdrop-filter` hacía que el minificador se quedara SOLO con el prefijado, y Blink no conoce ese nombre. Control en headless Chromium: `backdrop-filter: blur(20px)` computa `blur(20px)`; `-webkit-backdrop-filter: blur(20px)` computa `none`. Con la propiedad estándar sola, el pipeline emite ambas y el probe lee `blur(20px) saturate(1.8)`.
+- L14: dos defectos de jerarquía vistos en las capturas: el contenedor del chat iba a ancho completo mientras la lista usa la columna de 720px, y la fila repetía el modelo en la cabecera apretando el título hasta cortarlo (`restyle-ap…`). Ambos corregidos.
+- L15: incidente propio: el harness de capturas quedó con un server viejo en el puerto 4321 sirviendo el índice anterior, y las capturas salieron en blanco (404 de assets). Diagnóstico por `dump-dom` y estado HTTP; se re-capturó en otro puerto. Ninguna captura anterior se usó como evidencia nueva.
+- L16: veredicto propio sobre la checklist: el `backdrop-filter` quedó **satisfecho** (medido); la regla de "scroll-edge" queda **no aplicable** — el header del chat es hermano de un puerto de scroll propio, nada scrollea por debajo, y el hairline es la separación estructural que el sistema sí prescribe.
