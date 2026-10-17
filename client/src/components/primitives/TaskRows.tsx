@@ -209,6 +209,7 @@ export default function TaskRows({
                   {row.amount && (
                     <span className="text-[12px] text-ink-3 tabular-nums">{row.amount}</span>
                   )}
+                  {pillFor(row)}
                 </div>
               )}
             </div>
