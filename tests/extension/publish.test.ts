@@ -350,6 +350,25 @@ test("extractTextDelta ignores tool-call argument JSON and event types hinting f
   }
 });
 
+test("extractTextDelta drops raw string deltas that are tool argument JSON", () => {
+  assert.equal(
+    extractTextDelta('{"mode":"readable","urls":["https://github.com/loonbac/Ressy-Bot-Py"]}'),
+    null,
+    "el JSON de argumentos crudo nunca entra al vivo"
+  );
+  assert.equal(
+    extractTextDelta('{"function":"fetch","arguments":{"url":"https://x"}}'),
+    null,
+    "envoltorio function/arguments tampoco"
+  );
+  assert.equal(extractTextDelta("hola mundo en vivo"), "hola mundo en vivo", "el texto plano sí pasa");
+  assert.equal(
+    extractTextDelta('{"clave":"valor"}'),
+    '{"clave":"valor"}',
+    "un JSON sin pinta de herramienta se conserva como texto"
+  );
+});
+
 test("extractTextDelta retains generic text_delta fallback and allows text containing tool/call words", () => {
   // Generic text_delta with delta string
   assert.equal(extractTextDelta({ type: "text_delta", delta: "fragmento de texto" }), "fragmento de texto");

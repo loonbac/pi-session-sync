@@ -32,6 +32,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Keys that mark a raw JSON blob as tool-call arguments rather than
+ * streamed prose. Kept tight on purpose: a prose JSON example with
+ * ordinary keys still flows into the live text.
+ */
+const TOOL_JSON_KEYS = [
+  "mode",
+  "urls",
+  "function",
+  "function_call",
+  "arguments",
+  "tool_call",
+  "toolcall",
+  "tool_name",
+  "input_json"
+];
+
+/** True when the whole string is a JSON object shaped like tool arguments. */
+function isToolJsonBlob(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return false;
+  }
+  if (!isRecord(parsed)) return false;
+  return Object.keys(parsed).some((key) => TOOL_JSON_KEYS.includes(key.toLowerCase()));
+}
+
+/**
  * Extract live text delta from a raw provider stream event before normalization.
  *
  * Supports Anthropic (content_block_delta text_delta), OpenAI completions
@@ -39,7 +70,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * and Bedrock. Excludes thinking deltas and non-text events.
  */
 export function extractTextDelta(data: unknown): string | null {
-  if (typeof data === "string") return data || null;
+  // Raw string deltas flow through, unless the whole string is shaped
+  // like tool-call arguments (some providers emit them unwrapped).
+  if (typeof data === "string") return !data || isToolJsonBlob(data) ? null : data;
   if (!isRecord(data)) return null;
 
   // Ignore thinking/thoughts
