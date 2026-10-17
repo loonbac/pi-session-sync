@@ -3,6 +3,7 @@ import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
+import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -31,42 +32,6 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
       }
       dangerouslySetInnerHTML={{ __html: html }}
     />
-  );
-}
-
-/**
- * Assistant live partial rendered as plain text with a caret.
- * Incoming deltas resolve softly with blur-resolve from motion.css.
- * Once complete, the parent drops the partial and fixes escape-first markdown
- * with zero flicker.
- */
-export function StreamingWords({ text }: { id?: string; text: string }) {
-  const reduceMotion = shouldReduceMotion();
-  const prevLenRef = useRef(0);
-  const prevTextRef = useRef("");
-
-  let stable = text;
-  let delta = "";
-
-  if (!reduceMotion && text.length > prevLenRef.current && text.startsWith(prevTextRef.current)) {
-    stable = text.slice(0, prevLenRef.current);
-    delta = text.slice(prevLenRef.current);
-  } else if (!reduceMotion && prevLenRef.current === 0) {
-    stable = "";
-    delta = text;
-  }
-
-  useEffect(() => {
-    prevLenRef.current = text.length;
-    prevTextRef.current = text;
-  }, [text]);
-
-  return (
-    <div className="min-w-0 max-w-full text-[14px] leading-[1.45] [overflow-wrap:anywhere] whitespace-pre-wrap">
-      <span>{stable}</span>
-      {delta ? <span className="blur-resolve inline-block">{delta}</span> : null}
-      <span className="stream-caret is-streaming" aria-hidden="true" />
-    </div>
   );
 }
 
@@ -348,7 +313,18 @@ export default function ChatView({
                 </details>
               )}
               <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
-                {entry.partial ? <StreamingWords text={entry.text} /> : <MarkdownText text={entry.text} />}
+                {entry.partial ? (
+                  <StreamingText
+                    tokens={textToTokens(entry.text)}
+                    fullText={entry.text}
+                    onRetry={() => void load(false)}
+                  />
+                ) : (
+                  <>
+                    <MarkdownText text={entry.text} />
+                    <MessageActions text={entry.text} onRetry={() => void load(false)} />
+                  </>
+                )}
               </div>
             </div>
           )
@@ -373,7 +349,11 @@ export default function ChatView({
               </details>
             )}
             <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
-              <StreamingWords text={partialEntry.text} />
+              <StreamingText
+                tokens={textToTokens(partialEntry.text)}
+                fullText={partialEntry.text}
+                onRetry={() => void load(false)}
+              />
             </div>
           </div>
         )}

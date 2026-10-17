@@ -8,6 +8,14 @@ export const IDLE_POLL_INTERVAL_MS = 2000;
 /** Accelerated poll interval when visible AND (session active OR partial present): 1s. */
 export const ACTIVE_POLL_INTERVAL_MS = 1000;
 
+/** Ritmo de la pieza StreamingText: 55ms por palabra. */
+export const WORD_MS = 55;
+
+/** El texto de la sesión, en palabras emitibles. */
+export function textToTokens(text: string): string[] {
+  return text.split(/\s+/).filter((word) => word.length > 0);
+}
+
 /**
  * Check if session activity represents an active/working state.
  * "thinking", "tooling", "editing", "starting" represent ongoing work.

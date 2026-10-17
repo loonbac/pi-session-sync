@@ -22,6 +22,10 @@ function source(name: string): string {
   return readFileSync(path, "utf8");
 }
 
+function lib(name: string): string {
+  return source(join("lib", name));
+}
+
 test("Contrato B: partitionThreadEntries separates synthetic partial from committed entries", () => {
   const synthetic = { id: "live-session-123", role: "assistant" as const, text: "Hola en progreso", partial: true };
   const history = [
@@ -118,9 +122,10 @@ test("Contrato B: chat.tsx implements 1s adaptive polling and live partial handl
   const chat = source("chat.tsx");
   assert.match(chat, /getPollIntervalMs|pollInterval/i, "calcula el intervalo de poll según visibilidad y actividad");
   assert.match(chat, /partitionThreadEntries|partial/i, "gestiona la entrada sintética parcial");
-  assert.match(chat, /stream-caret/, "pinta el caret en el mensaje parcial");
+  assert.match(chat, /StreamingText/, "el parcial se pinta con la pieza StreamingText");
+  assert.match(lib("streaming-text.tsx"), /stream-caret/, "la pieza pinta el caret en el mensaje parcial");
   assert.match(chat, /overflow-wrap:anywhere|break-words/, "evita scroll horizontal en la burbuja");
-  assert.match(chat, /blur-resolve/, "reutiliza blur-resolve en la llegada del parcial");
+  assert.match(lib("streaming-text.tsx"), /\[overflow-wrap:anywhere\]|whitespace-pre-wrap|leading-relaxed/, "la pieza no desborda el ancho");
 });
 
 test("motion.css defines keyframes blur-resolve with reduced-motion override", () => {
