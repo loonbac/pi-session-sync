@@ -178,9 +178,17 @@ export default function ChatView({
     return () => clearInterval(timer);
   }, [load, pollInterval]);
 
+  // Smooth scroll only when confirmed entries or local echoes arrive
   useEffect(() => {
     msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
-  }, [entries.length, echoes.length, partialEntry?.text]);
+  }, [entries.length, echoes.length]);
+
+  // Instant scroll on live partial updates to follow streaming caret without animation jank
+  useEffect(() => {
+    if (partialEntry?.text) {
+      msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "auto" });
+    }
+  }, [partialEntry?.text]);
 
   // The padded end must be consumed by scrolling the port itself: scrolling
   // a spacer that precedes the padding leaves it below the fold forever.
