@@ -181,56 +181,61 @@ export default function TaskRows({
     ) : null;
   };
 
-  const list = variant === "List";
   return (
     <div
-      className={`flex w-full flex-col ${
-        list ? "gap-0 self-start overflow-hidden rounded-card bg-surface shadow-card" : "gap-1"
-      }${className ? ` ${className}` : ""}`}
+      className={`flex w-full flex-col overflow-hidden rounded-window bg-surface shadow-raised divide-y divide-line${
+        className ? ` ${className}` : ""
+      }`}
     >
-      {rows.map((row, i) => (
-        <div
+      {rows.map((row) => (
+        <button
           key={row.key}
-          className={`self-stretch overflow-hidden transition-colors duration-150 hover:bg-inset active:bg-inset ${
-            list ? "border-b border-line last:border-0" : "rounded-card bg-surface shadow-card"
-          }`}
-          style={{
-            animation: `fade-up 300ms cubic-bezier(0.23,1,0.32,1) ${i * 40}ms both`,
-          }}
+          type="button"
+          onClick={() => onToggleRow?.(row.key, true)}
+          className="flex min-h-[44px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-inset"
         >
-          <button
-            type="button"
-            onClick={() => onToggleRow?.(row.key, true)}
-            className="flex w-full items-start gap-2.5 px-3 py-2 text-left"
-          >
-            <span className="mt-0.5 flex size-5.5 shrink-0 items-center justify-center">
-              {badgeFor(row)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-[13px] font-medium text-ink">
-                  {row.label}
-                </span>
+          <span className="flex size-5.5 shrink-0 items-center justify-center">
+            {badgeFor(row)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+                {row.label}
+              </span>
+              {(row.amount || pillFor(row)) && (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {row.amount && (
-                    <span className="text-[11.5px] text-ink-3 tabular-nums">{row.amount}</span>
+                    <span className="text-[12px] text-ink-3 tabular-nums">{row.amount}</span>
                   )}
                   {pillFor(row)}
                 </div>
-              </div>
-              {row.details && row.details.length > 0 && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-ink-3">
-                  {row.details.map((d) => (
-                    <span key={d.label} className="truncate">
-                      <span className="text-ink-3">{d.label}: </span>
-                      <span className="font-mono text-ink-2">{d.meta}</span>
-                    </span>
-                  ))}
-                </div>
               )}
             </div>
-          </button>
-        </div>
+            {row.details && row.details.length > 0 && (
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-ink-3 tabular-nums">
+                {row.details.map((d) => (
+                  <span key={d.label} className="truncate">
+                    <span className="text-ink-3">{d.label}: </span>
+                    <span className="font-mono text-ink-2">{d.meta}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="shrink-0 text-faint"
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+        </button>
       ))}
     </div>
   );
