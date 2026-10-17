@@ -45,9 +45,10 @@ test("the document goes to the network first, so deploys arrive alone", () => {
   assert.match(sw, /catch|fallback|offline/i, "y sin red cae al caché, no a un error");
 });
 
-test("the served shell renders the dark theme it was designed in", () => {
+test("the served shell renders the light theme it was designed in", () => {
   const html = deployed("index.html");
-  assert.match(html, /<html[^>]*class="[^"]*dark/, "el oscuro va activo, no el claro por defecto");
+  assert.doesNotMatch(html, /<html[^>]*class="[^"]*dark/, "el claro va activo, sin clase dark en html");
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#f5f5f7"/, "el suelo frío #f5f5f7 es el color de tema");
 });
 
 test("the version is stamped before building, never one behind", () => {
