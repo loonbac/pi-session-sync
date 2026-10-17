@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import extension from "../../src/extension/index.js";
+import extension, { extractTextDelta } from "../../src/extension/index.js";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<void> | void;
 
@@ -326,6 +326,80 @@ test("PRESERVE: regular activity changes still publish cleanly without liveParti
     const latest = publishes(recorder).at(-1)!.body;
     assert.equal(latest.activity, "tooling");
     assert.equal(latest.livePartial, undefined);
+  } finally {
+    recorder.restore();
+  }
+});
+
+test("extractTextDelta ignores tool-call argument JSON and event types hinting function/tool/call/input_json/arguments", () => {
+  const toolCallEvents = [
+    { type: "response.function_call_arguments.delta", delta: '{"mode":"readable","urls":["https://example.com"]}' },
+    { type: "tool_call_delta", delta: '{"query":"pi"}' },
+    { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"urls":["https://example.com"]}' } },
+    { type: "function_call", delta: '{"path":"/tmp"}' },
+    { type: "tool_use", delta: '{"action":"view"}' },
+    { type: "arguments_delta", delta: '{"arg":"val"}' },
+    { type: "call_delta", delta: '{"id":"call_1"}' },
+    { type: "toolCall", delta: '{"mode":"readable"}' },
+    { type: "content_block_delta", delta: { type: "tool_call_delta", text: '{"x":1}' } }
+  ];
+
+  for (const event of toolCallEvents) {
+    const extracted = extractTextDelta(event);
+    assert.equal(extracted, null, `expected null for ${JSON.stringify(event)}, got ${extracted}`);
+  }
+});
+
+test("extractTextDelta retains generic text_delta fallback and allows text containing tool/call words", () => {
+  // Generic text_delta with delta string
+  assert.equal(extractTextDelta({ type: "text_delta", delta: "fragmento de texto" }), "fragmento de texto");
+  // Generic text_delta with text string
+  assert.equal(extractTextDelta({ type: "text_delta", text: "texto directo" }), "texto directo");
+  // Text containing words that would match ignored types in text content, but event type is text_delta
+  assert.equal(
+    extractTextDelta({ type: "text_delta", delta: "we must call the tool function now" }),
+    "we must call the tool function now"
+  );
+  // Anthropic text_delta containing tool words
+  assert.equal(
+    extractTextDelta({
+      type: "content_block_delta",
+      delta: { type: "text_delta", text: "calling function or tool" }
+    }),
+    "calling function or tool"
+  );
+});
+
+test("provider_stream_event ignores tool-call argument deltas and does not publish them in livePartial", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("agent_start")!({}, ctx);
+
+    const streamHandler = pi.handlers.get("provider_stream_event")!;
+
+    // Tool call delta with argument JSON must be ignored
+    streamHandler(
+      {
+        type: "provider_stream_event",
+        provider: "openai",
+        api: "openai-responses",
+        model: "gpt-4o",
+        data: {
+          type: "response.function_call_arguments.delta",
+          delta: '{"mode":"readable","urls":["https://example.com"]}'
+        }
+      },
+      ctx
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    const latest = publishes(recorder).at(-1)!.body;
+    assert.equal(latest.livePartial, undefined, "livePartial must not ingest tool-call argument JSON");
   } finally {
     recorder.restore();
   }

@@ -12,8 +12,26 @@ export interface ThreadEntry {
 /** How many trailing entries a single /thread answer carries at most. */
 const MAX_ENTRIES = 200;
 
+const DAEMON_PREFIX_PATTERN = /^Session message from pi-sync-daemon(?:\s*\([^)]*\))?:\s*/i;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isDaemonSender(details: unknown): boolean {
+  if (!isRecord(details)) return false;
+  const direct = details.sender ?? details.senderSessionId;
+  if (typeof direct === "string" && direct.toLowerCase().includes("pi-sync-daemon")) {
+    return true;
+  }
+  if (isRecord(details.gentleAgents)) {
+    const ga = details.gentleAgents;
+    const nested = ga.sender ?? ga.senderSessionId;
+    if (typeof nested === "string" && nested.toLowerCase().includes("pi-sync-daemon")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function blockText(content: unknown, blockType: string): string {
@@ -98,17 +116,31 @@ export function readThreadEntries(
       const threadEntry: ThreadEntry = { id, timestamp, role, text };
       if (thinking) threadEntry.thinking = thinking;
       entries.push(threadEntry);
-    } else if (entry.type === "custom_message" && entry.display === true) {
+    } else if (entry.type === "custom_message") {
+      const rawText = typeof entry.content === "string" ? entry.content : "";
+      if (!rawText) continue;
+      const isTransport = isDaemonSender(entry.details) || DAEMON_PREFIX_PATTERN.test(rawText);
+      if (!isTransport && entry.display !== true) continue;
+      if (entry.display === false) continue;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
       if (since && timestamp <= since) continue;
-      const text = typeof entry.content === "string" ? entry.content : "";
-      if (!text) continue;
-      entries.push({
-        id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
-        timestamp,
-        role: "note",
-        text
-      });
+      if (isTransport) {
+        const cleanText = rawText.replace(DAEMON_PREFIX_PATTERN, "");
+        if (!cleanText) continue;
+        entries.push({
+          id: typeof entry.id === "string" ? entry.id : `user-${entries.length}`,
+          timestamp,
+          role: "user",
+          text: cleanText
+        });
+      } else {
+        entries.push({
+          id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
+          timestamp,
+          role: "note",
+          text: rawText
+        });
+      }
     }
   }
   return entries.slice(-MAX_ENTRIES);

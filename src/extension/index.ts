@@ -9,6 +9,8 @@ const BLOCKED_CHANNELS: Record<string, SessionApproval["kind"]> = {
   "gentle-pi:ask-user-choice:blocked": "choice"
 };
 
+const IGNORED_TYPE_PATTERN = /function|tool|call|input_json|arguments/i;
+
 interface SessionManagerView {
   getSessionId(): string;
   getSessionName?(): string | undefined;
@@ -39,6 +41,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function extractTextDelta(data: unknown): string | null {
   if (typeof data === "string") return data || null;
   if (!isRecord(data)) return null;
+
+  // Ignore thinking/thoughts
+  if (data.thought) return null;
+  if (
+    typeof data.type === "string" &&
+    (data.type === "thinking_delta" || data.type.includes("thinking") || data.type.includes("thought"))
+  ) {
+    return null;
+  }
+  if (
+    isRecord(data.delta) &&
+    typeof data.delta.type === "string" &&
+    (data.delta.type === "thinking_delta" ||
+      data.delta.type.includes("thinking") ||
+      data.delta.type.includes("thought"))
+  ) {
+    return null;
+  }
+
+  // Ignore anything whose event type hints function/tool/call/input_json/arguments
+  if (typeof data.type === "string" && IGNORED_TYPE_PATTERN.test(data.type)) {
+    return null;
+  }
+  if (isRecord(data.delta) && typeof data.delta.type === "string" && IGNORED_TYPE_PATTERN.test(data.delta.type)) {
+    return null;
+  }
 
   // Anthropic SSE parsed event: content_block_delta with text_delta
   if (data.type === "content_block_delta" && isRecord(data.delta)) {
@@ -93,12 +121,6 @@ export function extractTextDelta(data: unknown): string | null {
   }
   if (data.type === "text_delta" && typeof data.text === "string") {
     return data.text || null;
-  }
-
-  // Direct delta or text field when not thinking
-  if (data.type !== "thinking_delta" && !data.thought) {
-    if (typeof data.delta === "string") return data.delta || null;
-    if (typeof data.text === "string") return data.text || null;
   }
 
   return null;

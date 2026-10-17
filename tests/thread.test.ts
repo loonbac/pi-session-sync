@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
+import { readThreadEntries } from "../src/sync/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const SESSION_ID = "thread-session-1";
@@ -181,4 +182,112 @@ test("PRESERVE: /thread without a live partial returns standard transcript entri
     assert.equal(entries.length, 3);
     assert.equal(entries.some((e) => e.partial === true), false);
   });
+});
+
+test("transport notes from pi-sync-daemon convert to role:user with stripped prefix across correlation IDs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-transport-"));
+  try {
+    const lines = [
+      {
+        type: "custom_message",
+        id: "t1",
+        timestamp: "2026-10-16T16:01:00.000Z",
+        customType: "gentle-agents.orchestrator-message",
+        content: "Session message from pi-sync-daemon (correlation 01928374-abcd-ef01): hola desde el teléfono",
+        display: true
+      },
+      {
+        type: "custom_message",
+        id: "t2",
+        timestamp: "2026-10-16T16:01:05.000Z",
+        customType: "gentle-agents.orchestrator-message",
+        content: "Session message from pi-sync-daemon (correlation corr_456): ¿puedes revisar el archivo?",
+        display: true
+      },
+      {
+        type: "custom_message",
+        id: "t3",
+        timestamp: "2026-10-16T16:01:10.000Z",
+        content: "Session message from pi-sync-daemon (correlation 9999): tercer mensaje",
+        display: true
+      },
+      {
+        type: "custom_message",
+        id: "t4",
+        timestamp: "2026-10-16T16:01:15.000Z",
+        content: "Session message from pi-sync-daemon: mensaje sin correlation id",
+        display: true
+      },
+      {
+        type: "custom_message",
+        id: "t5",
+        timestamp: "2026-10-16T16:01:20.000Z",
+        customType: "gentle-agents.orchestrator-message",
+        content: "Session message from pi-sync-daemon (correlation abc-xyz): mensaje con details",
+        display: true,
+        details: { senderSessionId: "pi-sync-daemon" }
+      },
+      {
+        type: "custom_message",
+        id: "t6",
+        timestamp: "2026-10-16T16:01:25.000Z",
+        customType: "user-note",
+        content: "nota no daemon",
+        display: true
+      }
+    ];
+    mkdirSync(join(dir, "proj"), { recursive: true });
+    writeFileSync(join(dir, "proj", `2026-10-16T16-01-00-000Z_sess-transport.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+
+    const entries = readThreadEntries(dir, "sess-transport")!;
+    assert.ok(entries);
+    assert.equal(entries.length, 6);
+
+    assert.equal(entries[0].role, "user");
+    assert.equal(entries[0].text, "hola desde el teléfono");
+
+    assert.equal(entries[1].role, "user");
+    assert.equal(entries[1].text, "¿puedes revisar el archivo?");
+
+    assert.equal(entries[2].role, "user");
+    assert.equal(entries[2].text, "tercer mensaje");
+
+    assert.equal(entries[3].role, "user");
+    assert.equal(entries[3].text, "mensaje sin correlation id");
+
+    assert.equal(entries[4].role, "user");
+    assert.equal(entries[4].text, "mensaje con details");
+
+    // Regular custom messages remain notes
+    assert.equal(entries[5].role, "note");
+    assert.equal(entries[5].text, "nota no daemon");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("transport notes matched by details sender are converted to role:user even without customType", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-details-"));
+  try {
+    const lines = [
+      {
+        type: "custom_message",
+        id: "d1",
+        timestamp: "2026-10-16T16:02:00.000Z",
+        content: "Session message from pi-sync-daemon (correlation c-101): echo desde daemon",
+        display: true,
+        details: { gentleAgents: { senderSessionId: "pi-sync-daemon" } }
+      }
+    ];
+    mkdirSync(join(dir, "proj"), { recursive: true });
+    writeFileSync(join(dir, "proj", `2026-10-16T16-02-00-000Z_sess-details.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+
+    const entries = readThreadEntries(dir, "sess-details")!;
+    assert.ok(entries);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].role, "user");
+    assert.equal(entries[0].text, "echo desde daemon");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
