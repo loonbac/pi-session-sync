@@ -357,6 +357,54 @@ a:focus-visible .animated-underline::after {
   transform: scaleX(1);
 }
 
+/* ── glass — SOLO donde dos capas se cruzan de verdad ─────
+ * Regla del sistema: el frost es condimento, no el plato. El contenido plano
+ * es blanco sólido + sombra suave; esto es para lo que flota encima. Mate-
+ * rializa (blur + escala + opacidad juntos) con transition y no con keyframes,
+ * así un re-montaje revierte desde donde está; y se apaga cuando el teléfono
+ * pide menos transparencia o más contraste (motion.md §8). */
+.glass-pill {
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(0) saturate(180%);
+  -webkit-backdrop-filter: blur(0) saturate(180%);
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transition:
+    opacity 400ms var(--ease-spring),
+    transform 400ms var(--ease-spring),
+    backdrop-filter 400ms var(--ease-spring),
+    -webkit-backdrop-filter 400ms var(--ease-spring);
+}
+
+.glass-pill.is-in {
+  opacity: 1;
+  transform: none;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* El feedback va en el pointer-down, no en el release. */
+.glass-pill:active {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-pill {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-pill {
+    background: var(--surface);
+    border-color: rgba(0, 0, 0, 0.35);
+  }
+}
+
 /* ══════════════════════════════════════════════════════════
  * COMPONENT-SPECIFIC — StreamingText / ContextCards
  * Favicon source avatars.

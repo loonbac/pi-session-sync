@@ -73,12 +73,22 @@ function toRow(session: SessionSnapshot): TaskRow {
 let cleanupUpdateFlow = () => {};
 
 function UpdatePill() {
+  // Materializa al entrar (blur + escala + opacidad juntos) con una transition,
+  // no con keyframes: si el pill se vuelve a montar, revierte desde donde está.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return (
     <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50">
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="flex h-11 w-full items-center justify-center rounded-full bg-ink text-[15px] font-medium text-canvas shadow-card enabled:active:opacity-80"
+        className={
+          "glass-pill flex h-11 w-full items-center justify-center rounded-full text-[15px] font-medium tracking-[0.005em] text-ink shadow-raised " +
+          (shown ? "is-in" : "")
+        }
       >
         Nueva versión lista — Actualizar
       </button>
