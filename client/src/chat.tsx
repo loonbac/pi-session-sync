@@ -267,12 +267,25 @@ export default function ChatView({
           type="button"
           onClick={onBack}
           aria-label="Volver a spaces"
-          className="flex size-11 items-center justify-center rounded-full text-[17px] text-ink transition-colors duration-100 hover:bg-hover active:bg-hover"
+          className="flex size-11 items-center justify-center rounded-full text-ink transition-colors duration-100 hover:bg-hover active:bg-inset"
         >
-          ←
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-ink"
+            aria-hidden="true"
+          >
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[15px] font-semibold text-ink">{name || sessionId}</h2>
+          <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">{name || sessionId}</h2>
           {typing !== "" && <p className="text-[12px] text-ink-3">{typing}</p>}
         </div>
       </header>
@@ -297,7 +310,7 @@ export default function ChatView({
         {entries.map((entry) =>
           entry.role === "user" ? (
             <div key={entry.id} className="flex min-w-0 justify-end pl-12">
-              <div className="min-w-0 max-w-full rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-canvas">
+              <div className="min-w-0 max-w-full rounded-card bg-accent px-3.5 py-2 text-white">
                 <MarkdownText text={entry.text} />
               </div>
             </div>
@@ -311,16 +324,16 @@ export default function ChatView({
           ) : (
             <div key={entry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
               {entry.thinking && (
-                <details className="min-w-0 max-w-full rounded-xl bg-field px-3 py-1.5 text-[12.5px] text-ink-2">
+                <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">
                   <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
                     pensando…
                   </summary>
-                  <div className="mt-1 leading-[1.5]">
+                  <div className="mt-1 leading-[1.5] text-ink-2">
                     <MarkdownText text={entry.thinking} small />
                   </div>
                 </details>
               )}
-              <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
+              <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
                 {entry.partial ? (
                   <StreamingText
                     tokens={textToTokens(entry.text)}
@@ -339,7 +352,7 @@ export default function ChatView({
         )}
         {echoes.map((echo) => (
           <div key={echo.id} className="flex min-w-0 justify-end pl-12">
-            <div className="min-w-0 max-w-full rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-canvas">
+            <div className="min-w-0 max-w-full rounded-card bg-accent px-3.5 py-2 text-white">
               <MarkdownText text={echo.text} />
             </div>
           </div>
@@ -347,16 +360,16 @@ export default function ChatView({
         {partialEntry && (
           <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
             {partialEntry.thinking && (
-              <details className="min-w-0 max-w-full rounded-xl bg-field px-3 py-1.5 text-[12.5px] text-ink-2">
+              <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">
                 <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
                   pensando…
                 </summary>
-                <div className="mt-1 leading-[1.5]">
+                <div className="mt-1 leading-[1.5] text-ink-2">
                   <MarkdownText text={partialEntry.thinking} small />
                 </div>
               </details>
             )}
-            <div className="min-w-0 max-w-full rounded-2xl rounded-bl-md bg-surface px-3.5 py-2 text-ink shadow-card">
+            <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
               <StreamingText
                 tokens={textToTokens(partialEntry.text)}
                 fullText={partialEntry.text}
@@ -400,7 +413,7 @@ export default function ChatView({
                 void send();
               }
             }}
-            className="max-h-28 min-h-10 flex-1 resize-none rounded-2xl border border-line bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 focus:border-line-strong"
+            className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-4"
           />
           <button
             type="button"
@@ -408,9 +421,22 @@ export default function ChatView({
             disabled={draft.trim().length === 0 || sendState.kind === "sending"}
             onMouseDown={() => triggerPreLift()}
             onClick={() => void send()}
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink text-[17px] text-canvas transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
           >
-            ↑
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 19V5" />
+              <path d="M5 12l7-7 7 7" />
+            </svg>
           </button>
         </div>
       </div>
