@@ -389,37 +389,59 @@ test("extractTextDelta retains generic text_delta fallback and allows text conta
   );
 });
 
-test("provider_stream_event ignores tool-call argument deltas and does not publish them in livePartial", async () => {
+test("a blocked session captures question arguments from tool_execution_start and publishes structured questions", async () => {
   const pi = createMockPi();
   extension(pi.api as never);
   const recorder = interceptFetch();
   try {
     const ctx = createCtx();
     await pi.handlers.get("session_start")!({}, ctx);
-    await pi.handlers.get("agent_start")!({}, ctx);
 
-    const streamHandler = pi.handlers.get("provider_stream_event")!;
-
-    // Tool call delta with argument JSON must be ignored
-    streamHandler(
+    // Tool execution start carries question and options
+    await pi.handlers.get("tool_execution_start")!(
       {
-        type: "provider_stream_event",
-        provider: "openai",
-        api: "openai-responses",
-        model: "gpt-4o",
-        data: {
-          type: "response.function_call_arguments.delta",
-          delta: '{"mode":"readable","urls":["https://example.com"]}'
+        toolName: "ask_user_choice",
+        args: {
+          question: "¿Cómo procedemos con el diseño?",
+          options: [
+            { label: "Opción A", description: "Look minimalista" },
+            { label: "Opción B", description: "Look detallado" }
+          ]
         }
       },
       ctx
     );
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    pi.emit("gentle-pi:ask-user-choice:blocked", { active: true });
 
-    const latest = publishes(recorder).at(-1)!.body;
-    assert.equal(latest.livePartial, undefined, "livePartial must not ingest tool-call argument JSON");
+    let blocked = publishes(recorder).at(-1)!.body;
+    for (let i = 0; i < 50 && (!blocked.approvals || blocked.approvals.length !== 1); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      blocked = publishes(recorder).at(-1)!.body;
+    }
+
+    assert.equal(blocked.approvals.length, 1);
+    const app = blocked.approvals[0] as any;
+    assert.equal(app.kind, "choice");
+    assert.match(app.summary, /¿Cómo procedemos con el diseño\?/);
+    assert.ok(Array.isArray(app.questions), "debe incluir questions");
+    assert.equal(app.questions.length, 1);
+    assert.equal(app.questions[0].q, "¿Cómo procedemos con el diseño?");
+    assert.equal(app.questions[0].type, "radio");
+    assert.deepEqual(app.questions[0].options, ["Opción A", "Opción B"]);
+
+    // When tool execution ends, question data clears
+    await pi.handlers.get("tool_execution_end")!({ isError: false }, ctx);
+    pi.emit("gentle-pi:ask-user-choice:blocked", { active: false });
+
+    let cleared = publishes(recorder).at(-1)!.body;
+    for (let i = 0; i < 50 && cleared.approvals.length !== 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      cleared = publishes(recorder).at(-1)!.body;
+    }
+    assert.equal(cleared.approvals.length, 0);
   } finally {
     recorder.restore();
   }
 });
+

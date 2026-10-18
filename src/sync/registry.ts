@@ -1,3 +1,7 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { findLivePresenceRecord, listLivePresenceRecords } from "./forward.js";
+import { findTranscript } from "./thread.js";
 import type { LivePartial, SessionAggregate, SessionPublish, SessionSnapshot } from "../shared/types.js";
 
 export interface SessionRegistryOptions {
@@ -73,4 +77,218 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
       }
     }
   };
+}
+
+const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const DEFAULT_DISCOVERY_WINDOW_MS = 1_800_000; // 30 minutes
+
+function projectNameOf(cwd: string): string {
+  if (!cwd) return "";
+  if (cwd === "/") return "/";
+  const trimmed = cwd.endsWith("/") ? cwd.slice(0, -1) : cwd;
+  const last = trimmed.split("/").pop();
+  return last || "";
+}
+
+interface TranscriptMetadata {
+  sessionId: string;
+  cwd: string;
+  name: string;
+  provider: string;
+  model: string;
+  startedAt: number;
+}
+
+function readTranscriptMetadata(filePath: string, fallbackSessionId: string, fallbackTimeMs: number): TranscriptMetadata | null {
+  let cwd = "";
+  let provider = "";
+  let model = "";
+  let startedAt = Math.floor(fallbackTimeMs / 1000);
+  let hasValidRecord = false;
+
+  try {
+    const content = readFileSync(filePath, "utf8");
+    const lines = content.split("\n", 20);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object") continue;
+      hasValidRecord = true;
+      if (parsed.type === "session") {
+        if (typeof parsed.cwd === "string") cwd = parsed.cwd;
+        if (typeof parsed.timestamp === "string") {
+          const parsedTime = Date.parse(parsed.timestamp);
+          if (Number.isFinite(parsedTime)) {
+            startedAt = Math.floor(parsedTime / 1000);
+          }
+        }
+      } else if (parsed.type === "model_change") {
+        if (typeof parsed.provider === "string") provider = parsed.provider;
+        if (typeof parsed.modelId === "string") model = parsed.modelId;
+        else if (typeof parsed.model === "string") model = parsed.model;
+      }
+      if (cwd && model) break;
+    }
+  } catch {
+    return null;
+  }
+
+  if (!hasValidRecord) return null;
+  const name = cwd ? projectNameOf(cwd) : fallbackSessionId;
+  return { sessionId: fallbackSessionId, cwd, name, provider, model, startedAt };
+}
+
+export interface DiscoveryOptions {
+  presenceDir?: string;
+  sessionsDir?: string;
+  discoveryWindowMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Discover all open and recent Pi conversations without mutating the registry's
+ * published state.
+ *
+ * Deduplicates by sessionId: published > attached > transcript.
+ * - published: was POSTed to /publish. reachable only if a live presence socket exists.
+ * - attached: has a live presence socket. reachable: true, activity: "unknown".
+ * - transcript: recent transcript within discoveryWindowMs. reachable: false, activity: "unknown".
+ */
+export function discoverSessions(
+  publishedSessions: SessionSnapshot[],
+  options: DiscoveryOptions = {}
+): SessionSnapshot[] {
+  const now = options.now ?? Date.now;
+  const currentTime = now();
+  const windowMs = options.discoveryWindowMs ?? DEFAULT_DISCOVERY_WINDOW_MS;
+  const cutoff = currentTime - windowMs;
+
+  const result = new Map<string, SessionSnapshot>();
+
+  // 1. Published sessions always win.
+  for (const session of publishedSessions) {
+    const isReachable = options.presenceDir
+      ? Boolean(findLivePresenceRecord(options.presenceDir, session.sessionId))
+      : false;
+    result.set(session.sessionId, {
+      ...session,
+      source: "published",
+      reachable: isReachable
+    });
+  }
+
+  // 2. Attached sessions from presenceDir (usable presence socket exists).
+  if (options.presenceDir) {
+    const livePresence = listLivePresenceRecords(options.presenceDir);
+    for (const [sessionId, record] of livePresence) {
+      if (result.has(sessionId)) continue;
+
+      let meta: TranscriptMetadata = {
+        sessionId,
+        cwd: "",
+        name: sessionId,
+        provider: "",
+        model: "",
+        startedAt: Math.floor(record.createdAt / 1000)
+      };
+
+      if (options.sessionsDir) {
+        try {
+          const transcriptPath = findTranscript(options.sessionsDir, sessionId);
+          if (transcriptPath) {
+            const transcriptMeta = readTranscriptMetadata(transcriptPath, sessionId, record.createdAt);
+            if (transcriptMeta) meta = transcriptMeta;
+          }
+        } catch {
+          // ignore error
+        }
+      }
+
+      result.set(sessionId, {
+        app: "pi-session-sync",
+        sessionId,
+        name: meta.name,
+        cwd: meta.cwd,
+        provider: meta.provider,
+        model: meta.model,
+        activity: "unknown",
+        startedAt: meta.startedAt,
+        approvals: [],
+        lastSeen: record.createdAt,
+        source: "attached",
+        reachable: true
+      });
+    }
+  }
+
+  // 3. Recent transcripts from sessionsDir (bounded by recency window).
+  if (options.sessionsDir) {
+    try {
+      const projects = readdirSync(options.sessionsDir);
+      const recentTranscripts = new Map<string, { path: string; mtimeMs: number }>();
+
+      for (const project of projects) {
+        const dir = join(options.sessionsDir, project);
+        let files: string[];
+        try {
+          if (!statSync(dir).isDirectory()) continue;
+          files = readdirSync(dir);
+        } catch {
+          continue;
+        }
+
+        for (const file of files) {
+          if (!file.endsWith(".jsonl")) continue;
+          const underscore = file.indexOf("_");
+          if (underscore <= 0) continue;
+          const sessionId = file.slice(underscore + 1, -".jsonl".length);
+          if (!SESSION_ID_PATTERN.test(sessionId)) continue;
+          if (result.has(sessionId)) continue;
+
+          const filePath = join(dir, file);
+          try {
+            const stat = statSync(filePath);
+            if (stat.mtimeMs < cutoff) continue;
+            const existing = recentTranscripts.get(sessionId);
+            if (!existing || stat.mtimeMs > existing.mtimeMs) {
+              recentTranscripts.set(sessionId, { path: filePath, mtimeMs: stat.mtimeMs });
+            }
+          } catch {
+            continue;
+          }
+        }
+      }
+
+      for (const [sessionId, transcript] of recentTranscripts) {
+        if (result.has(sessionId)) continue;
+
+        const meta = readTranscriptMetadata(transcript.path, sessionId, transcript.mtimeMs);
+        if (!meta) continue;
+        result.set(sessionId, {
+          app: "pi-session-sync",
+          sessionId,
+          name: meta.name,
+          cwd: meta.cwd,
+          provider: meta.provider,
+          model: meta.model,
+          activity: "unknown",
+          startedAt: meta.startedAt,
+          approvals: [],
+          lastSeen: transcript.mtimeMs,
+          source: "transcript",
+          reachable: false
+        });
+      }
+    } catch {
+      // Missing or unreadable sessions directory skipped silently.
+    }
+  }
+
+  return [...result.values()];
 }

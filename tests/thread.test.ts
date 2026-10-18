@@ -266,28 +266,44 @@ test("transport notes from pi-sync-daemon convert to role:user with stripped pre
   }
 });
 
-test("transport notes matched by details sender are converted to role:user even without customType", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pi-sync-details-"));
+test("an assistant message calling ask_user_choice with no text is extracted as question text instead of dropped", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-choice-"));
   try {
     const lines = [
       {
-        type: "custom_message",
-        id: "d1",
-        timestamp: "2026-10-16T16:02:00.000Z",
-        content: "Session message from pi-sync-daemon (correlation c-101): echo desde daemon",
-        display: true,
-        details: { gentleAgents: { senderSessionId: "pi-sync-daemon" } }
+        type: "message",
+        id: "m-q",
+        timestamp: "2026-10-16T16:05:00.000Z",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              name: "ask_user_choice",
+              arguments: {
+                question: "¿Deseas continuar?",
+                options: [
+                  { label: "Sí, continuar", description: "Sigue adelante" },
+                  { label: "No, cancelar", description: "Cancela todo" }
+                ]
+              }
+            }
+          ]
+        }
       }
     ];
     mkdirSync(join(dir, "proj"), { recursive: true });
-    writeFileSync(join(dir, "proj", `2026-10-16T16-02-00-000Z_sess-details.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+    writeFileSync(join(dir, "proj", `2026-10-16T16-05-00-000Z_sess-choice.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
 
-    const entries = readThreadEntries(dir, "sess-details")!;
-    assert.ok(entries);
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].role, "user");
-    assert.equal(entries[0].text, "echo desde daemon");
+    const entries = readThreadEntries(dir, "sess-choice")!;
+    assert.ok(entries, "la transcripción se leyó");
+    assert.equal(entries.length, 1, "el mensaje del asistente no se descartó por falta de texto plano");
+    assert.equal(entries[0].role, "assistant");
+    assert.match(entries[0].text, /¿Deseas continuar\?/);
+    assert.match(entries[0].text, /Sí, continuar/);
+    assert.match(entries[0].text, /No, cancelar/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+

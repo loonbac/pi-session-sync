@@ -4,6 +4,9 @@ import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
+import WorkIndicator from "./lib/work-indicator";
+import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
+import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -55,20 +58,34 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
   return body.entries ?? [];
 }
 
-function typingText(activity: string): string {
-  if (activity === "thinking" || activity === "tooling" || activity === "editing") {
-    return "escribiendo…";
-  }
+/** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
+function headerState(activity: string, source?: string, reachable?: boolean): string {
+  if (source === "transcript" || reachable === false) return "solo lectura";
+  if (source === "attached") return "alcanzable (silenciosa)";
+  if (activity === "unknown") return "";
   if (activity === "blocked") return "espera tu respuesta";
   if (activity === "error") return "algo falló en la sesión";
   return "";
 }
 
 /**
+ * La etiqueta del indicador de trabajo, que va en el hilo y no en la cabecera:
+ * lo que el usuario pidió ver después de su mensaje.
+ */
+function workLabel(activity: string): string {
+  if (activity === "unknown") return "";
+  if (activity === "starting") return "arrancando la sesión";
+  if (activity === "thinking") return "pensando";
+  if (activity === "tooling" || activity === "editing") return "trabajando";
+  return "";
+}
+
+/**
  * One session as a conversation: user on the right, the assistant on the
  * left, thinking collapsed under its own message, daemon notes centered.
- * Polls ./thread?since= every 2s (L3); typing comes from the live activity
- * the session already publishes, never from the thread itself.
+ * Polls ./thread?since= every 2s (L3); headerNote reflects states like
+ * waiting for user response or errors, never typing (the work indicator
+ * lives in the thread).
  */
 export default function ChatView({
   sessionId,
@@ -76,14 +93,18 @@ export default function ChatView({
   activity,
   approvals,
   token,
-  onBack
+  onBack,
+  source,
+  reachable
 }: {
   sessionId: string;
   name: string;
   activity: string;
-  approvals: { summary: string }[];
+  approvals: Array<{ summary: string; questions?: ApprovalQuestion[] }>;
   token: string;
   onBack: () => void;
+  source?: "published" | "attached" | "transcript";
+  reachable?: boolean;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [echoes, setEchoes] = useState<LocalEcho[]>([]);
@@ -100,6 +121,7 @@ export default function ChatView({
   const msgsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
   const [debugInfo, setDebugInfo] = useState("");
   const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
@@ -190,6 +212,24 @@ export default function ChatView({
     }
   }, [partialEntry?.text]);
 
+  // Track whether the scroll position is pinned to bottom, maintained via
+  // a passive scroll listener so the animation frame loop knows when to pin.
+  useEffect(() => {
+    const el = msgsRef.current;
+    if (!el) return;
+
+    const onScroll = () => {
+      pinnedRef.current = isPinnedToBottom(el);
+    };
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    pinnedRef.current = isPinnedToBottom(el);
+
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
   // The padded end must be consumed by scrolling the port itself: scrolling
   // a spacer that precedes the padding leaves it below the fold forever.
   useEffect(() => {
@@ -229,9 +269,39 @@ export default function ChatView({
     };
   }, [showDebug]);
 
-  const typing = typingText(activity);
+  const isReachable = reachable !== false;
+  const disabledReason =
+    source === "transcript"
+      ? "Sesión de solo lectura — no se puede enviar"
+      : "Sesión no alcanzable — no hay socket de presencia para enviar";
+
+  const headerNote = headerState(activity, source, reachable);
+  const working = workLabel(activity);
+  // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
+  // revelado palabra por palabra ya está diciendo que trabaja.
+  const isWorking = working !== "" && !partialEntry?.text;
+
+  // Reafirma el fondo por frame mientras la respuesta llega o el indicador
+  // trabaja, solo si el usuario está al fondo.
+  const hasPartial = Boolean(partialEntry);
+  useEffect(() => {
+    if (!isWorking && !hasPartial) return;
+    const el = msgsRef.current;
+    let frameId: number;
+    const loop = () => {
+      if (el && pinnedRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+      frameId = requestAnimationFrame(loop);
+    };
+    frameId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(frameId);
+    };
+  }, [isWorking, hasPartial]);
 
   const send = async () => {
+    if (!isReachable) return;
     const text = draft.trim();
     if (!text) return;
     setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
@@ -289,15 +359,36 @@ export default function ChatView({
         </button>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">{name || sessionId}</h2>
-          {typing !== "" && <p className="text-[12px] text-ink-3">{typing}</p>}
+          {headerNote !== "" && <p className="text-[12px] text-ink-3">{headerNote}</p>}
         </div>
       </header>
 
       {approvals.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-surface px-3 py-2" role="status">
-          <p className="text-[12.5px] text-ink">
-            {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
-          </p>
+        <div className="shrink-0 border-b border-line bg-surface px-3 py-2.5" role="status">
+          {approvals[0].questions && approvals[0].questions.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-[12px] text-ink-3">
+                <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
+                <span className="truncate pl-2 text-ink-3">{approvals[0].summary}</span>
+              </div>
+              <ApprovalCard
+                questions={approvals[0].questions}
+                onSubmitted={(answers) => {
+                  const firstQ = approvals[0].questions?.[0];
+                  if (!firstQ) return;
+                  const selectedIndices = answers[0] ?? [];
+                  const selectedLabels = selectedIndices.map((i) => firstQ.options[i]).filter(Boolean);
+                  if (selectedLabels.length > 0) {
+                    setDraft(selectedLabels.join(", "));
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <p className="text-[12.5px] text-ink">
+              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
+            </p>
+          )}
         </div>
       )}
       <div
@@ -381,6 +472,7 @@ export default function ChatView({
             </div>
           </div>
         )}
+        {isWorking && <WorkIndicator label={working} />}
       </div>
 
       <div
@@ -392,6 +484,11 @@ export default function ChatView({
           transform: keyboardHeight > 0 ? `translateY(-${keyboardHeight}px)` : "none"
         }}
       >
+        {!isReachable && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {disabledReason}
+          </p>
+        )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
@@ -404,28 +501,34 @@ export default function ChatView({
             ref={draftRef}
             value={draft}
             rows={1}
+            disabled={!isReachable}
             onMouseDown={(event) => {
+              if (!isReachable) return;
               triggerPreLift();
               event.currentTarget.focus({ preventScroll: true });
               event.preventDefault();
             }}
             placeholder="Escribe un mensaje…"
-            aria-label="Mensaje para la sesión"
+            aria-label={!isReachable ? disabledReason : "Mensaje para la sesión"}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                void send();
+                if (isReachable) void send();
               }
             }}
-            className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3"
+            className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
           <button
             type="button"
             aria-label="Enviar"
-            disabled={draft.trim().length === 0 || sendState.kind === "sending"}
-            onMouseDown={() => triggerPreLift()}
-            onClick={() => void send()}
+            disabled={!isReachable || draft.trim().length === 0 || sendState.kind === "sending"}
+            onMouseDown={() => {
+              if (isReachable) triggerPreLift();
+            }}
+            onClick={() => {
+              if (isReachable) void send();
+            }}
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
           >
             <svg

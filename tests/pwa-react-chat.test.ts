@@ -31,6 +31,12 @@ test("pending approvals stay visible inside the thread", () => {
   assert.match(chat, /pendiente/, "y se dice en palabras");
 });
 
+test("ApprovalCard is wired to render structured questions in the thread", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /ApprovalCard/, "importa y monta ApprovalCard para preguntas estructuradas");
+  assert.match(chat, /approvals\[0\]\.questions/, "renderiza la tarjeta interactiva si la aprobación trae preguntas");
+});
+
 test("the chat header clears the Dynamic Island and the back button is tappable", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /safe-area-inset-top/, "el header deja aire arriba");
@@ -110,5 +116,8 @@ test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");
   assert.match(chat, /Authorization/, "con el token del dispositivo");
-  assert.match(chat, /escribiendo|typing/i, "indica escribiendo desde la actividad viva");
+  // El pedido del usuario reemplazó la línea "escribiendo…" por el indicador de
+  // trabajo en el hilo. La intención del marcador se conserva: la UI sigue
+  // diciendo que trabaja, atada a la actividad viva.
+  assert.match(chat, /WorkIndicator|pensando|trabajando/i, "indica que trabaja desde la actividad viva");
 });
