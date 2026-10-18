@@ -5,6 +5,7 @@ import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
+import { isPinnedToBottom, attachPinnedScrollObserver } from "./lib/pinned-scroll";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -108,8 +109,10 @@ export default function ChatView({
   >({ kind: "idle" });
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
   const [debugInfo, setDebugInfo] = useState("");
   const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
@@ -199,6 +202,29 @@ export default function ChatView({
       msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "auto" });
     }
   }, [partialEntry?.text]);
+
+  // Track whether the scroll position is pinned to bottom, and attach
+  // a ResizeObserver to the sentinel node so rapid word reveals follow
+  // the growing text without animation jank.
+  useEffect(() => {
+    const el = msgsRef.current;
+    const sentinel = sentinelRef.current;
+    if (!el || !sentinel) return;
+
+    const onScroll = () => {
+      pinnedRef.current = isPinnedToBottom(el);
+    };
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    pinnedRef.current = isPinnedToBottom(el);
+
+    const cleanupObserver = attachPinnedScrollObserver(el, sentinel, () => pinnedRef.current);
+
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      cleanupObserver();
+    };
+  }, []);
 
   // The padded end must be consumed by scrolling the port itself: scrolling
   // a spacer that precedes the padding leaves it below the fold forever.
@@ -396,6 +422,7 @@ export default function ChatView({
           </div>
         )}
         {isWorking && <WorkIndicator label={working} />}
+        <div ref={sentinelRef} aria-hidden="true" />
       </div>
 
       <div
