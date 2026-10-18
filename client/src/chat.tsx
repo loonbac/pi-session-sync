@@ -475,7 +475,7 @@ export default function ChatView({
             </div>
           </div>
         ))}
-        {partialEntry && (
+        {partialEntry && isSessionActive(activity) && !entries.some((e) => e.text === partialEntry.text) && (
           <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
             {partialEntry.thinking && (
               <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">

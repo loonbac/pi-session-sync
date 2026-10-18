@@ -295,6 +295,11 @@ test("a new agent_start resets the accumulated live text", async () => {
 
     await pi.handlers.get("agent_end")!({}, ctx);
 
+    // After agent_end, livePartial is cleared so completed messages never stream
+    const afterEnd = publishes(recorder).at(-1)!.body;
+    assert.equal(afterEnd.activity, "idle");
+    assert.equal(afterEnd.livePartial, undefined, "agent_end must clear livePartial");
+
     // Second turn
     await pi.handlers.get("agent_start")!({}, ctx);
     streamHandler(

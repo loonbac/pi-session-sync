@@ -360,10 +360,12 @@ export default function (pi: PiHost): void {
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
-      flushLivePartial();
     }
+    streamQueue.length = 0;
+    accumulatedLiveText = "";
+    state.setLivePartial(undefined);
     state.setActivity("idle");
-    await publishCurrent();
+    await publishCurrent({ force: true });
   });
 
   pi.on("session_shutdown", async () => {
