@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSessionRegistry } from "../src/sync/registry.js";
+import { createSessionRegistry, discoverSessions } from "../src/sync/registry.js";
 import type { SessionPublish } from "../src/shared/types.js";
 
 function publish(over: Partial<SessionPublish> & { sessionId: string }): SessionPublish {
@@ -106,4 +106,30 @@ test("retiring an unknown session changes nothing and clears nothing", () => {
   registry.publish(publish({ sessionId: "a" }));
   registry.retire("ghost");
   assert.equal(registry.aggregate().sessions.length, 1);
+});
+
+test("PRESERVE: discoverSessions keeps every published field intact", () => {
+  const { registry } = harness();
+  registry.publish(publish({
+    sessionId: "s-orig",
+    name: "name-orig",
+    cwd: "/path/to/project",
+    provider: "prov",
+    model: "mod",
+    activity: "idle",
+    approvals: [{ id: "a1", kind: "choice", summary: "summary", askedAt: 12345 }]
+  }));
+  const aggregate = registry.aggregate();
+  const discovered = discoverSessions(aggregate.sessions);
+  assert.equal(discovered.length, 1);
+  const s = discovered[0];
+  assert.equal(s.sessionId, "s-orig");
+  assert.equal(s.name, "name-orig");
+  assert.equal(s.cwd, "/path/to/project");
+  assert.equal(s.provider, "prov");
+  assert.equal(s.model, "mod");
+  assert.equal(s.activity, "idle");
+  assert.equal(s.source, "published");
+  assert.equal(s.reachable, false);
+  assert.equal(s.approvals.length, 1);
 });

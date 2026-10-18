@@ -58,7 +58,10 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
 }
 
 /** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
-function headerState(activity: string): string {
+function headerState(activity: string, source?: string, reachable?: boolean): string {
+  if (source === "transcript" || reachable === false) return "solo lectura";
+  if (source === "attached") return "alcanzable (silenciosa)";
+  if (activity === "unknown") return "";
   if (activity === "blocked") return "espera tu respuesta";
   if (activity === "error") return "algo falló en la sesión";
   return "";
@@ -69,6 +72,7 @@ function headerState(activity: string): string {
  * lo que el usuario pidió ver después de su mensaje.
  */
 function workLabel(activity: string): string {
+  if (activity === "unknown") return "";
   if (activity === "starting") return "arrancando la sesión";
   if (activity === "thinking") return "pensando";
   if (activity === "tooling" || activity === "editing") return "trabajando";
@@ -88,7 +92,9 @@ export default function ChatView({
   activity,
   approvals,
   token,
-  onBack
+  onBack,
+  source,
+  reachable
 }: {
   sessionId: string;
   name: string;
@@ -96,6 +102,8 @@ export default function ChatView({
   approvals: { summary: string }[];
   token: string;
   onBack: () => void;
+  source?: "published" | "attached" | "transcript";
+  reachable?: boolean;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [echoes, setEchoes] = useState<LocalEcho[]>([]);
@@ -260,7 +268,13 @@ export default function ChatView({
     };
   }, [showDebug]);
 
-  const headerNote = headerState(activity);
+  const isReachable = reachable !== false;
+  const disabledReason =
+    source === "transcript"
+      ? "Sesión de solo lectura — no se puede enviar"
+      : "Sesión no alcanzable — no hay socket de presencia para enviar";
+
+  const headerNote = headerState(activity, source, reachable);
   const working = workLabel(activity);
   // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
   // revelado palabra por palabra ya está diciendo que trabaja.
@@ -286,6 +300,7 @@ export default function ChatView({
   }, [isWorking, hasPartial]);
 
   const send = async () => {
+    if (!isReachable) return;
     const text = draft.trim();
     if (!text) return;
     setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
@@ -447,6 +462,11 @@ export default function ChatView({
           transform: keyboardHeight > 0 ? `translateY(-${keyboardHeight}px)` : "none"
         }}
       >
+        {!isReachable && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {disabledReason}
+          </p>
+        )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
@@ -459,28 +479,34 @@ export default function ChatView({
             ref={draftRef}
             value={draft}
             rows={1}
+            disabled={!isReachable}
             onMouseDown={(event) => {
+              if (!isReachable) return;
               triggerPreLift();
               event.currentTarget.focus({ preventScroll: true });
               event.preventDefault();
             }}
             placeholder="Escribe un mensaje…"
-            aria-label="Mensaje para la sesión"
+            aria-label={!isReachable ? disabledReason : "Mensaje para la sesión"}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                void send();
+                if (isReachable) void send();
               }
             }}
-            className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3"
+            className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
           <button
             type="button"
             aria-label="Enviar"
-            disabled={draft.trim().length === 0 || sendState.kind === "sending"}
-            onMouseDown={() => triggerPreLift()}
-            onClick={() => void send()}
+            disabled={!isReachable || draft.trim().length === 0 || sendState.kind === "sending"}
+            onMouseDown={() => {
+              if (isReachable) triggerPreLift();
+            }}
+            onClick={() => {
+              if (isReachable) void send();
+            }}
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
           >
             <svg

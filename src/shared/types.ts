@@ -5,7 +5,9 @@
  * (id, name, cwd, model, activity) and reports it. A session the daemon never
  * heard from simply is not in the aggregate.
  */
-export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error";
+export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error" | "unknown";
+
+export type SessionSource = "published" | "attached" | "transcript";
 
 export interface SessionApproval {
   /** Stable id of the pending question or consent inside the session. */
@@ -44,6 +46,10 @@ export interface SessionPublish {
 export interface SessionSnapshot extends SessionPublish {
   /** When the daemon last heard from this session, in milliseconds. */
   lastSeen: number;
+  /** Where this session entry was discovered. */
+  source?: SessionSource;
+  /** True only when the daemon could actually send to it via a live presence socket. */
+  reachable?: boolean;
 }
 
 export interface SessionAggregate {
