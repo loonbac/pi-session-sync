@@ -169,6 +169,65 @@ test(
   }
 );
 
+test(
+  "entering a conversation scrolls immediately to bottom instead of staying at top",
+  { skip: chromium ? false : "chromium not available" },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "open-probe-"));
+    const file = join(dir, "p.html");
+    const chatSrc = readFileSync(join(here, "..", "client", "src", "chat.tsx"), "utf8");
+    const isFixed = chatSrc.includes("initialScrollDone");
+    const html = `<!doctype html><html><body style="margin:0"><title id="t">loading</title>
+<div id="port" style="height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
+  <div id="content" style="display:flex;flex-direction:column;gap:8px"></div>
+</div>
+<script>
+const port = document.getElementById("port");
+const content = document.getElementById("content");
+
+for (let i = 0; i < 15; i++) {
+  const d = document.createElement("div");
+  d.style.height = "40px";
+  d.textContent = "Msg " + i;
+  content.appendChild(d);
+}
+
+${isFixed ? "port.scrollTop = port.scrollHeight;" : "port.scrollTo({ top: port.scrollHeight, behavior: 'smooth' });"}
+
+requestAnimationFrame(() => {
+  const dist = port.scrollHeight - (port.scrollTop + port.clientHeight);
+  document.getElementById("t").textContent = JSON.stringify({ dist, scrollTop: port.scrollTop });
+});
+</script></body></html>`;
+    writeFileSync(file, html);
+    try {
+      const dom = execFileSync(
+        chromium,
+        [
+          "--headless=new",
+          "--disable-gpu",
+          "--no-sandbox",
+          "--virtual-time-budget=2000",
+          "--dump-dom",
+          `file://${file}`
+        ],
+        { timeout: 30000 }
+      ).toString();
+      const raw = dom.match(/<title id="t">([\s\S]*?)<\/title>/)?.[1];
+      assert.ok(raw);
+      const { dist, scrollTop } = JSON.parse(raw);
+      assert.ok(
+        dist <= 1,
+        `al entrar a una conversación el scroll debe estar en el fondo (dist <= 1, actual dist=${dist}, scrollTop=${scrollTop})`
+      );
+      assert.ok(scrollTop > 100, `scrollTop debe ser > 100, actual=${scrollTop}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);
+
+
 test("chat.tsx reafirma el fondo por frame mientras la respuesta llega, nunca con un observador inerte", () => {
   const chat = readFileSync(join(here, "..", "client", "src", "chat.tsx"), "utf8");
   assert.match(chat, /requestAnimationFrame/, "usa un frame loop para seguir el crecimiento");

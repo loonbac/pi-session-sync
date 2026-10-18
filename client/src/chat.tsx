@@ -200,9 +200,33 @@ export default function ChatView({
     return () => clearInterval(timer);
   }, [load, pollInterval]);
 
+  // Initial entry into a conversation: jump to bottom instantly.
+  // Smooth scroll is reserved for subsequent confirmed entries or echoes while already inside.
+  const initialScrollDone = useRef(false);
+  useEffect(() => {
+    initialScrollDone.current = false;
+  }, [sessionId]);
+
   // Smooth scroll only when confirmed entries or local echoes arrive
   useEffect(() => {
-    msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
+    const el = msgsRef.current;
+    if (!el) return;
+
+    if (!initialScrollDone.current) {
+      if (entries.length > 0) {
+        el.scrollTop = el.scrollHeight;
+        pinnedRef.current = true;
+        initialScrollDone.current = true;
+        requestAnimationFrame(() => {
+          if (el && pinnedRef.current) {
+            el.scrollTop = el.scrollHeight;
+          }
+        });
+      }
+      return;
+    }
+
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [entries.length, echoes.length]);
 
   // Instant scroll on live partial updates to follow streaming caret without animation jank
