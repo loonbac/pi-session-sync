@@ -92,6 +92,18 @@ test("S3 structural: keyboard padding and scroll-to-max behavior is preserved", 
   );
 });
 
+test("S3 structural: el composer no reserva el inset del home indicator con el teclado abierto", () => {
+  const chat = source("chat.tsx");
+  // Técnica de la guía de teclado de iOS: con el teclado arriba ese inset es
+  // espacio muerto encima de él, así que se anula mientras el teclado está
+  // abierto y vuelve cuando se cierra.
+  assert.match(
+    chat,
+    /paddingBottom:\s*keyboardHeight > 0 \? "0\.5rem" : "max\(0\.5rem, env\(safe-area-inset-bottom\)\)"/,
+    "el inset se anula con el teclado abierto"
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Unit tests: behavioral simulation of scroll dispatch logic
 // ---------------------------------------------------------------------------

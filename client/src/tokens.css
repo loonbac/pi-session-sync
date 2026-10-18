@@ -17,41 +17,54 @@
  * color used sparingly as a condiment.
  * ────────────────────────────────────────────────────────── */
 
+/* ──────────────────────────────────────────────────────────
+ * Apple Liquid Glass — design tokens
+ * Un suelo gris-blanco FRÍO, paneles blancos, hairlines, escalas de tinta
+ * en grises y color solo como acento. Fuente: la skill
+ * `.agents/skills/apple-liquid-glass/` (design-system.md + tokens.css).
+ * Nada de crema/beige, nada de color decorativo: ver anti-slop list.
+ * ────────────────────────────────────────────────────────── */
+
 :root {
-  /* surfaces — cool, blue-tinted neutrals */
-  --page: oklch(0.985 0.001 286.376);
-  --canvas: oklch(0.961 0.002 247.84);
-  --surface: oklch(1 0 0);
-  --inset: oklch(0.979 0.002 247.839);
-  --hover: oklch(0.97 0.002 247.839);
-  --hover-2: oklch(0.933 0.003 247.86);
+  /* surfaces — el suelo es uno solo: #f5f5f7 (cool). Los paneles son blancos. */
+  --page: #f5f5f7;
+  --canvas: #f5f5f7;
+  --surface: #ffffff;
+  --inset: #f0f0f2;
+  --hover: #fbfbfd;
+  --hover-2: #e8e8ed;
 
-  /* ink ramp */
-  --ink: oklch(0.247 0.006 258.361);
-  --ink-2: oklch(0.506 0.01 264.477);
-  --ink-3: oklch(0.695 0.009 264.505);
+  /* ink ramp — grises; la jerarquía la llevan peso + tamaño, no el color.
+   * ink-2 es cuerpo largo, ink-3 metadata y también placeholder (a diferencia
+   * del #aeaeb2 que nombra la skill: medido sobre el gris del campo da 1.81:1
+   * y era ilegible, así que el nivel queda documentado pero sin uso). */
+  --ink: #1d1d1f;
+  --ink-2: #424245;
+  --ink-3: #6e6e73;
+  --ink-4: #aeaeb2;
+  --faint: #d2d2d7;
 
-  /* borders — solid and crisp, not alpha */
-  --line: oklch(0.946 0.003 264.542);
-  --line-strong: oklch(0.912 0.005 258.326);
-  --line-soft: oklch(0.966 0.002 264.542);
+  /* borders — el hairline es la única línea sobre contenido plano */
+  --line: rgba(0, 0, 0, 0.07);
+  --line-strong: rgba(0, 0, 0, 0.16);
+  --line-soft: rgba(0, 0, 0, 0.04);
   --grid-line: color-mix(in srgb, var(--line) 78%, transparent);
-  --field: oklch(0.961 0.001 286.375);
-  --stripe: oklch(0.405 0 0 / 0.075);
-  --stripe-bg: oklch(0.97 0 0);
+  --field: #e8e8ed;
+  --stripe: transparent;
+  --stripe-bg: #f5f5f7;
 
-  /* accent */
-  --accent: oklch(0.626 0.205 254.947);
-  --accent-ink: oklch(0.556 0.187 255.617);
-  --accent-tint: oklch(0.96 0.019 252.878);
+  /* accent — UN azul. Acción, enlace y foco; nada más se colorea. */
+  --accent: #0071e3;
+  --accent-ink: #0066cc;
+  --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
 
-  /* semantic */
-  --green: oklch(0.603 0.155 150.883);
-  --green-tint: oklch(0.958 0.017 159.118);
-  --orange: oklch(0.689 0.179 49.902);
-  --orange-tint: oklch(0.964 0.021 67.581);
-  --red: oklch(0.621 0.192 23.042);
-  --red-tint: oklch(0.956 0.017 17.462);
+  /* semantic — live y heat de la skill; el rojo de error es el del sistema Apple */
+  --green: #30d158;
+  --green-tint: color-mix(in srgb, var(--green) 12%, transparent);
+  --orange: #ff6b00;
+  --orange-tint: color-mix(in srgb, var(--orange) 10%, transparent);
+  --red: #ff3b30;
+  --red-tint: color-mix(in srgb, var(--red) 10%, transparent);
 
   /* chart overlays — neutral system colors with enough contrast on either theme */
   --tooltip-bg: oklch(0.272 0.008 264.435);
@@ -59,15 +72,13 @@
   --tooltip-muted: oklch(0.731 0.008 260.731);
   --tooltip-border: oklch(0.356 0.007 264.474);
 
-  /* shadows — our solid hairline ring + shadow-plugin's smooth layered stacks
-   * (--shadow-xs…lg come from shadow-plugin/unprefixed) so every surface reads
-   * consistently across the app. */
+  /* shadows — dos capas siempre (contacto + difusión), nunca una sola dura */
   --shadow-hairline: 0 0 0 1px var(--line);
-  --shadow-btn: 0 0 0 1px var(--line-strong), var(--shadow-xs);
-  --shadow-card: 0 0 0 1px var(--line), var(--shadow-sm);
-  --shadow-raised: 0 0 0 1px var(--line), var(--shadow-md);
-  --shadow-overlay: 0 0 0 1px var(--line), var(--shadow-lg);
-  --shadow-inset-field: inset 0 1px 2px oklch(0 0 0 / 0.12);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+  --shadow-raised: 0 1px 3px rgba(0, 0, 0, 0.05), 0 14px 40px rgba(0, 0, 0, 0.05);
+  --shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.1), 0 30px 80px rgba(0, 0, 0, 0.24);
+  --shadow-inset-field: none;
 }
 
 .dark {
@@ -130,6 +141,8 @@
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-faint: var(--faint);
   --color-hover: var(--hover);
   --color-hover-2: var(--hover-2);
   --color-field: var(--field);
@@ -153,20 +166,27 @@
   --shadow-raised: var(--shadow-raised);
   --shadow-overlay: var(--shadow-overlay);
 
-  /* type */
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-mono-face), ui-monospace, "SF Mono", monospace;
+  /* type — la cara del sistema (SF / PingFang). Nunca una webfont de marca. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* radii — chips 6, controls 8, cards 10, windows 14, pills 999 */
+  /* radii — tiers nombrados de design-system.md; nada entre medio.
+   * `control` es el nombre que ya usan los consumidores: cae en el tier 12. */
   --radius-chip: 6px;
-  --radius-control: 8px;
-  --radius-card: 10px;
-  --radius-window: 14px;
+  --radius-control: 12px;
+  --radius-thumb: 12px;
+  --radius-sheet: 16px;
+  --radius-card: 18px;
+  --radius-window: 22px;
+  --radius-hero: 26px;
 
-  /* easing — strong curves; built-ins are too weak */
+  /* easing — curvas con muelle; las built-in son muy débiles */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-link: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 /* ── base ─────────────────────────────────────────────── */
@@ -175,23 +195,13 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  /* SF trae tablas de tamaño óptico: una línea, calidad gratis. */
+  font-optical-sizing: auto;
 }
 
 body {
-  background-color: var(--stripe-bg);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent 0,
-    transparent 7px,
-    var(--stripe) 7px,
-    var(--stripe) 8px
-  );
-  /* Pin the stripe pattern to the viewport so it stays put on scroll. */
-  background-attachment: fixed;
   color: var(--ink);
-  font-feature-settings: "cv11", "ss01";
   font-size: 14px;
-  letter-spacing: -0.01em;
   line-height: 1.5;
 }
 
@@ -347,6 +357,63 @@ select:focus-visible,
 a:hover .animated-underline::after,
 a:focus-visible .animated-underline::after {
   transform: scaleX(1);
+}
+
+/* ── glass — SOLO donde dos capas se cruzan de verdad ─────
+ * Regla del sistema: el frost es condimento, no el plato. El contenido plano
+ * es blanco sólido + sombra suave; esto es para lo que flota encima. Mate-
+ * rializa (blur + escala + opacidad juntos) con transition y no con keyframes,
+ * así un re-montaje revierte desde donde está; y se apaga cuando el teléfono
+ * pide menos transparencia o más contraste (motion.md §8). */
+.glass-pill {
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+  border: 1px solid var(--line);
+  /* Solo la propiedad estándar: el pipeline agrega el prefijo -webkit- cuando
+   * el target lo pide. Escribirlo a mano hacía que el minificador se quedara
+   * SOLO con el prefijado, y Chromium no lo conoce: el frost desaparecía
+   * fuera de Safari (medido con getComputedStyle en headless Chromium). */
+  backdrop-filter: blur(0) saturate(180%);
+  /* Mientras no está visible no existe para el dedo ni para el tabulador: sin
+   * esto queda un botón interactivo y focable con opacidad 0. */
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transition:
+    opacity 400ms var(--ease-spring),
+    transform 400ms var(--ease-spring),
+    backdrop-filter 400ms var(--ease-spring);
+}
+
+.glass-pill.is-in {
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* El feedback va en el pointer-down, no en el release. */
+.glass-pill:active {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  /* El selector necesita la clase que gana la cascada: `.glass-pill` a secas
+   * pierde por especificidad contra `.glass-pill.is-in`, que es justo el
+   * estado visible, y el frost seguía activo contra el ajuste del teléfono
+   * (medido con getComputedStyle y la preferencia emulada). */
+  .glass-pill,
+  .glass-pill.is-in {
+    background: var(--surface);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-pill {
+    background: var(--surface);
+    border-color: rgba(0, 0, 0, 0.35);
+  }
 }
 
 /* ══════════════════════════════════════════════════════════
