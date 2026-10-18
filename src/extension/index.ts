@@ -1,7 +1,7 @@
 import { resolveSyncConfig } from "../shared/config.js";
 import { SessionState } from "./state.js";
 import { publishSession, retireSession } from "./transport.js";
-import type { SessionApproval } from "../shared/types.js";
+import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
 const BLOCKED_CHANNELS: Record<string, SessionApproval["kind"]> = {
@@ -293,6 +293,12 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
+  let pendingToolQuestion: {
+    toolName: string;
+    questions: ApprovalQuestionPayload[];
+    summary: string;
+  } | null = null;
+
   pi.on("provider_stream_event", (event: unknown) => {
     const data = isRecord(event) && "data" in event ? event.data : event;
     streamQueue.push(data);
@@ -300,12 +306,51 @@ export default function (pi: PiHost): void {
   });
 
   pi.on("tool_execution_start", async (event: unknown) => {
-    const toolName = String((event as { toolName?: unknown }).toolName ?? "");
+    const ev = event as { toolName?: unknown; args?: unknown };
+    const toolName = String(ev?.toolName ?? "");
     state.setActivity(toolName === "edit" || toolName === "write" ? "editing" : "tooling");
+
+    const args = ev?.args as Record<string, unknown> | undefined;
+    if (toolName === "ask_user_choice" && args && typeof args.question === "string") {
+      const options = Array.isArray(args.options)
+        ? (args.options as Array<Record<string, unknown>>)
+            .map((opt) => (typeof opt?.label === "string" ? opt.label : typeof opt?.description === "string" ? opt.description : String(opt?.value ?? "")))
+            .filter(Boolean)
+        : [];
+      pendingToolQuestion = {
+        toolName,
+        questions: [{ q: args.question, type: "radio", options }],
+        summary: args.question
+      };
+    } else if (toolName === "ask_user_question" && args && Array.isArray(args.questions)) {
+      const questions: ApprovalQuestionPayload[] = [];
+      for (const q of args.questions as Array<Record<string, unknown>>) {
+        if (!q || typeof q.question !== "string") continue;
+        const opts = Array.isArray(q.options)
+          ? (q.options as Array<Record<string, unknown>>)
+              .map((opt) => (typeof opt?.label === "string" ? opt.label : typeof opt?.description === "string" ? opt.description : ""))
+              .filter(Boolean)
+          : [];
+        questions.push({
+          q: q.question,
+          type: q.multiSelect ? "check" : "radio",
+          options: opts
+        });
+      }
+      if (questions.length > 0) {
+        pendingToolQuestion = {
+          toolName,
+          questions,
+          summary: questions[0].q
+        };
+      }
+    }
+
     await publishCurrent();
   });
 
   pi.on("tool_execution_end", async (event: unknown) => {
+    pendingToolQuestion = null;
     const isError = Boolean((event as { isError?: unknown }).isError);
     state.setActivity(isError ? "error" : "idle");
     await publishCurrent();
@@ -340,11 +385,20 @@ export default function (pi: PiHost): void {
       const active = (data as { active?: unknown })?.active === true;
       const current = state.view().approvals.filter((approval) => approval.kind !== kind);
       if (active) {
+        const matchesTool =
+          (kind === "choice" && pendingToolQuestion?.toolName === "ask_user_choice") ||
+          (kind === "question" && pendingToolQuestion?.toolName === "ask_user_question");
         current.push({
           id: `${channel}:${promptCount}`,
           kind,
-          summary: kind === "choice" ? "Decisión pendiente en esta sesión" : "Pregunta pendiente en esta sesión",
-          askedAt: Date.now()
+          summary:
+            matchesTool && pendingToolQuestion?.summary
+              ? pendingToolQuestion.summary
+              : kind === "choice"
+              ? "Decisión pendiente en esta sesión"
+              : "Pregunta pendiente en esta sesión",
+          askedAt: Date.now(),
+          questions: matchesTool ? pendingToolQuestion?.questions : undefined
         });
       }
       state.setApprovals(current);

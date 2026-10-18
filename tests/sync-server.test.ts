@@ -79,11 +79,13 @@ test("a session publishes over the wire and shows up in the aggregate", async ()
     assert.equal(published.status, 204);
 
     const aggregate = await (await fetch(`${base}/sessions`, { headers: auth })).json() as {
-      sessions: { sessionId: string; name: string }[];
+      sessions: { sessionId: string; name: string; source?: string; reachable?: boolean }[];
       subagents: number;
     };
     assert.equal(aggregate.sessions.length, 1);
     assert.equal(aggregate.sessions[0].name, "mdm-gestor");
+    assert.equal(aggregate.sessions[0].source, "published");
+    assert.equal(typeof aggregate.sessions[0].reachable, "boolean");
     assert.equal(aggregate.subagents, 2);
   });
 });

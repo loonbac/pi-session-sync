@@ -12,6 +12,8 @@ export interface SyncConfig {
   subagentRefreshMs: number;
   /** How often an open session re-publishes to stay live, in milliseconds. */
   heartbeatMs: number;
+  /** How recent a transcript must be to be discovered, in milliseconds. */
+  discoveryWindowMs: number;
 }
 
 const DEFAULT_PORT = 42771;
@@ -49,6 +51,7 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     sessionTtlMs: positiveMs(env.PI_SYNC_SESSION_TTL_MS?.trim(), 300_000),
     subagentTasksDir: env.PI_SYNC_SUBAGENT_TASKS_DIR?.trim() || undefined,
     subagentRefreshMs: positiveMs(env.PI_SYNC_SUBAGENT_REFRESH_MS?.trim(), 15_000),
-    heartbeatMs: positiveMs(env.PI_SYNC_HEARTBEAT_MS?.trim(), 60_000)
+    heartbeatMs: positiveMs(env.PI_SYNC_HEARTBEAT_MS?.trim(), 60_000),
+    discoveryWindowMs: positiveMs(env.PI_SYNC_DISCOVERY_WINDOW_MS?.trim(), 1_800_000)
   };
 }

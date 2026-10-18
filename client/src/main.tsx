@@ -6,19 +6,22 @@ import "./scroll.css";
 import { useVisualHeight } from "./lib/use-visual-height";
 import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
+import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject } from "../../pwa/group.js";
 import { pickPrefetchIds, prefetchThreads, shouldPrefetchConnection } from "./lib/prefetch";
 
-type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error";
+type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error" | "unknown";
+type SessionSource = "published" | "attached" | "transcript";
 
 interface SessionApproval {
   id: string;
   kind: string;
   summary: string;
   askedAt: number;
+  questions?: ApprovalQuestion[];
 }
 
 interface SessionSnapshot {
@@ -30,6 +33,8 @@ interface SessionSnapshot {
   activity: SessionActivity;
   startedAt: number;
   approvals: SessionApproval[];
+  source?: SessionSource;
+  reachable?: boolean;
 }
 
 interface Aggregate {
@@ -55,12 +60,24 @@ function readToken(): string {
 }
 
 function toRow(session: SessionSnapshot): TaskRow {
+  const source = session.source ?? "published";
+  const stateLabel =
+    source === "attached"
+      ? "alcanzable (silenciosa)"
+      : source === "transcript"
+      ? "solo lectura"
+      : undefined;
+
+  const isUnknown = session.activity === "unknown";
+
   return {
     key: session.sessionId,
     label: session.name || session.sessionId,
-    status: session.activity === "idle" ? "done" : "running",
+    amount: stateLabel,
+    status: isUnknown ? "done" : session.activity === "idle" ? "done" : "running",
     details: [
-      { label: "model", meta: session.model || session.provider },
+      ...(stateLabel ? [{ label: "estado", meta: stateLabel }] : []),
+      { label: "model", meta: session.model || session.provider || "—" },
       { label: "cwd", meta: session.cwd || "—" },
       ...(session.approvals.length > 0
         ? [{ label: "pendientes", meta: String(session.approvals.length) }]
@@ -295,6 +312,8 @@ function App() {
           approvals={selected.approvals}
           token={token}
           onBack={() => setSelectedId(null)}
+          source={selected.source}
+          reachable={selected.reachable}
         />
       </main>
     );

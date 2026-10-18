@@ -6,7 +6,9 @@ import { join, resolve } from "node:path";
 import { readThreadEntries } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
-import { ForwardError, forwardMessage } from "./forward.js";
+import { discoverSessions } from "./registry.js";
+import { defaultPresenceDirectory, ForwardError, forwardMessage } from "./forward.js";
+import { resolveSyncConfig } from "../shared/config.js";
 
 export interface SyncServerOptions {
   registry: SessionRegistry;
@@ -30,6 +32,10 @@ export interface SyncServerOptions {
    * directory instead.
    */
   sessionsDir?: string;
+  /** Window for recent transcript discovery in milliseconds. */
+  discoveryWindowMs?: number;
+  /** Custom clock for discovery testing. */
+  now?: () => number;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -155,6 +161,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const { registry, token } = options;
   const subagentCount = options.subagentCount ?? (() => 0);
 
+  const inTestRunner = Boolean(process.env.NODE_TEST_CONTEXT);
+  const defaultPresenceDir = inTestRunner ? undefined : defaultPresenceDirectory();
+  const defaultSessionsDir = inTestRunner ? undefined : join(homedir(), ".pi", "agent", "sessions");
+
+  const effectivePresenceDir =
+    options.presenceDir ?? (process.env.PI_SYNC_PRESENCE_DIR?.trim() || defaultPresenceDir);
+  const effectiveSessionsDir =
+    options.sessionsDir ?? (process.env.PI_SYNC_SESSIONS_DIR?.trim() || defaultSessionsDir);
+  const discoveryWindow =
+    options.discoveryWindowMs ?? resolveSyncConfig().discoveryWindowMs;
+
   return http.createServer((req, res) => {
     if (req.method === "GET" && req.url === "/health") {
       res.writeHead(204).end();
@@ -199,7 +216,13 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
 
     if (path === "/sessions") {
       const aggregate = registry.aggregate();
-      const body = JSON.stringify({ sessions: aggregate.sessions, subagents: subagentCount() });
+      const sessions = discoverSessions(aggregate.sessions, {
+        presenceDir: effectivePresenceDir,
+        sessionsDir: effectiveSessionsDir,
+        discoveryWindowMs: discoveryWindow,
+        now: options.now
+      });
+      const body = JSON.stringify({ sessions, subagents: subagentCount() });
       res.writeHead(200, { "content-type": "application/json" }).end(body);
       return;
     }
@@ -307,7 +330,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           // the sender's tool, not on the wire, so this endpoint IS the gate:
           // no token, no delivery.
           forwardMessage({
-            ...(options.presenceDir !== undefined ? { presenceDir: options.presenceDir } : {}),
+            ...(effectivePresenceDir !== undefined ? { presenceDir: effectivePresenceDir } : {}),
             sessionId: value.sessionId,
             message: value.message
           }).then(

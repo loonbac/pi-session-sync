@@ -46,9 +46,34 @@ export function defaultPresenceDirectory(home: string = homedir()): string {
   return join(home, ".pi", "agent", "gentle-agents", "transport", "presence");
 }
 
-interface PresenceRecord {
+export interface LivePresenceRecord {
+  sessionId: string;
   endpoint: string;
   createdAt: number;
+}
+
+/**
+ * Validates and reads one presence record file, verifying its socket is alive.
+ * Any broken JSON, non-socket or missing file returns null silently.
+ */
+export function readLivePresenceRecord(presenceDir: string, filename: string): LivePresenceRecord | null {
+  if (!filename.endsWith(".json")) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(join(presenceDir, filename), "utf8")) as Record<string, unknown>;
+    const keys = Object.keys(parsed);
+    if (keys.length !== 4 || parsed.version !== 1) return null;
+    if (typeof parsed.sessionId !== "string" || !SESSION_ID_PATTERN.test(parsed.sessionId)) return null;
+    if (typeof parsed.endpoint !== "string" || typeof parsed.createdAt !== "number" || !Number.isFinite(parsed.createdAt)) return null;
+    const stat = statSync(parsed.endpoint);
+    if (!stat.isSocket()) return null;
+    return {
+      sessionId: parsed.sessionId,
+      endpoint: parsed.endpoint,
+      createdAt: parsed.createdAt
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -58,7 +83,7 @@ interface PresenceRecord {
  * a record whose endpoint is a live socket counts. When several are live, the
  * newest wins: it belongs to the current activation.
  */
-function liveRecord(presenceDir: string, sessionId: string): PresenceRecord | null {
+export function findLivePresenceRecord(presenceDir: string, sessionId: string): LivePresenceRecord | null {
   if (!SESSION_ID_PATTERN.test(sessionId)) return null;
   let files: string[];
   try {
@@ -66,25 +91,44 @@ function liveRecord(presenceDir: string, sessionId: string): PresenceRecord | nu
   } catch {
     return null;
   }
-  let best: PresenceRecord | null = null;
+  let best: LivePresenceRecord | null = null;
   for (const file of files) {
     if (!file.startsWith(`${sessionId}.`) || !file.endsWith(".json")) continue;
-    try {
-      const parsed = JSON.parse(readFileSync(join(presenceDir, file), "utf8")) as Record<string, unknown>;
-      const keys = Object.keys(parsed);
-      if (keys.length !== 4 || parsed.version !== 1) continue;
-      if (parsed.sessionId !== sessionId) continue;
-      if (typeof parsed.endpoint !== "string" || typeof parsed.createdAt !== "number") continue;
-      const stat = statSync(parsed.endpoint);
-      if (!stat.isSocket()) continue;
-      if (!best || parsed.createdAt > best.createdAt) {
-        best = { endpoint: parsed.endpoint, createdAt: parsed.createdAt };
+    const record = readLivePresenceRecord(presenceDir, file);
+    if (record && record.sessionId === sessionId) {
+      if (!best || record.createdAt > best.createdAt) {
+        best = record;
       }
-    } catch {
-      // A broken or stale record is not a live session.
     }
   }
   return best;
+}
+
+/**
+ * Scan a presence directory and collect the newest live record per session.
+ */
+export function listLivePresenceRecords(presenceDir: string): Map<string, LivePresenceRecord> {
+  const result = new Map<string, LivePresenceRecord>();
+  let files: string[];
+  try {
+    files = readdirSync(presenceDir);
+  } catch {
+    return result;
+  }
+  for (const file of files) {
+    if (!file.endsWith(".json")) continue;
+    const record = readLivePresenceRecord(presenceDir, file);
+    if (!record) continue;
+    const existing = result.get(record.sessionId);
+    if (!existing || record.createdAt > existing.createdAt) {
+      result.set(record.sessionId, record);
+    }
+  }
+  return result;
+}
+
+function liveRecord(presenceDir: string, sessionId: string): LivePresenceRecord | null {
+  return findLivePresenceRecord(presenceDir, sessionId);
 }
 
 /**

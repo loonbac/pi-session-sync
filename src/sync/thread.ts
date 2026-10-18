@@ -45,6 +45,40 @@ function blockText(content: unknown, blockType: string): string {
   return parts.join("");
 }
 
+function extractToolQuestionText(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  const parts: string[] = [];
+  for (const block of content) {
+    if (!isRecord(block)) continue;
+    if (block.type === "toolCall" || block.type === "tool_use") {
+      const name = block.name ?? block.toolName;
+      const args = (block.arguments ?? block.args ?? block.input) as Record<string, unknown> | undefined;
+      if (!args || typeof args !== "object") continue;
+      if (name === "ask_user_choice" && typeof args.question === "string") {
+        const options = Array.isArray(args.options)
+          ? args.options
+              .map((o) => (isRecord(o) ? (typeof o.label === "string" ? o.label : typeof o.description === "string" ? o.description : "") : String(o)))
+              .filter(Boolean)
+          : [];
+        const optLines = options.map((opt) => `- ${opt}`).join("\n");
+        parts.push(`**${args.question}**${optLines ? `\n\n${optLines}` : ""}`);
+      } else if (name === "ask_user_question" && Array.isArray(args.questions)) {
+        for (const q of args.questions as Array<Record<string, unknown>>) {
+          if (!isRecord(q) || typeof q.question !== "string") continue;
+          const opts = Array.isArray(q.options)
+            ? q.options
+                .map((o) => (isRecord(o) ? (typeof o.label === "string" ? o.label : typeof o.description === "string" ? o.description : "") : String(o)))
+                .filter(Boolean)
+            : [];
+          const optLines = opts.map((opt) => `- ${opt}`).join("\n");
+          parts.push(`**${q.question}**${optLines ? `\n\n${optLines}` : ""}`);
+        }
+      }
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
 /**
  * Find the transcript of a session by its id. Layout on disk is
  * `<sessionsDir>/<project>/<timestamp>_<sessionId>.jsonl`.
@@ -110,8 +144,14 @@ export function readThreadEntries(
       const id = typeof entry.id === "string" ? entry.id : `${entries.length}`;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
       if (since && timestamp <= since) continue;
-      const text = blockText(message.content, "text");
+      let text = blockText(message.content, "text");
       const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
+      if (role === "assistant") {
+        const qText = extractToolQuestionText(message.content);
+        if (qText) {
+          text = text ? `${text}\n\n${qText}` : qText;
+        }
+      }
       if (!text && !thinking) continue;
       const threadEntry: ThreadEntry = { id, timestamp, role, text };
       if (thinking) threadEntry.thinking = thinking;

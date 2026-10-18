@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Button } from "@/components/atoms/Button";
-import GlideMenu from "@/components/primitives/GlideMenu";
+import { Button } from "../atoms/Button";
+import GlideMenu from "./GlideMenu";
 
 /* ─────────────────────────────────────────────────────────
  * APPROVAL CARD (human-in-the-loop)
@@ -19,24 +19,6 @@ export type ApprovalQuestion = {
   options: string[];
 };
 
-const QUESTIONS: ApprovalQuestion[] = [
-  {
-    q: "How many flavors should we launch?",
-    type: "radio",
-    options: ["Three (core line)", "Five (full case)", "Just one hero"],
-  },
-  {
-    q: "Which mix-ins should we stock?",
-    type: "check",
-    options: ["Chocolate chips", "Waffle bits", "Sprinkles"],
-  },
-  {
-    q: "Which market do we enter first?",
-    type: "radio",
-    options: ["Food trucks", "Grocery freezers", "Scoop shops"],
-  },
-];
-
 export type ApprovalLabels = {
   skip: string;
   continue: string;
@@ -46,11 +28,11 @@ export type ApprovalLabels = {
 };
 
 const DEFAULT_LABELS: ApprovalLabels = {
-  skip: "Skip",
-  continue: "Continue",
-  send: "Send",
-  customPlaceholder: "Something else…",
-  sentMessage: "Answers sent",
+  skip: "Saltar",
+  continue: "Continuar",
+  send: "Enviar",
+  customPlaceholder: "Otra respuesta…",
+  sentMessage: "Respuestas enviadas",
 };
 
 const ROLL_MS = 400;
@@ -139,20 +121,41 @@ function Ico({ path, size = 14, sw = 2 }: { path: React.ReactNode; size?: number
   );
 }
 
-export default function ApprovalCard({
-  questions = QUESTIONS,
-  labels,
-  onSubmitted,
-  onAnswerChange,
-  resettable = true,
-}: {
-  questions?: ApprovalQuestion[];
+/**
+ * Pure answer selection rule:
+ * - radio: replaces current selection with [index]
+ * - check: toggles index on/off, preserving ascending option index order
+ */
+export function toggleAnswer(
+  selected: number[],
+  index: number,
+  type: "radio" | "check",
+): number[] {
+  if (type === "radio") {
+    return [index];
+  }
+  if (selected.includes(index)) {
+    return selected.filter((item) => item !== index);
+  }
+  return [...selected, index].sort((a, b) => a - b);
+}
+
+export type ApprovalCardProps = {
+  questions: ApprovalQuestion[];
   labels?: Partial<ApprovalLabels>;
   onSubmitted?: (answers: Record<number, number[]>) => void;
   onAnswerChange?: (questionIndex: number, answer: number[]) => void;
   resettable?: boolean;
   variant?: string;
-} = {}) {
+};
+
+export default function ApprovalCard({
+  questions,
+  labels,
+  onSubmitted,
+  onAnswerChange,
+  resettable = true,
+}: ApprovalCardProps) {
   const t = { ...DEFAULT_LABELS, ...labels };
   const [qi, setQi] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number[]>>({});
@@ -171,7 +174,8 @@ export default function ApprovalCard({
   // would flash to full height and then shrink on mount.
   const [ready, setReady] = useState(false);
 
-  const last = qi === questions.length - 1;
+  const qCount = questions?.length ?? 0;
+  const last = qi >= qCount - 1;
   const selected = answers[qi] ?? [];
   const hasAnswer = selected.length > 0 || Boolean(custom[qi]?.trim());
 
@@ -202,7 +206,7 @@ export default function ApprovalCard({
 
   const goTo = (next: number) => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
-    setQi(Math.min(Math.max(next, 0), questions.length - 1));
+    setQi(Math.min(Math.max(next, 0), qCount - 1));
   };
 
   const send = () => {
@@ -217,14 +221,12 @@ export default function ApprovalCard({
   };
 
   const toggle = (index: number) => {
-    const type = questions[qi].type;
+    const currentQ = questions[qi];
+    if (!currentQ) return;
+    const type = currentQ.type;
+    const picked = answers[qi] ?? [];
+    const next = toggleAnswer(picked, index, type);
     setAnswers((current) => {
-      const picked = current[qi] ?? [];
-      const next = type === "radio"
-        ? [index]
-        : picked.includes(index)
-          ? picked.filter((item) => item !== index)
-          : [...picked, index];
       onAnswerChange?.(qi, next);
       return { ...current, [qi]: next };
     });
@@ -233,7 +235,7 @@ export default function ApprovalCard({
       if (advanceTimer.current) clearTimeout(advanceTimer.current);
       advanceTimer.current = setTimeout(() => {
         if (last) send();
-        else setQi((current) => Math.min(questions.length - 1, current + 1));
+        else setQi((current) => Math.min(qCount - 1, current + 1));
       }, 480);
     }
   };
@@ -247,10 +249,18 @@ export default function ApprovalCard({
     measured.current = false;
   };
 
+  if (qCount === 0) {
+    return null;
+  }
+
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="rounded-control bg-surface px-3 py-2 text-[12.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover">
-        Open approval
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="rounded-control bg-surface px-3 py-2 text-[12.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover"
+      >
+        Abrir la pregunta
       </button>
     );
   }
@@ -266,7 +276,7 @@ export default function ApprovalCard({
         </span>
         {resettable && (
           <button type="button" onClick={reset} className="text-[12px] font-medium text-ink-3 transition-colors duration-150 hover:text-ink">
-            Start over
+            Empezar de nuevo
           </button>
         )}
       </div>
@@ -278,7 +288,7 @@ export default function ApprovalCard({
       <div className="relative overflow-hidden rounded-card bg-surface shadow-card" style={{ animation: "fade-up 380ms cubic-bezier(0.23,1,0.32,1) both" }}>
         <button
           type="button"
-          aria-label="Dismiss"
+          aria-label="Cerrar"
           onClick={() => setOpen(false)}
           className="primitive-icon-button absolute right-2.5 top-2.5 z-10 text-ink-3 transition-colors duration-100 hover:bg-hover hover:text-ink"
         >
@@ -366,7 +376,7 @@ export default function ApprovalCard({
                             }
                           }}
                           placeholder={t.customPlaceholder}
-                          aria-label="Custom answer"
+                          aria-label="Respuesta propia"
                           className="min-w-0 flex-1 bg-transparent pl-1.5 text-[13px] text-ink outline-none placeholder:text-ink-3"
                         />
                       </label>
@@ -383,7 +393,7 @@ export default function ApprovalCard({
           <div className="flex items-center gap-1 text-ink-3">
             <button
               type="button"
-              aria-label="Previous question"
+              aria-label="Pregunta anterior"
               disabled={qi <= 0}
               onClick={() => goTo(qi - 1)}
               className="flex size-[18px] items-center justify-center rounded-[5px] transition-colors duration-100 enabled:hover:text-ink disabled:opacity-30"
@@ -395,7 +405,7 @@ export default function ApprovalCard({
             </span>
             <button
               type="button"
-              aria-label="Next question"
+              aria-label="Siguiente pregunta"
               disabled={last}
               onClick={() => goTo(qi + 1)}
               className="flex size-[18px] items-center justify-center rounded-[5px] transition-colors duration-100 enabled:hover:text-ink disabled:opacity-30"
