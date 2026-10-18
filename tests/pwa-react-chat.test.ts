@@ -110,5 +110,8 @@ test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");
   assert.match(chat, /Authorization/, "con el token del dispositivo");
-  assert.match(chat, /escribiendo|typing/i, "indica escribiendo desde la actividad viva");
+  // El pedido del usuario reemplazó la línea "escribiendo…" por el indicador de
+  // trabajo en el hilo. La intención del marcador se conserva: la UI sigue
+  // diciendo que trabaja, atada a la actividad viva.
+  assert.match(chat, /WorkIndicator|pensando|trabajando/i, "indica que trabaja desde la actividad viva");
 });

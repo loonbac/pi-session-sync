@@ -1,6 +1,26 @@
-/**
- * Word reveal animation: soft blur resolving into crisp text per S1.
- */
+/* Indicador de trabajo: el píxel se enciende y vuelve, y la etiqueta se barre.
+ * El bloque global de prefers-reduced-motion colapsa estas animaciones: la
+ * grilla queda quieta en su estado tenue y el cronómetro sigue corriendo
+ * porque es JS (setInterval), no CSS. */
+@keyframes pixel-on {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes shimmer-text {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+
 @keyframes blur-resolve {
   0% {
     filter: blur(4px);

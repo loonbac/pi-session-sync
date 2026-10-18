@@ -4,6 +4,7 @@ import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
+import WorkIndicator from "./lib/work-indicator";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -55,12 +56,21 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
   return body.entries ?? [];
 }
 
-function typingText(activity: string): string {
-  if (activity === "thinking" || activity === "tooling" || activity === "editing") {
-    return "escribiendo…";
-  }
+/** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
+function headerState(activity: string): string {
   if (activity === "blocked") return "espera tu respuesta";
   if (activity === "error") return "algo falló en la sesión";
+  return "";
+}
+
+/**
+ * La etiqueta del indicador de trabajo, que va en el hilo y no en la cabecera:
+ * lo que el usuario pidió ver después de su mensaje.
+ */
+function workLabel(activity: string): string {
+  if (activity === "starting") return "arrancando la sesión";
+  if (activity === "thinking") return "pensando";
+  if (activity === "tooling" || activity === "editing") return "trabajando";
   return "";
 }
 
@@ -229,7 +239,11 @@ export default function ChatView({
     };
   }, [showDebug]);
 
-  const typing = typingText(activity);
+  const typing = headerState(activity);
+  const working = workLabel(activity);
+  // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
+  // revelado palabra por palabra ya está diciendo que trabaja.
+  const isWorking = working !== "" && !partialEntry?.text;
 
   const send = async () => {
     const text = draft.trim();
@@ -381,6 +395,7 @@ export default function ChatView({
             </div>
           </div>
         )}
+        {isWorking && <WorkIndicator label={working} />}
       </div>
 
       <div
