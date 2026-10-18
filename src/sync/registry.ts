@@ -54,6 +54,8 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
       live.set(payload.sessionId, { ...payload, lastSeen: at });
       if (payload.livePartial) {
         livePartials.set(payload.sessionId, payload.livePartial);
+      } else {
+        livePartials.delete(payload.sessionId);
       }
       prune();
     },

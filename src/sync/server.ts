@@ -243,12 +243,16 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       }
       const partial = registry.getLivePartial?.(sessionId);
       if (partial && partial.text) {
+        const session = registry.aggregate().sessions.find((s) => s.sessionId === sessionId);
+        const isExplicitlyIdle = session && (session.activity === "idle" || session.activity === "error");
         const allEntries = readThreadEntries(sessionsDir, sessionId);
+        const lastEntry = allEntries && allEntries.length > 0 ? allEntries[allEntries.length - 1] : null;
+        const alreadyCommitted = lastEntry && lastEntry.role === "assistant" && lastEntry.text === partial.text;
         const hasLaterComplete = (allEntries ?? []).some((entry) => {
           const entryTime = Date.parse(entry.timestamp);
           return Number.isFinite(entryTime) && entryTime >= partial.updatedAtMs;
         });
-        if (!hasLaterComplete) {
+        if (!isExplicitlyIdle && !alreadyCommitted && !hasLaterComplete) {
           entries.push({
             id: `live-${sessionId}`,
             role: "assistant",
