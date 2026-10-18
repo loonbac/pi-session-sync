@@ -9,6 +9,12 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
+export interface ApprovalQuestionPayload {
+  q: string;
+  type: "radio" | "check";
+  options: string[];
+}
+
 export interface SessionApproval {
   /** Stable id of the pending question or consent inside the session. */
   id: string;
@@ -18,6 +24,8 @@ export interface SessionApproval {
   summary: string;
   /** When it was asked, in milliseconds. */
   askedAt: number;
+  /** Structured questions payload when captured from the tool. */
+  questions?: ApprovalQuestionPayload[];
 }
 
 export interface LivePartial {

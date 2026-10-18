@@ -6,6 +6,7 @@ import "./scroll.css";
 import { useVisualHeight } from "./lib/use-visual-height";
 import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
+import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView from "./chat";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
@@ -20,6 +21,7 @@ interface SessionApproval {
   kind: string;
   summary: string;
   askedAt: number;
+  questions?: ApprovalQuestion[];
 }
 
 interface SessionSnapshot {

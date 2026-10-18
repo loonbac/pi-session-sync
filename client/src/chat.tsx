@@ -5,6 +5,7 @@ import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
+import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
   getPollIntervalMs,
@@ -99,7 +100,7 @@ export default function ChatView({
   sessionId: string;
   name: string;
   activity: string;
-  approvals: { summary: string }[];
+  approvals: Array<{ summary: string; questions?: ApprovalQuestion[] }>;
   token: string;
   onBack: () => void;
   source?: "published" | "attached" | "transcript";
@@ -363,10 +364,31 @@ export default function ChatView({
       </header>
 
       {approvals.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-surface px-3 py-2" role="status">
-          <p className="text-[12.5px] text-ink">
-            {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
-          </p>
+        <div className="shrink-0 border-b border-line bg-surface px-3 py-2.5" role="status">
+          {approvals[0].questions && approvals[0].questions.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-[12px] text-ink-3">
+                <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
+                <span className="truncate pl-2 text-ink-3">{approvals[0].summary}</span>
+              </div>
+              <ApprovalCard
+                questions={approvals[0].questions}
+                onSubmitted={(answers) => {
+                  const firstQ = approvals[0].questions?.[0];
+                  if (!firstQ) return;
+                  const selectedIndices = answers[0] ?? [];
+                  const selectedLabels = selectedIndices.map((i) => firstQ.options[i]).filter(Boolean);
+                  if (selectedLabels.length > 0) {
+                    setDraft(selectedLabels.join(", "));
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <p className="text-[12.5px] text-ink">
+              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
+            </p>
+          )}
         </div>
       )}
       <div
