@@ -58,7 +58,6 @@ function toRow(session: SessionSnapshot): TaskRow {
   return {
     key: session.sessionId,
     label: session.name || session.sessionId,
-    amount: session.model || session.provider,
     status: session.activity === "idle" ? "done" : "running",
     details: [
       { label: "model", meta: session.model || session.provider },
@@ -73,12 +72,22 @@ function toRow(session: SessionSnapshot): TaskRow {
 let cleanupUpdateFlow = () => {};
 
 function UpdatePill() {
+  // Materializa al entrar (blur + escala + opacidad juntos) con una transition,
+  // no con keyframes: si el pill se vuelve a montar, revierte desde donde está.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return (
-    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50">
+    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-[720px]">
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="flex h-11 w-full items-center justify-center rounded-full bg-ink text-[15px] font-medium text-canvas shadow-card enabled:active:opacity-80"
+        className={
+          "glass-pill flex h-11 w-full items-center justify-center rounded-full text-[15px] font-medium tracking-[0.005em] text-ink shadow-raised " +
+          (shown ? "is-in" : "")
+        }
       >
         Nueva versión lista — Actualizar
       </button>
@@ -237,13 +246,13 @@ function App() {
 
   if (!token) {
     return (
-      <main className="pt-[max(0.75rem,env(safe-area-inset-top))]" style={rootStyle}>
-        <div className="mx-3 rounded-card bg-surface p-3 shadow-card">
-          <h2 className="text-[13.5px] font-semibold text-ink">Tus sesiones</h2>
-          <p className="mt-1 text-[13px] leading-[1.5] text-ink-2">
+      <main className="mx-auto w-full max-w-[720px] pt-[max(0.75rem,env(safe-area-inset-top))]" style={rootStyle}>
+        <div className="mx-3 rounded-window bg-surface p-5 shadow-raised">
+          <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Tus sesiones</h2>
+          <p className="mt-1 text-[13.5px] leading-[1.5] text-ink-2">
             Pega tu token de sesiones — queda guardado en este teléfono y no se pide más.
           </p>
-          <label className="mt-2 block text-[12.5px] text-ink-2">
+          <label className="mt-3.5 block text-[12.5px] font-medium text-ink-3">
             Token de sesiones
             <input
               id="tokenbox"
@@ -255,7 +264,7 @@ function App() {
                 if (event.key === "Enter") saveToken();
               }}
               placeholder="pega tu token de sesiones"
-              className="mt-1 w-full rounded-control border border-line bg-field px-3 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:border-line-strong"
+              className="mt-1.5 w-full rounded-control bg-field px-3.5 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent"
             />
           </label>
           <button
@@ -263,7 +272,7 @@ function App() {
             type="button"
             onClick={saveToken}
             disabled={tokenDraft.trim().length === 0}
-            className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-ink text-[15px] font-medium text-canvas transition-opacity duration-150 enabled:active:opacity-80 disabled:opacity-40"
+            className="mt-4 flex h-11 w-full items-center justify-center rounded-full bg-accent text-[15px] font-medium text-white shadow-btn transition-opacity duration-150 enabled:active:opacity-80 disabled:opacity-40"
           >
             guardar
           </button>
@@ -293,14 +302,14 @@ function App() {
 
   return (
     <main
-      className="flex h-dvh flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
+      className="mx-auto flex h-dvh w-full max-w-[720px] flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
       style={rootStyle}
     >
       {updateReady && <UpdatePill />}
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
-        <div className="mx-3 rounded-card bg-surface p-3 shadow-card">
-          <h2 className="text-[13.5px] font-semibold text-ink">Sin sesiones publicando</h2>
+        <div className="mx-3 rounded-window bg-surface p-4 shadow-raised">
+          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Sin sesiones publicando</h2>
           <p className="mt-1 text-[12px] leading-[1.4] text-ink-2">
             Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
             para que aparezcan aquí: cargan el aviso al arrancar.
@@ -308,8 +317,8 @@ function App() {
         </div>
       ) : (
         groups.map((group) => (
-          <section key={group.name} className="px-3 pb-2 pt-1">
-            <h2 className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">
+          <section key={group.name} className="px-3 pb-3 pt-1">
+            <h2 className="px-3.5 pb-1.5 pt-2 text-[12px] font-semibold uppercase tracking-wider text-ink-3">
               {group.name}
             </h2>
             <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />

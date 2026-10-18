@@ -3,3 +3,6 @@ dist/
 *.log
 .env
 pi-session-*.html
+
+# Project skills and agent references — local to the checkout, never published.
+.agents/

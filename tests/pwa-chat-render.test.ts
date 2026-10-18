@@ -42,6 +42,18 @@ test("the session list renders dense compact rows with inline details", () => {
   assert.match(taskRows, /d\.label[\s\S]*d\.meta/, "detalles mostrados inline");
 });
 
+test("la fila conserva el pill de estado al lado del título", () => {
+  const taskRowsPath = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src", "components", "primitives", "TaskRows.tsx");
+  const taskRows = readFileSync(taskRowsPath, "utf8");
+  // Un edit que borró este render dejó la lista sin estado visible y ningún
+  // test lo notó; la revisión nativa lo marcó como advertencia, no como bloqueo.
+  assert.match(
+    taskRows,
+    /\{row\.label\}[\s\S]{0,600}\{pillFor\(row\)\}/,
+    "el estado de la sesión se ve en la fila, no solo por el detalle"
+  );
+});
+
 test("the session list uses compact group headers and a smaller empty state", () => {
   const mainPath = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src", "main.tsx");
   const main = readFileSync(mainPath, "utf8");

@@ -48,7 +48,7 @@ export function MessageActions({ text, onRetry }: { text: string; onRetry?: () =
           aria-label={action.label}
           title={action.label}
           onClick={action.run}
-          className="flex size-6 items-center justify-center rounded-[6px] text-ink-3 transition-colors duration-100 hover:bg-hover-2 hover:text-ink-2"
+          className="flex size-6 items-center justify-center rounded-chip text-ink-3 transition-colors duration-100 hover:bg-hover hover:text-ink-2 active:bg-inset"
         >
           <svg
             width="15"
@@ -56,7 +56,7 @@ export function MessageActions({ text, onRetry }: { text: string; onRetry?: () =
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="1.75"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -108,7 +108,7 @@ export default function StreamingText({
 
   return (
     <div className="w-full">
-      <p className="text-[13px] leading-relaxed text-ink">
+      <p className="text-[14px] leading-relaxed text-ink">
         {tokens.slice(0, count).map((token, i) => (
           <span key={i} className="inline">
             {token}{" "}
