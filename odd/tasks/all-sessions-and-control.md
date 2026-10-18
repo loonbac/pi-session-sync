@@ -4,6 +4,8 @@ Mostrar en la web **todas las conversaciones abiertas de pi** —no solo las que
 
 ## Specs
 - S1 (verbatim usuario, llegado por el puente de la PWA, correlación `10ee51346926789361a695a5c463e893`): "Aún no veo que la app me muestre las preguntas y eso, cuando el chat tiene una pregunta y yo entro por primera vez a ese chat no sale nada creo, pero ahora lo primero que me gustaría que arregles es que muestres todas las conversaciones abiertas de pi desde port en la web, pero que pueda mandarle un reload desde acá para que la conversación funcione correctamente si es que la sesión no es compatible"
+- S6 (verbatim usuario, correlación del puente, con el componente `LoadingState` completo pegado): "ademas en ces de que salga ahi un Escribiendo quiero que luego de mi mensaje salga esto que me indique que la ia si me esta respondiendl o que esta trabajando". Traducción a spec: después de su mensaje, en el hilo, un indicador de trabajo con la grilla de píxeles (wavefront tipo Drive), etiqueta con shimmer y cronómetro en vivo; en vez de la línea "escribiendo…" de la cabecera. Se retiran con motivo documentado: la variante `Surfer` y su video remoto (dependencia de red de terceros y datos móviles para un indicador de chat) y el texto "escribiendo…" de la cabecera (queda redundante; la cabecera conserva "espera tu respuesta" y "algo falló en la sesión", que sí son estados).
+- S7 (medición, no spec): el diagnóstico mostró que las aprobaciones **sí llegan** al daemon (tres sesiones con `aprob=1` en `127.0.0.1:42771`) pero con `summary` genérico ("Pregunta pendiente en esta sesión"), así que el problema de las preguntas es de contenido y de camino de respuesta, no de transporte.
 - S2 (verbatim usuario, correlación `c1ebdcacee2428188d8de8a75a099da6`): "Además cuando la ia está respondiendo el scroll no baja con el, eso está mal, también planea el arreglo"
 - S3 (interpretación, **a confirmar por el usuario**): "desde port" se lee como *todas las conversaciones abiertas en la máquina*, incluidas las que arrancaron antes de que se cargara la extensión (por eso el `reload`). Si quería decir el puerto del daemon o sesiones de otro origen, el alcance se ajusta.
 - S4 (prioridad, verbatim): "ahora lo primero que me gustaría que arregles es que muestres todas las conversaciones abiertas" → A y B primero; C queda **planeado** ("también planea el arreglo") y D (preguntas) después.
@@ -22,7 +24,8 @@ Mostrar en la web **todas las conversaciones abiertas de pi** —no solo las que
 - **U1 (S1, S4) — A: descubrir todas.** El daemon suma a `/sessions` lo que no publica: presencia de gentle-agents (socket vivo ⇒ abierta y alcanzable) y transcripciones en disco, deduplicado por `sessionId`, con el **origen y el estado** declarados por entrada. La app las muestra todas, sin inventar actividad ni respuestas.
 - **U2 (S1, S4) — B: control.** Acción explícita de la app que pide al daemon mandar un *reload* a una sesión no compatible. El mecanismo real depende del contrato de gentle-agents: **verificación en curso** antes de prometer nada. Si no hay socket, la acción se muestra deshabilitada con el motivo, no se finge.
 - **U3 (S2) — C: scroll que sigue la respuesta.** Pin al fondo mientras el usuario esté al fondo, se suelta si scrollea hacia arriba y se reengancha al volver; criterio extraído a un helper puro con test unitario, más sonda de geometría. No se mueve ninguno de los marcadores existentes.
-- **U4 (S1) — D: preguntas interactivas.** Requiere que la **extensión** publique el texto y las opciones del canal bloqueado, y un camino de respuesta. Es la unidad más grande: primero el productor, después la UI.
+- **U4 (S1) — D: preguntas interactivas.** Requiere que la **extensión** publique el texto y las opciones del canal bloqueado, y un camino de respuesta. Es la unidad más grande: primero el productor, después la UI. Verificado que el transporte ya lleva la aprobación: falta el contenido.
+- **U5 (S6) — E: indicador de trabajo.** Componente `WorkIndicator` derivado del `LoadingState` del usuario (grilla de píxeles con wavefront, shimmer, cronómetro), mostrado en el hilo después de su mensaje mientras la sesión está activa. La lógica del cronómetro se extrae a una función pura para poder probarla.
 
 ## Decisiones
 - (a) S3: confirmar que "desde port" es "todas las abiertas en la máquina".
@@ -37,6 +40,7 @@ Mostrar en la web **todas las conversaciones abiertas de pi** —no solo las que
 - U3-T2 (S2): `ResizeObserver` sobre el centinela del puerto, con sonda de geometría en Chromium.
 - U4-T1 (S1): la extensión publica pregunta y opciones del canal bloqueado.
 - U4-T2 (S1): UI de pregunta interactiva cableando `ApprovalCard` (o una pieza propia) y el camino de respuesta.
+- U5-T1 (S6): `WorkIndicator` (Drive por defecto) + formatter puro `formatElapsed` con test unitario (RED primero) + marcador estructural del cableado en el hilo, y el retiro de "escribiendo…" de la cabecera.
 - V1: suite completa, prueba en vivo desde el teléfono, capturas y despliegue.
 
 ## Log
