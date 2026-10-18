@@ -19,27 +19,9 @@ export function isPinnedToBottom(
   return distanceFromBottom <= threshold;
 }
 
-/**
- * Attaches a ResizeObserver to a sentinel node at the bottom of a scroll container.
- * While `isPinned()` returns true, any resize sets container.scrollTop = container.scrollHeight
- * immediately without animation (smooth scrolling would fight rapid streaming text reveals).
- * Returns a cleanup function that disconnects the observer.
- */
-export function attachPinnedScrollObserver(
-  container: HTMLElement,
-  sentinel: HTMLElement,
-  isPinned: () => boolean
-): () => void {
-  if (typeof ResizeObserver === "undefined") {
-    return () => {};
-  }
-  const observer = new ResizeObserver(() => {
-    if (isPinned()) {
-      container.scrollTop = container.scrollHeight;
-    }
-  });
-  observer.observe(sentinel);
-  return () => {
-    observer.disconnect();
-  };
-}
+// Un `attachPinnedScrollObserver` vivió acá y se retiró con motivo medido: un
+// ResizeObserver solo dispara cuando cambia la caja del nodo observado, y en
+// este hilo ningún nodo del puerto cambia de caja cuando el contenido crece
+// (el centinela mide 0 y el contenedor interno lo aplasta el layout flex).
+// El fondo se reafirma por frame desde `chat.tsx` mientras la respuesta llega.
+

@@ -5,7 +5,7 @@ import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
-import { isPinnedToBottom, attachPinnedScrollObserver } from "./lib/pinned-scroll";
+import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -78,8 +78,9 @@ function workLabel(activity: string): string {
 /**
  * One session as a conversation: user on the right, the assistant on the
  * left, thinking collapsed under its own message, daemon notes centered.
- * Polls ./thread?since= every 2s (L3); typing comes from the live activity
- * the session already publishes, never from the thread itself.
+ * Polls ./thread?since= every 2s (L3); headerNote reflects states like
+ * waiting for user response or errors, never typing (the work indicator
+ * lives in the thread).
  */
 export default function ChatView({
   sessionId,
@@ -109,7 +110,6 @@ export default function ChatView({
   >({ kind: "idle" });
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
@@ -203,13 +203,11 @@ export default function ChatView({
     }
   }, [partialEntry?.text]);
 
-  // Track whether the scroll position is pinned to bottom, and attach
-  // a ResizeObserver to the sentinel node so rapid word reveals follow
-  // the growing text without animation jank.
+  // Track whether the scroll position is pinned to bottom, maintained via
+  // a passive scroll listener so the animation frame loop knows when to pin.
   useEffect(() => {
     const el = msgsRef.current;
-    const sentinel = sentinelRef.current;
-    if (!el || !sentinel) return;
+    if (!el) return;
 
     const onScroll = () => {
       pinnedRef.current = isPinnedToBottom(el);
@@ -218,11 +216,8 @@ export default function ChatView({
     el.addEventListener("scroll", onScroll, { passive: true });
     pinnedRef.current = isPinnedToBottom(el);
 
-    const cleanupObserver = attachPinnedScrollObserver(el, sentinel, () => pinnedRef.current);
-
     return () => {
       el.removeEventListener("scroll", onScroll);
-      cleanupObserver();
     };
   }, []);
 
@@ -265,11 +260,30 @@ export default function ChatView({
     };
   }, [showDebug]);
 
-  const typing = headerState(activity);
+  const headerNote = headerState(activity);
   const working = workLabel(activity);
   // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
   // revelado palabra por palabra ya está diciendo que trabaja.
   const isWorking = working !== "" && !partialEntry?.text;
+
+  // Reafirma el fondo por frame mientras la respuesta llega o el indicador
+  // trabaja, solo si el usuario está al fondo.
+  const hasPartial = Boolean(partialEntry);
+  useEffect(() => {
+    if (!isWorking && !hasPartial) return;
+    const el = msgsRef.current;
+    let frameId: number;
+    const loop = () => {
+      if (el && pinnedRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+      frameId = requestAnimationFrame(loop);
+    };
+    frameId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(frameId);
+    };
+  }, [isWorking, hasPartial]);
 
   const send = async () => {
     const text = draft.trim();
@@ -329,7 +343,7 @@ export default function ChatView({
         </button>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">{name || sessionId}</h2>
-          {typing !== "" && <p className="text-[12px] text-ink-3">{typing}</p>}
+          {headerNote !== "" && <p className="text-[12px] text-ink-3">{headerNote}</p>}
         </div>
       </header>
 
@@ -422,7 +436,6 @@ export default function ChatView({
           </div>
         )}
         {isWorking && <WorkIndicator label={working} />}
-        <div ref={sentinelRef} aria-hidden="true" />
       </div>
 
       <div

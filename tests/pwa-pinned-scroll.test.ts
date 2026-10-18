@@ -4,9 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  isPinnedToBottom,
-  attachPinnedScrollObserver,
-  attachPinnedScrollObserver
+  isPinnedToBottom
 } from "../client/src/lib/pinned-scroll.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -47,88 +45,8 @@ test("isPinnedToBottom: respects a custom threshold", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Unit tests: attachPinnedScrollObserver wiring helper
+// Structural tests: verifying chat.tsx wiring of requestAnimationFrame and scroll listener
 // ---------------------------------------------------------------------------
-
-test("attachPinnedScrollObserver: attaches ResizeObserver, pins scroll on resize when pinned, and disconnects", () => {
-  let observedTarget: unknown = null;
-  let observerCallback: (() => void) | null = null;
-  let disconnected = false;
-
-  const originalRO = globalThis.ResizeObserver;
-  try {
-    // Mock ResizeObserver
-    class MockResizeObserver {
-      constructor(callback: () => void) {
-        observerCallback = callback;
-      }
-      observe(target: unknown) {
-        observedTarget = target;
-      }
-      disconnect() {
-        disconnected = true;
-      }
-      unobserve() {}
-    }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    globalThis.ResizeObserver = MockResizeObserver as any;
-
-    const mockContainer = {
-      scrollTop: 100,
-      scrollHeight: 1000
-    } as HTMLElement;
-    const mockSentinel = {} as HTMLElement;
-
-    let pinned = true;
-    const cleanup = attachPinnedScrollObserver(mockContainer, mockSentinel, () => pinned);
-
-    assert.equal(observedTarget, mockSentinel, "observa el nodo centinela");
-    assert.ok(observerCallback, "registró callback en ResizeObserver");
-
-    // When pinned, callback sets scrollTop = scrollHeight
-    mockContainer.scrollHeight = 1200;
-    observerCallback!();
-    assert.equal(mockContainer.scrollTop, 1200, "actualiza scrollTop al scrollHeight sin animación");
-
-    // When unpinned, callback leaves scrollTop unchanged
-    pinned = false;
-    mockContainer.scrollHeight = 1400;
-    observerCallback!();
-    assert.equal(mockContainer.scrollTop, 1200, "no scrollea si el usuario se desancló");
-
-    // Cleanup disconnects observer
-    cleanup();
-    assert.equal(disconnected, true, "el cleanup desconecta el observer");
-  } finally {
-    globalThis.ResizeObserver = originalRO;
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Structural tests: verifying chat.tsx wiring of sentinel, observer and scroll listener
-// ---------------------------------------------------------------------------
-
-test("structural: chat.tsx mounts sentinel element as the last child of messages port", () => {
-  const chat = source("client/src/chat.tsx");
-  assert.match(
-    chat,
-    /sentinelRef/,
-    "chat.tsx define y usa una ref para el centinela"
-  );
-  const msgsPortMatch = chat.match(/ref=\{msgsRef\}[\s\S]*?className="shrink-0 border-t/);
-  assert.ok(msgsPortMatch, "se encontró el bloque del puerto de mensajes");
-  assert.match(
-    msgsPortMatch[0],
-    /ref=\{sentinelRef\}/,
-    "el centinela está montado dentro del contenedor de mensajes"
-  );
-  const sentinelIndex = msgsPortMatch[0].indexOf("sentinelRef");
-  const indicatorIndex = msgsPortMatch[0].indexOf("WorkIndicator");
-  assert.ok(
-    sentinelIndex > indicatorIndex,
-    "el centinela se monta al final del puerto de mensajes (después del indicador/parcial)"
-  );
-});
 
 test("structural: chat.tsx keeps pinnedRef updated via passive scroll listener using isPinnedToBottom", () => {
   const chat = source("client/src/chat.tsx");
@@ -146,11 +64,17 @@ test("structural: chat.tsx keeps pinnedRef updated via passive scroll listener u
   );
 });
 
-test("structural: chat.tsx wires ResizeObserver via helper with cleanup on unmount", () => {
+test("structural: chat.tsx reafirma el fondo por frame con requestAnimationFrame cuando está pinned", () => {
   const chat = source("client/src/chat.tsx");
+  assert.match(chat, /requestAnimationFrame/, "chat.tsx usa requestAnimationFrame");
   assert.match(
     chat,
-    /attachPinnedScrollObserver/,
-    "chat.tsx conecta el observador mediante el helper de pinned-scroll"
+    /pinnedRef\.current[\s\S]{0,120}scrollTop\s*=\s*\w+\.scrollHeight/,
+    "guarda con pinnedRef.current antes de tocar scrollTop"
+  );
+  assert.doesNotMatch(
+    chat,
+    /sentinelRef|attachPinnedScrollObserver/,
+    "ya no menciona sentinelRef ni attachPinnedScrollObserver"
   );
 });
