@@ -118,10 +118,12 @@ function App() {
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
+  const [authError, setAuthError] = useState("");
 
   const saveToken = () => {
     const value = tokenDraft.trim();
     if (!value) return;
+    setAuthError("");
     try {
       localStorage.setItem("piToken", value);
     } catch {
@@ -149,6 +151,12 @@ function App() {
           } catch {
             // Igual se sigue: al olvidar el estado se pide otro.
           }
+          // Un rechazo se dice, no se traga: volver a pedir el token sin
+          // explicación se ve igual que un botón que no hace nada. El valor
+          // intentado vuelve al campo para corregirlo, no para repetirlo de
+          // memoria.
+          setTokenDraft((current) => current || token);
+          setAuthError("el servidor rechazó ese token — revisalo y guardá de nuevo");
           setToken("");
           return;
         }
@@ -157,6 +165,7 @@ function App() {
       const aggregate = (await response.json()) as Aggregate;
       setGroups(groupByProject(aggregate.sessions || []));
       setError("");
+      setAuthError("");
     } catch {
       setError("sin conexión — revisa VPN y token");
     }
@@ -269,6 +278,14 @@ function App() {
           <p className="mt-1 text-[13.5px] leading-[1.5] text-ink-2">
             Pega tu token de sesiones — queda guardado en este teléfono y no se pide más.
           </p>
+          {authError && (
+            <p
+              role="alert"
+              className="mt-3 rounded-card bg-red-tint px-3.5 py-2.5 text-[13px] leading-[1.45] text-red"
+            >
+              {authError}
+            </p>
+          )}
           <label className="mt-3.5 block text-[12.5px] font-medium text-ink-3">
             Token de sesiones
             <input
@@ -276,7 +293,10 @@ function App() {
               type="password"
               autoComplete="off"
               value={tokenDraft}
-              onChange={(event) => setTokenDraft(event.target.value)}
+              onChange={(event) => {
+                setTokenDraft(event.target.value);
+                if (authError) setAuthError("");
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") saveToken();
               }}
