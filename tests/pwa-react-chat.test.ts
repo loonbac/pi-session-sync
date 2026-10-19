@@ -132,6 +132,15 @@ test("the composer exposes the stop control and posts abort beside send", () => 
   assert.match(chat, /workLabel|isWorking/, "el botón de detener se basa en la actividad viva");
 });
 
+test("the stop control never escapes its state union", () => {
+  const chat = source("chat.tsx");
+  // Un `as never` deja pasar un objeto donde va un literal, y el estado se
+  // queda mintiendo: el cast que vivía acá hacía que un error de red nunca
+  // mostrara «no se pudo detener». Lo encontró la revisión nativa (R2/R3),
+  // no el typechecker, que acepta el escape. Este pin lo cierra.
+  assert.ok(!chat.includes("as never"), "sin escapes de tipo en el estado del composer");
+});
+
 test("the send button still exists beside the stop control", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /aria-label="Enviar"/, "el botón enviar sigue existiendo");

@@ -382,7 +382,7 @@ export default function ChatView({
       });
       setStopState(response.ok ? "stopped" : "failed");
     } catch {
-      setStopState({ kind: "failed" } as never);
+      setStopState("failed");
     }
   };
 
