@@ -271,23 +271,33 @@ function App() {
   }, []);
 
   if (!token) {
+    // Form/settings de la skill de Apple: etiqueta de sección arriba, un panel
+    // blanco único con filas separadas por hairlines, radios y sombras de los
+    // tiers con nombre y un CTA de 44px. El inset lateral sigue la convención
+    // de la app (12px) para alinearse con la lista de sesiones.
     return (
-      <main className="mx-auto w-full max-w-[720px] pt-[max(0.75rem,env(safe-area-inset-top))]" style={rootStyle}>
-        <div className="mx-3 rounded-window bg-surface p-5 shadow-raised">
-          <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Tus sesiones</h2>
-          <p className="mt-1 text-[13.5px] leading-[1.5] text-ink-2">
-            Pega tu token de sesiones — queda guardado en este teléfono y no se pide más.
-          </p>
-          {authError && (
-            <p
-              role="alert"
-              className="mt-3 rounded-card bg-red-tint px-3.5 py-2.5 text-[13px] leading-[1.45] text-red"
-            >
-              {authError}
-            </p>
-          )}
-          <label className="mt-3.5 block text-[12.5px] font-medium text-ink-3">
-            Token de sesiones
+      <main
+        className="mx-auto w-full max-w-[720px] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8"
+        style={rootStyle}
+      >
+        <h1
+          data-probe="title"
+          className="mt-5 text-[clamp(20px,3.4vw,26px)] font-bold leading-[1.25] tracking-[-0.02em] text-ink"
+        >
+          Tus sesiones
+        </h1>
+        <p data-probe="lede" className="mt-2 max-w-[52ch] text-[15px] leading-[1.6] text-ink-2">
+          Esta app habla con tus sesiones de Pi. Pegá el token del dispositivo una vez y queda guardado acá.
+        </p>
+
+        <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[12.5px] font-medium text-ink-3">
+          Acceso
+        </p>
+        <div data-probe="panel" className="overflow-hidden rounded-window bg-surface shadow-raised">
+          <div data-probe="row" className="p-4 focus-within:bg-hover">
+            <label htmlFor="tokenbox" className="block text-[15px] font-medium tracking-[-0.01em] text-ink">
+              Token del dispositivo
+            </label>
             <input
               id="tokenbox"
               type="password"
@@ -300,20 +310,37 @@ function App() {
               onKeyDown={(event) => {
                 if (event.key === "Enter") saveToken();
               }}
-              placeholder="pega tu token de sesiones"
-              className="mt-1.5 w-full rounded-control bg-field px-3.5 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-accent"
+              placeholder="pegalo acá"
+              className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-4"
             />
-          </label>
-          <button
-            id="tokensave"
-            type="button"
-            onClick={saveToken}
-            disabled={tokenDraft.trim().length === 0}
-            className="mt-4 flex h-11 w-full items-center justify-center rounded-full bg-accent text-[15px] font-medium text-white shadow-btn transition-opacity duration-150 enabled:active:opacity-80 disabled:opacity-40"
-          >
-            guardar
-          </button>
+          </div>
+
+          {authError && (
+            <p
+              data-probe="row"
+              role="alert"
+              className="border-t border-line px-4 py-3 text-[13.5px] leading-[1.5] text-red"
+            >
+              {authError}
+            </p>
+          )}
+
+          <div data-probe="row" className="border-t border-line p-3">
+            <button
+              id="tokensave"
+              type="button"
+              onClick={saveToken}
+              disabled={tokenDraft.trim().length === 0}
+              className="flex h-11 w-full items-center justify-center rounded-full bg-accent text-[15px] font-semibold text-white shadow-btn transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3 disabled:shadow-none"
+            >
+              Guardar
+            </button>
+          </div>
         </div>
+
+        <p className="mt-3 px-1 text-[12.5px] leading-[1.6] text-ink-3">
+          Queda en este teléfono; no se pide de nuevo.
+        </p>
       </main>
     );
   }
