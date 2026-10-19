@@ -1,7 +1,7 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { lstatSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { readThreadEntries } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
@@ -89,14 +89,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * optional field because older senders predate the foreground signal.
  */
 /**
- * A control endpoint is a filesystem capability: it is a unix socket that the
- * session itself created, under a private per-uid directory in the temp root,
- * with a random token in its filename. Since only a holder of the device token
- * can publish at all, the point of this validation is not to distrust the
- * publisher but to keep a malformed or outdated payload from sending the
- * daemon to an arbitrary path (an ssh agent socket, a database socket). So the
- * shape is what is checked: temp root, absolute, a .sock filename, and short
- * enough for sockaddr_un.
+ * A control endpoint is a filesystem capability: a unix socket the session
+ * itself created, with a random token in its filename. Since only a holder of
+ * the device token can publish at all, the point of this validation is not to
+ * distrust the publisher but to keep a malformed or outdated payload from
+ * sending the daemon to an arbitrary path (an ssh agent socket, a database
+ * socket). So what is checked is the file itself: it must be a socket, and it
+ * must belong to this user.
+ *
+ * Validating by a prefix of `tmpdir()` instead tied the channel to each
+ * process's environment — the daemon inherits TMPDIR from the shell that
+ * launched it while Pi has none — so every legitimate endpoint was discarded
+ * and the channel silently degraded to "no-control-channel".
  */
 function parseControlEndpoint(value: unknown): { endpoint: string } | null {
   if (!isRecord(value)) return null;
@@ -104,8 +108,15 @@ function parseControlEndpoint(value: unknown): { endpoint: string } | null {
   if (typeof endpoint !== "string" || endpoint.length === 0) return null;
   if (!endpoint.startsWith("/") || !endpoint.endsWith(".sock")) return null;
   if (endpoint.length > 100) return null; // sockaddr_un holds 108 bytes with the NUL
-  const tempRoot = tmpdir().replace(/\/+$/, "");
-  if (!endpoint.startsWith(`${tempRoot}/`)) return null;
+  try {
+    const stats = lstatSync(endpoint);
+    if (!stats.isSocket()) return null;
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    if (uid !== null && stats.uid !== uid) return null;
+  } catch {
+    // Un endpoint que todavía no existe se descarta: el próximo latido lo trae.
+    return null;
+  }
   return { endpoint };
 }
 
