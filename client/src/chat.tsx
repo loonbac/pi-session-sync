@@ -6,6 +6,7 @@ import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
+import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
   getPollIntervalMs,
@@ -78,6 +79,17 @@ function workLabel(activity: string): string {
   if (activity === "thinking") return "pensando";
   if (activity === "tooling" || activity === "editing") return "trabajando";
   return "";
+}
+
+function thinkingToRows(thinking: string): ThinkingRow[] {
+  const paragraphs = thinking
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0 && thinking.trim()) {
+    return [{ primary: thinking.trim() }];
+  }
+  return paragraphs.map((p) => ({ primary: p }));
 }
 
 /**
@@ -442,29 +454,30 @@ export default function ChatView({
           ) : (
             <div key={entry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
               {entry.thinking && (
-                <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">
-                  <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
-                    pensando…
-                  </summary>
-                  <div className="mt-1 leading-[1.5] text-ink-2">
-                    <MarkdownText text={entry.thinking} small />
-                  </div>
-                </details>
+                <ThinkingState
+                  variant="Reasoning"
+                  rows={thinkingToRows(entry.thinking)}
+                  active="Pensando…"
+                  done="Pensamiento"
+                  settled={!entry.partial}
+                />
               )}
-              <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
-                {entry.partial ? (
-                  <StreamingText
-                    tokens={textToTokens(entry.text)}
-                    fullText={entry.text}
-                    onRetry={() => void load(false)}
-                  />
-                ) : (
-                  <>
-                    <MarkdownText text={entry.text} />
-                    <MessageActions text={entry.text} onRetry={() => void load(false)} />
-                  </>
-                )}
-              </div>
+              {entry.text && entry.text.trim().length > 0 && (
+                <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
+                  {entry.partial ? (
+                    <StreamingText
+                      tokens={textToTokens(entry.text)}
+                      fullText={entry.text}
+                      onRetry={() => void load(false)}
+                    />
+                  ) : (
+                    <>
+                      <MarkdownText text={entry.text} />
+                      <MessageActions text={entry.text} onRetry={() => void load(false)} />
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )
         )}
@@ -478,22 +491,23 @@ export default function ChatView({
         {partialEntry && isSessionActive(activity) && !entries.some((e) => e.text === partialEntry.text) && (
           <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
             {partialEntry.thinking && (
-              <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">
-                <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
-                  pensando…
-                </summary>
-                <div className="mt-1 leading-[1.5] text-ink-2">
-                  <MarkdownText text={partialEntry.thinking} small />
-                </div>
-              </details>
-            )}
-            <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
-              <StreamingText
-                tokens={textToTokens(partialEntry.text)}
-                fullText={partialEntry.text}
-                onRetry={() => void load(false)}
+              <ThinkingState
+                variant="Reasoning"
+                rows={thinkingToRows(partialEntry.thinking)}
+                active="Pensando…"
+                done="Pensamiento"
+                settled={false}
               />
-            </div>
+            )}
+            {partialEntry.text && partialEntry.text.trim().length > 0 && (
+              <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
+                <StreamingText
+                  tokens={textToTokens(partialEntry.text)}
+                  fullText={partialEntry.text}
+                  onRetry={() => void load(false)}
+                />
+              </div>
+            )}
           </div>
         )}
         {isWorking && <WorkIndicator label={working} />}

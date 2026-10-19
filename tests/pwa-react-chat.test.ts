@@ -22,7 +22,8 @@ test("the chat view renders bubbles per role, not a session card", () => {
 test("thinking shows only when present, collapsed by default", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /thinking/, "el thinking se muestra");
-  assert.match(chat, /<details|<summary|collapsed|expand/i, "colapsado, no volcado en crudo");
+  assert.match(chat, /ThinkingState/, "usa el componente ThinkingState para el rastro de pensamiento");
+  assert.match(chat, /ThinkingState[\s\S]*?entry\.text\s*&&\s*entry\.text\.trim\(\)\.length\s*>\s*0/, "no genera un globo de texto vacío tras pensar si no hay texto");
 });
 
 test("pending approvals stay visible inside the thread", () => {
