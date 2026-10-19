@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import net from "node:net";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
 
@@ -155,5 +159,119 @@ test("retiring one session keeps the others; retiring needs the token too", asyn
       sessions: { sessionId: string }[];
     };
     assert.deepEqual(aggregate.sessions.map((s) => s.sessionId), ["b"]);
+  });
+});
+
+test("/abort requires bearer token like /send", async () => {
+  await withServer(async ({ base }) => {
+    const noAuth = await fetch(`${base}/abort`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1" })
+    });
+    assert.equal(noAuth.status, 401);
+  });
+});
+
+test("/abort returns 404 when session is unknown or not published", async () => {
+  await withServer(async ({ base }) => {
+    const res = await fetch(`${base}/abort`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify({ sessionId: "non-existent-session" })
+    });
+    assert.equal(res.status, 404);
+    const body = await res.json() as { error?: string };
+    assert.equal(body.error, "not_found");
+  });
+});
+
+test("/abort returns 503 when session has no published control endpoint", async () => {
+  await withServer(async ({ base }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(session({ sessionId: "old-session-without-control" }))
+    });
+
+    const res = await fetch(`${base}/abort`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ sessionId: "old-session-without-control" })
+    });
+    assert.equal(res.status, 503);
+    const body = await res.json() as { error?: string };
+    assert.equal(body.error, "no-control-channel");
+  });
+});
+
+test("/abort returns 200 when session accepts abort over control socket", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-abort-"));
+  const sockPath = path.join(dir, "control.sock");
+  let abortReceived = false;
+
+  const mockControlServer = net.createServer((socket) => {
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      if (buffer.includes("\n")) {
+        const frame = JSON.parse(buffer.split("\n")[0]);
+        if (frame.command === "abort") {
+          abortReceived = true;
+          socket.write(`${JSON.stringify({ version: 1, kind: "control-result", id: frame.id, ok: true })}\n`);
+        }
+      }
+    });
+  });
+
+  await new Promise<void>((resolve) => mockControlServer.listen(sockPath, resolve));
+
+  try {
+    await withServer(async ({ base }) => {
+      const headers = { "content-type": "application/json", ...auth };
+      await fetch(`${base}/publish`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(session({
+          sessionId: "live-abort-session",
+          control: { endpoint: sockPath }
+        }))
+      });
+
+      const res = await fetch(`${base}/abort`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ sessionId: "live-abort-session" })
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json() as { ok?: boolean };
+      assert.equal(body.ok, true);
+      assert.equal(abortReceived, true);
+    });
+  } finally {
+    mockControlServer.close();
+    try {
+      if (fs.existsSync(sockPath)) fs.unlinkSync(sockPath);
+      if (fs.existsSync(dir)) fs.rmdirSync(dir);
+    } catch {}
+  }
+});
+
+test("PRESERVE: /send behaves exactly as before", async () => {
+  await withServer(async ({ base }) => {
+    const noTarget = await fetch(`${base}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify({ sessionId: "01a13d56b06974b0a93a325cf20314ba", message: "hola" })
+    });
+    assert.equal(noTarget.status, 404);
+
+    const noMessage = await fetch(`${base}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify({ sessionId: "s1", message: "" })
+    });
+    assert.equal(noMessage.status, 400);
   });
 });

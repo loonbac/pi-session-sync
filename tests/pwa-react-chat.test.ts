@@ -122,3 +122,19 @@ test("the view polls for what is new and shows typing honestly", () => {
   // diciendo que trabaja, atada a la actividad viva.
   assert.match(chat, /WorkIndicator|pensando|trabajando/i, "indica que trabaja desde la actividad viva");
 });
+
+test("the composer exposes the stop control and posts abort beside send", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /\/abort/, "el control de parada hace POST a ./abort");
+  assert.match(chat, /aria-label="Detener"/, "el botón de parada tiene accesibilidad");
+  assert.match(chat, /detenido/, "el estado muestra mensaje honesto de detenido");
+  assert.match(chat, /no se pudo detener/, "y muestra mensaje cuando falla");
+  assert.match(chat, /workLabel|isWorking/, "el botón de detener se basa en la actividad viva");
+});
+
+test("the send button still exists beside the stop control", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /aria-label="Enviar"/, "el botón enviar sigue existiendo");
+  assert.match(chat, /\/send/, "y sigue enviando follow-up a ./send");
+});
+

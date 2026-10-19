@@ -14,6 +14,10 @@ export interface SessionRegistryOptions {
 
 export interface SessionRegistry {
   publish(payload: SessionPublish): void;
+  /** True while this session is live, needed to tell 404 from "no channel yet". */
+  has(sessionId: string): boolean;
+  /** The session's own control socket, or null when it never published one. */
+  controlEndpoint(sessionId: string): string | null;
   retire(sessionId: string): void;
   aggregate(): SessionAggregate;
   getLivePartial(sessionId: string): LivePartial | undefined;
@@ -58,6 +62,14 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
         livePartials.delete(payload.sessionId);
       }
       prune();
+    },
+    has(sessionId: string): boolean {
+      prune();
+      return live.has(sessionId);
+    },
+    controlEndpoint(sessionId: string): string | null {
+      prune();
+      return live.get(sessionId)?.control?.endpoint ?? null;
     },
     retire(sessionId: string): void {
       live.delete(sessionId);
