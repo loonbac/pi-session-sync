@@ -258,6 +258,76 @@ test("/abort returns 200 when session accepts abort over control socket", async 
   }
 });
 
+test("un socket de control fuera del TMPDIR del daemon igual vale", async () => {
+  // El daemon hereda el TMPDIR del shell que lo lanzó; la sesión de Pi no
+  // tiene TMPDIR. Validar por prefijo de tmpdir() ataba el canal al entorno de
+  // cada proceso y descartaba endpoints legítimos: la propiedad es del archivo.
+  const outside = os.tmpdir() === "/tmp" ? "/var/tmp" : "/tmp";
+  const dir = fs.mkdtempSync(path.join(outside, "pi-sync-outside-"));
+  const sockPath = path.join(dir, "control.sock");
+  const mock = net.createServer((socket) => {
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      if (!buffer.includes("\n")) return;
+      const frame = JSON.parse(buffer.split("\n")[0]);
+      socket.write(`${JSON.stringify({ version: 1, kind: "control-result", id: frame.id, ok: true })}\n`);
+    });
+  });
+  await new Promise<void>((resolve) => mock.listen(sockPath, resolve));
+
+  try {
+    await withServer(async ({ base }) => {
+      const headers = { "content-type": "application/json", ...auth };
+      await fetch(`${base}/publish`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(session({ sessionId: "outside-tmpdir", control: { endpoint: sockPath } }))
+      });
+      const res = await fetch(`${base}/abort`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ sessionId: "outside-tmpdir" })
+      });
+      assert.equal(res.status, 200, "el canal funciona aunque el TMPDIR no coincida");
+    });
+  } finally {
+    mock.close();
+    try {
+      if (fs.existsSync(sockPath)) fs.unlinkSync(sockPath);
+      fs.rmdirSync(dir);
+    } catch {}
+  }
+});
+
+test("un archivo común no es un canal de control", async () => {
+  const dir = path.join(os.tmpdir(), "pi-sync-control-fake");
+  fs.mkdirSync(dir, { recursive: true });
+  const fake = path.join(dir, "not-a-socket.sock");
+  fs.writeFileSync(fake, "");
+  try {
+    await withServer(async ({ base }) => {
+      const headers = { "content-type": "application/json", ...auth };
+      await fetch(`${base}/publish`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(session({ sessionId: "fake-channel", control: { endpoint: fake } }))
+      });
+      const res = await fetch(`${base}/abort`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ sessionId: "fake-channel" })
+      });
+      assert.equal(res.status, 503, "un path que no es socket no se acepta como canal");
+    });
+  } finally {
+    try {
+      fs.unlinkSync(fake);
+      fs.rmdirSync(dir);
+    } catch {}
+  }
+});
+
 test("PRESERVE: /send behaves exactly as before", async () => {
   await withServer(async ({ base }) => {
     const noTarget = await fetch(`${base}/send`, {

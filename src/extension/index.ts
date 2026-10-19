@@ -288,6 +288,10 @@ export default function (pi: PiHost): void {
       approvals: [],
       ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
+    // «starting» describe el arranque, no lo que publica una sesión ya de pie:
+    // si ningún turno arrancó todavía, la sesión está inactiva. Publicado para
+    // siempre, el cliente pinta «arrancando la sesión» sin fin.
+    state.setActivity("idle");
     await publishCurrent();
     startHeartbeat();
   });
