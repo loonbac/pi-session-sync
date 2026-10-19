@@ -9,6 +9,23 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
+export type ControlCommand = "abort";
+
+export interface ControlRequestFrame {
+  version: 1;
+  kind: "control";
+  id: string;
+  command: ControlCommand;
+}
+
+export interface ControlResponseFrame {
+  version: 1;
+  kind: "control-result";
+  id: string;
+  ok: boolean;
+  error?: string;
+}
+
 export interface ApprovalQuestionPayload {
   q: string;
   type: "radio" | "check";
@@ -49,6 +66,8 @@ export interface SessionPublish {
   lastPromptAtMs?: number;
   /** Live in-progress text delta from provider streaming. */
   livePartial?: LivePartial;
+  /** Control channel endpoint for out-of-band commands like abort. */
+  control?: { endpoint: string };
 }
 
 export interface SessionSnapshot extends SessionPublish {

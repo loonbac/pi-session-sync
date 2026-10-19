@@ -129,6 +129,7 @@ export default function ChatView({
   const [sendState, setSendState] = useState<
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
+  const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -316,6 +317,9 @@ export default function ChatView({
   // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
   // revelado palabra por palabra ya está diciendo que trabaja.
   const isWorking = working !== "" && !partialEntry?.text;
+  // Se puede detener mientras la sesión reporta trabajo, aunque ya esté
+  // saliendo texto: por eso mira la actividad viva y no `isWorking`.
+  const canStop = working !== "" && isReachable;
 
   // Reafirma el fondo por frame mientras la respuesta llega o el indicador
   // trabaja, solo si el usuario está al fondo.
@@ -358,6 +362,27 @@ export default function ChatView({
       }
     } catch {
       setSendState({ kind: "failed", status: "sin conexión" });
+    }
+  };
+
+  /**
+   * Detener manda el comando por el canal de control de la sesión, no por el
+   * de mensajes: por el socket de notification no entra nada que no sea un
+   * mensaje. Se ofrece solo mientras la sesión reporta trabajo y es alcanzable,
+   * y el resultado se dice en pantalla — «detenido» o por qué no.
+   */
+  const stopSession = async () => {
+    if (!isReachable || stopState === "stopping") return;
+    setStopState("stopping");
+    try {
+      const response = await fetch("./abort", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      setStopState(response.ok ? "stopped" : "failed");
+    } catch {
+      setStopState({ kind: "failed" } as never);
     }
   };
 
@@ -527,6 +552,12 @@ export default function ChatView({
             {disabledReason}
           </p>
         )}
+        {(stopState === "stopped" || stopState === "failed") && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {stopState === "stopped" && "detenido — le pedí a la sesión que pare"}
+            {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
+          </p>
+        )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
@@ -557,6 +588,28 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          {canStop && (
+            <button
+              type="button"
+              aria-label="Detener"
+              disabled={stopState === "stopping"}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => void stopSession()}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             aria-label="Enviar"

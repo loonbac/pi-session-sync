@@ -1,13 +1,13 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readThreadEntries } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
 import { discoverSessions } from "./registry.js";
-import { defaultPresenceDirectory, ForwardError, forwardMessage } from "./forward.js";
+import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { resolveSyncConfig } from "../shared/config.js";
 
 export interface SyncServerOptions {
@@ -88,9 +88,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * is a 400, never a session with invented defaults. `lastPromptAtMs` is the only
  * optional field because older senders predate the foreground signal.
  */
+/**
+ * A control endpoint is a filesystem capability: it is a unix socket that the
+ * session itself created, under a private per-uid directory in the temp root,
+ * with a random token in its filename. Since only a holder of the device token
+ * can publish at all, the point of this validation is not to distrust the
+ * publisher but to keep a malformed or outdated payload from sending the
+ * daemon to an arbitrary path (an ssh agent socket, a database socket). So the
+ * shape is what is checked: temp root, absolute, a .sock filename, and short
+ * enough for sockaddr_un.
+ */
+function parseControlEndpoint(value: unknown): { endpoint: string } | null {
+  if (!isRecord(value)) return null;
+  const endpoint = value.endpoint;
+  if (typeof endpoint !== "string" || endpoint.length === 0) return null;
+  if (!endpoint.startsWith("/") || !endpoint.endsWith(".sock")) return null;
+  if (endpoint.length > 100) return null; // sockaddr_un holds 108 bytes with the NUL
+  const tempRoot = tmpdir().replace(/\/+$/, "");
+  if (!endpoint.startsWith(`${tempRoot}/`)) return null;
+  return { endpoint };
+}
+
 function parsePublish(value: unknown): SessionPublish | null {
   if (!isRecord(value)) return null;
-  const { app, sessionId, name, cwd, provider, model, activity, startedAt, approvals, lastPromptAtMs, livePartial } = value;
+  const { app, sessionId, name, cwd, provider, model, activity, startedAt, approvals, lastPromptAtMs, livePartial, control: rawControl } = value;
   if (app !== "pi-session-sync") return null;
   if (typeof sessionId !== "string" || sessionId.length < 1) return null;
   if (typeof name !== "string" || typeof cwd !== "string") return null;
@@ -99,6 +120,7 @@ function parsePublish(value: unknown): SessionPublish | null {
   if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
   if (!Array.isArray(approvals)) return null;
   if (lastPromptAtMs !== undefined && (typeof lastPromptAtMs !== "number" || !Number.isFinite(lastPromptAtMs))) return null;
+  const control = rawControl === undefined ? null : parseControlEndpoint(rawControl);
   if (
     livePartial !== undefined &&
     (!isRecord(livePartial) ||
@@ -125,6 +147,7 @@ function parsePublish(value: unknown): SessionPublish | null {
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;
+  if (control) clean.control = control;
   if (livePartial !== undefined) {
     clean.livePartial = {
       text: (livePartial as Record<string, unknown>).text as string,
@@ -185,7 +208,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
       (req.method === "GET" && (path === "/sessions" || path === "/thread")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send"));
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice("Bearer ".length)
@@ -347,6 +370,56 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                 code === "not_found" ? 404
                 : code === "empty" || code === "too_large" ? 400
                 : code === "connect_timeout" || code === "ack_timeout" ? 504
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/abort") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (!isRecord(value) || typeof value.sessionId !== "string") {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          // Tres desenlaces distintos, y cada uno dice la verdad: la sesión no
+          // existe, existe pero no tiene canal (todavía no recargó su extensión),
+          // o el canal contestó.
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, "abort").then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
                 : 502;
               res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
             }

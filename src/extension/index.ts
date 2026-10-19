@@ -1,6 +1,7 @@
 import { resolveSyncConfig } from "../shared/config.js";
 import { SessionState } from "./state.js";
 import { publishSession, retireSession } from "./transport.js";
+import { startControlServer, type ControlServer } from "./control-server.js";
 import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
@@ -20,6 +21,7 @@ interface ExtensionContextView {
   cwd: string;
   model?: { provider: string; id: string };
   sessionManager: SessionManagerView;
+  abort?: () => void | Promise<void>;
 }
 
 interface PiHost {
@@ -174,6 +176,8 @@ export default function (pi: PiHost): void {
   let lastPublishedKey: string | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let promptCount = 0;
+  let controlServer: ControlServer | null = null;
+  let latestCtx: ExtensionContextView | null = null;
 
   const STREAM_DEBOUNCE_MS = 250;
   const streamQueue: unknown[] = [];
@@ -242,6 +246,7 @@ export default function (pi: PiHost): void {
   };
 
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
+    latestCtx = ctx;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -249,6 +254,29 @@ export default function (pi: PiHost): void {
     streamQueue.length = 0;
     accumulatedLiveText = "";
     sessionId = ctx.sessionManager.getSessionId();
+
+    if (controlServer) {
+      controlServer.stop();
+      controlServer = null;
+    }
+    try {
+      controlServer = await startControlServer({
+        sessionId,
+        onCommand: async (command) => {
+          if (command === "abort") {
+            if (typeof latestCtx?.abort === "function") {
+              await latestCtx.abort();
+              return true;
+            }
+            return { ok: false, error: "no_abort_handler" };
+          }
+          return { ok: false, error: "invalid_frame" };
+        }
+      });
+    } catch {
+      // Control server failure must never crash Pi
+    }
+
     state.startSession({
       sessionId,
       name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
@@ -257,7 +285,8 @@ export default function (pi: PiHost): void {
       model: ctx.model?.id ?? "unknown",
       startedAt: Math.floor(Date.now() / 1000),
       lastPromptAtMs: Date.now(),
-      approvals: []
+      approvals: [],
+      ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
     await publishCurrent();
     startHeartbeat();
@@ -270,7 +299,8 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
-  pi.on("turn_start", () => {
+  pi.on("turn_start", (_event?: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -279,7 +309,8 @@ export default function (pi: PiHost): void {
     accumulatedLiveText = "";
   });
 
-  pi.on("agent_start", async () => {
+  pi.on("agent_start", async (_event?: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     promptCount += 1;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
@@ -305,7 +336,8 @@ export default function (pi: PiHost): void {
     processStreamQueue();
   });
 
-  pi.on("tool_execution_start", async (event: unknown) => {
+  pi.on("tool_execution_start", async (event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     const ev = event as { toolName?: unknown; args?: unknown };
     const toolName = String(ev?.toolName ?? "");
     state.setActivity(toolName === "edit" || toolName === "write" ? "editing" : "tooling");
@@ -349,14 +381,16 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
-  pi.on("tool_execution_end", async (event: unknown) => {
+  pi.on("tool_execution_end", async (event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     pendingToolQuestion = null;
     const isError = Boolean((event as { isError?: unknown }).isError);
     state.setActivity(isError ? "error" : "idle");
     await publishCurrent();
   });
 
-  pi.on("agent_end", async () => {
+  pi.on("agent_end", async (_event?: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -373,6 +407,10 @@ export default function (pi: PiHost): void {
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
+    }
+    if (controlServer) {
+      controlServer.stop();
+      controlServer = null;
     }
     if (!sessionId) return;
     try {
