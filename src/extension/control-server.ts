@@ -11,12 +11,51 @@ export interface ControlServerOptions {
   sessionId: string;
   onCommand: (
     command: ControlCommand,
-    model?: { provider: string; id: string }
+    model?: { provider: string; id: string },
+    image?: { mediaType: string; data: string; text?: string }
   ) => Promise<CommandHandlerResult> | CommandHandlerResult;
   dir?: string;
 }
 
-const ADMITTED_COMMANDS: ReadonlySet<string> = new Set(["abort", "set-model", "compact", "reload"]);
+const ADMITTED_COMMANDS: ReadonlySet<string> = new Set([
+  "abort",
+  "set-model",
+  "compact",
+  "reload",
+  "send-image"
+]);
+
+// One frame can carry one base64 image (T6); every other command is tiny.
+// The cap stays bounded so a runaway sender cannot grow this without limit.
+const MAX_FRAME_CHARS = 1_500_000;
+const MAX_IMAGE_DATA_CHARS = 1_400_000;
+const IMAGE_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function validImageFrame(
+  value: unknown
+): { mediaType: string; data: string; text?: string } | null {
+  if (!isRecord(value)) return null;
+  const { mediaType, data, text } = value;
+  if (typeof mediaType !== "string" || !IMAGE_MEDIA_TYPES.has(mediaType)) return null;
+  if (
+    typeof data !== "string" ||
+    data.length === 0 ||
+    data.length > MAX_IMAGE_DATA_CHARS ||
+    !BASE64_PATTERN.test(data)
+  ) {
+    return null;
+  }
+  if (text !== undefined && (typeof text !== "string" || text.length > 8192)) return null;
+  return typeof text === "string" && text.length > 0
+    ? { mediaType, data, text }
+    : { mediaType, data };
+}
 
 function validModelFrame(value: unknown): { provider: string; id: string } | null {
   if (!isRecord(value)) return null;
@@ -97,7 +136,7 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
       buffer += chunk.toString("utf8");
       const newline = buffer.indexOf("\n");
       if (newline < 0) {
-        if (buffer.length > 65536) {
+        if (buffer.length > MAX_FRAME_CHARS) {
           reply({ version: 1, kind: "control-result", id: "", ok: false, error: "invalid_frame" });
         }
         return;
@@ -136,8 +175,18 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         return;
       }
 
+      const image = validImageFrame(frame.image);
+      if (frame.command === "send-image" && image === null) {
+        reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "invalid_frame" });
+        return;
+      }
+
       try {
-        const result = await onCommand(frame.command as ControlCommand, model ?? undefined);
+        const result = await onCommand(
+          frame.command as ControlCommand,
+          model ?? undefined,
+          image ?? undefined
+        );
         if (result === false) {
           reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "rejected" });
         } else if (isRecord(result) && result.ok === false) {

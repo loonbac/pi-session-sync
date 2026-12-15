@@ -14,6 +14,7 @@ import {
   pickSpeechRecognition,
   type DictationRecognition
 } from "./lib/dictation";
+import { isImageMimeAllowed, MAX_IMAGE_BASE64_CHARS, planImageResize } from "./lib/attachment";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -165,6 +166,7 @@ export default function ChatView({
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
@@ -563,6 +565,66 @@ export default function ChatView({
     }
   };
 
+  // Adjuntar imagen (T6): se achica en canvas hasta entrar en el tope del
+  // daemon y viaja en base64 jpeg por POST ./image; el borrador actual, si
+  // hay, va como caption y se limpia solo si el envío se aceptó.
+  const handleImageFile = async (file: File | null) => {
+    if (!file || !isReachable) return;
+    if (!isImageMimeAllowed(file.type)) {
+      setCommandNotice("ese archivo no es una imagen soportada (jpeg/png/webp/gif)");
+      return;
+    }
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(file);
+      const plan = planImageResize(bitmap.width, bitmap.height);
+      const canvas = document.createElement("canvas");
+      const encode = (width: number, height: number, quality: number): string => {
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("sin contexto 2d");
+        context.drawImage(bitmap as ImageBitmap, 0, 0, width, height);
+        return canvas.toDataURL("image/jpeg", quality);
+      };
+      let dataUrl = encode(plan.width, plan.height, 0.82);
+      for (const quality of [0.7, 0.58, 0.46]) {
+        if (dataUrl.length <= MAX_IMAGE_BASE64_CHARS) break;
+        dataUrl = encode(plan.width, plan.height, quality);
+      }
+      if (dataUrl.length > MAX_IMAGE_BASE64_CHARS) {
+        dataUrl = encode(
+          Math.max(1, Math.round(plan.width / 2)),
+          Math.max(1, Math.round(plan.height / 2)),
+          0.6
+        );
+      }
+      const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      if (data.length > MAX_IMAGE_BASE64_CHARS) {
+        setCommandNotice("la imagen es demasiado grande aun achicada");
+        return;
+      }
+      const caption = draft.trim();
+      const response = await fetch("./image", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          sessionId,
+          mediaType: "image/jpeg",
+          data,
+          ...(caption ? { text: caption } : {})
+        })
+      });
+      if (!response.ok) throw new Error(`image ${response.status}`);
+      setCommandNotice(caption ? "imagen enviada con tu mensaje" : "imagen enviada — llega como turno nuevo");
+      if (caption) setDraft("");
+    } catch {
+      setCommandNotice("no se pudo enviar la imagen (esa sesión no tiene canal de control abierto)");
+    } finally {
+      bitmap?.close();
+    }
+  };
+
   return (
     <div
       ref={rootRef}
@@ -776,6 +838,30 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="hidden"
+            onChange={(event) => {
+              void handleImageFile(event.target.files?.[0] ?? null);
+              event.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Adjuntar imagen"
+            disabled={!isReachable}
+            onMouseDown={() => {
+              if (isReachable) triggerPreLift();
+            }}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-lg text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+          >
+            <span aria-hidden="true">+</span>
+          </button>
           <div className="relative shrink-0">
             <button
               type="button"

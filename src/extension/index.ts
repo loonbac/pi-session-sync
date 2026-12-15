@@ -40,6 +40,10 @@ interface ExtensionContextView {
 
 interface PiHost {
   setModel?: (model: ModelLikeView) => Promise<boolean>;
+  sendUserMessage?: (
+    content: Array<{ type: string; text?: string; data?: string; mediaType?: string }>,
+    options?: { deliverAs?: "steer" | "followUp" }
+  ) => Promise<void> | void;
   on(event: string, handler: (event: unknown, ctx: ExtensionContextView) => unknown): void;
   events: { on(channel: string, handler: (data: unknown) => void): () => void };
 }
@@ -277,7 +281,7 @@ export default function (pi: PiHost): void {
     try {
       controlServer = await startControlServer({
         sessionId,
-        onCommand: async (command, model) => {
+        onCommand: async (command, model, image) => {
           if (command === "abort") {
             if (typeof latestCtx?.abort === "function") {
               await latestCtx.abort();
@@ -304,6 +308,24 @@ export default function (pi: PiHost): void {
             if (!applied) return { ok: false, error: "model_unavailable" };
             state.update({ provider: model.provider, model: model.id });
             void publishCurrent({ force: true });
+            return true;
+          }
+          if (command === "send-image") {
+            if (!image) return { ok: false, error: "invalid_frame" };
+            if (typeof pi.sendUserMessage !== "function") {
+              return { ok: false, error: "no_send_handler" };
+            }
+            const text =
+              typeof image.text === "string" && image.text.trim().length > 0
+                ? image.text
+                : "Imagen adjunta desde el teléfono";
+            await pi.sendUserMessage(
+              [
+                { type: "text", text },
+                { type: "image", data: image.data, mediaType: image.mediaType }
+              ],
+              { deliverAs: "followUp" }
+            );
             return true;
           }
           if (command === "compact") {

@@ -261,7 +261,11 @@ function isControlResponse(value: unknown, id: string): value is ControlResponse
 export function forwardControl(
   endpoint: string,
   command: ControlCommand,
-  options: { timeoutMs?: number; model?: { provider: string; id: string } } = {}
+  options: {
+    timeoutMs?: number;
+    model?: { provider: string; id: string };
+    image?: { mediaType: string; data: string; text?: string };
+  } = {}
 ): Promise<ControlResult> {
   const timeoutMs = options.timeoutMs ?? 5000;
   return new Promise<ControlResult>((resolve, reject) => {
@@ -271,7 +275,8 @@ export function forwardControl(
       kind: "control",
       id,
       command,
-      ...(options.model ? { model: options.model } : {})
+      ...(options.model ? { model: options.model } : {}),
+      ...(options.image ? { image: options.image } : {})
     };
     let socket: Socket | null = null;
     let buffer = "";
