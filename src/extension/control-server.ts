@@ -16,7 +16,7 @@ export interface ControlServerOptions {
   dir?: string;
 }
 
-const ADMITTED_COMMANDS: ReadonlySet<string> = new Set(["abort", "set-model"]);
+const ADMITTED_COMMANDS: ReadonlySet<string> = new Set(["abort", "set-model", "compact", "reload"]);
 
 function validModelFrame(value: unknown): { provider: string; id: string } | null {
   if (!isRecord(value)) return null;

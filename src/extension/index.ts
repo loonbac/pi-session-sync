@@ -1,5 +1,11 @@
 import { resolveSyncConfig } from "../shared/config.js";
-import { collectSessionModels, SessionState, type ModelLikeView } from "./state.js";
+import {
+  collectSessionCommands,
+  collectSessionModels,
+  SessionState,
+  type CommandLikeView,
+  type ModelLikeView
+} from "./state.js";
 import { publishSession, retireSession } from "./transport.js";
 import { startControlServer, type ControlServer } from "./control-server.js";
 import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
@@ -27,6 +33,9 @@ interface ExtensionContextView {
   };
   sessionManager: SessionManagerView;
   abort?: () => void | Promise<void>;
+  compact?: () => void;
+  reload?: () => Promise<void>;
+  getCommands?: () => readonly CommandLikeView[];
 }
 
 interface PiHost {
@@ -297,6 +306,20 @@ export default function (pi: PiHost): void {
             void publishCurrent({ force: true });
             return true;
           }
+          if (command === "compact") {
+            if (typeof latestCtx?.compact !== "function") {
+              return { ok: false, error: "no_compact_handler" };
+            }
+            latestCtx.compact();
+            return true;
+          }
+          if (command === "reload") {
+            if (typeof latestCtx?.reload !== "function") {
+              return { ok: false, error: "no_reload_handler" };
+            }
+            await latestCtx.reload();
+            return true;
+          }
           return { ok: false, error: "invalid_frame" };
         }
       });
@@ -305,6 +328,7 @@ export default function (pi: PiHost): void {
     }
 
     const sessionModels = collectSessionModels(ctx);
+    const sessionCommands = collectSessionCommands(ctx);
     state.startSession({
       sessionId,
       name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
@@ -315,6 +339,7 @@ export default function (pi: PiHost): void {
       lastPromptAtMs: Date.now(),
       approvals: [],
       ...(sessionModels ? { models: sessionModels } : {}),
+      ...(sessionCommands ? { commands: sessionCommands } : {}),
       ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
     // «starting» describe el arranque, no lo que publica una sesión ya de pie:

@@ -9,7 +9,7 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
-export type ControlCommand = "abort" | "set-model";
+export type ControlCommand = "abort" | "set-model" | "compact" | "reload";
 
 export interface ControlRequestFrame {
   version: 1;
@@ -18,6 +18,13 @@ export interface ControlRequestFrame {
   command: ControlCommand;
   /** Only for set-model: the model to switch this session to. */
   model?: { provider: string; id: string };
+}
+
+/** One slash command the session itself offers (extension/prompt/skill), as published to the PWA. */
+export interface SessionCommandInfo {
+  name: string;
+  description?: string;
+  source: string;
 }
 
 /** One model the session can switch to, as published to the PWA. */
@@ -79,6 +86,8 @@ export interface SessionPublish {
   control?: { endpoint: string };
   /** Models this session can switch to (scoped set, else the full registry). Absent when the session exposes none. */
   models?: SessionModelInfo[];
+  /** Slash commands this session offers (from ctx.getCommands()). Absent when it exposes none. */
+  commands?: SessionCommandInfo[];
 }
 
 export interface SessionSnapshot extends SessionPublish {

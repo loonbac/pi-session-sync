@@ -3,6 +3,7 @@ import type {
   LivePartial,
   SessionActivity,
   SessionApproval,
+  SessionCommandInfo,
   SessionModelInfo,
   SessionPublish
 } from "../shared/types.js";
@@ -46,6 +47,41 @@ export function collectSessionModels(view: ModelCatalogView): SessionModelInfo[]
     );
   }
   return models.length > 0 ? models : undefined;
+}
+
+/** Structural view of one command as ctx.getCommands() reports it. */
+export interface CommandLikeView {
+  name: string;
+  description?: string;
+  source: string;
+}
+
+export interface CommandCatalogView {
+  getCommands?: () => readonly CommandLikeView[];
+}
+
+/**
+ * The slash commands this session offers (T5), deduped by name. Undefined
+ * when the ctx exposes none — the phone menu must not invent commands.
+ */
+export function collectSessionCommands(view: CommandCatalogView): SessionCommandInfo[] | undefined {
+  const source = view.getCommands?.() ?? [];
+  const seen = new Set<string>();
+  const commands: SessionCommandInfo[] = [];
+  for (const command of source) {
+    if (!command || typeof command.name !== "string") continue;
+    const name = command.name.trim();
+    if (name.length === 0 || /\s/.test(name) || seen.has(name)) continue;
+    seen.add(name);
+    const sourceName =
+      typeof command.source === "string" && command.source.length > 0 ? command.source : "extension";
+    commands.push(
+      typeof command.description === "string" && command.description.length > 0
+        ? { name, description: command.description, source: sourceName }
+        : { name, source: sourceName }
+    );
+  }
+  return commands.length > 0 ? commands : undefined;
 }
 
 /**
@@ -116,6 +152,9 @@ export class SessionState {
     }
     if (this.snapshot.models) {
       copy.models = this.snapshot.models.map((model) => ({ ...model }));
+    }
+    if (this.snapshot.commands) {
+      copy.commands = this.snapshot.commands.map((command) => ({ ...command }));
     }
     return copy;
   }
