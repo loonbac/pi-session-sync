@@ -625,6 +625,48 @@ export default function ChatView({
     }
   };
 
+  // Responder una aprobación (T7): el texto formateado va al borrador (red
+  // de seguridad si la sesión todavía no escucha respuestas externas) y a
+  // POST ./answer, que lo entrega a la tool bloqueada por el canal de
+  // control cuando gentle-pi exponga el hook acordado.
+  const submitApprovalAnswer = async (
+    answers: Record<number, number[]>,
+    customAnswers: Record<number, string>
+  ) => {
+    const questions = approvals[0]?.questions ?? [];
+    const lines: string[] = [];
+    questions.forEach((question, index) => {
+      const labels = (answers[index] ?? []).map((optionIndex) => question.options[optionIndex]).filter(Boolean);
+      const custom = customAnswers?.[index]?.trim();
+      const parts = [...labels, ...(custom ? [custom] : [])];
+      if (parts.length > 0) lines.push(`${question.q}: ${parts.join(", ")}`);
+    });
+    const text = lines.join("\n");
+    if (!text) {
+      setCommandNotice("elegí una opción o escribí una respuesta para responder");
+      return;
+    }
+    setDraft(text);
+    if (!isReachable) {
+      setCommandNotice("sin conexión con la sesión — la respuesta quedó en el borrador");
+      return;
+    }
+    try {
+      const response = await fetch("./answer", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, text })
+      });
+      setCommandNotice(
+        response.ok
+          ? "respuesta enviada a la sesión"
+          : "no llegó la respuesta a la sesión — quedó en el borrador para enviar"
+      );
+    } catch {
+      setCommandNotice("no llegó la respuesta a la sesión — quedó en el borrador para enviar");
+    }
+  };
+
   return (
     <div
       ref={rootRef}
@@ -673,14 +715,8 @@ export default function ChatView({
               </div>
               <ApprovalCard
                 questions={approvals[0].questions}
-                onSubmitted={(answers) => {
-                  const firstQ = approvals[0].questions?.[0];
-                  if (!firstQ) return;
-                  const selectedIndices = answers[0] ?? [];
-                  const selectedLabels = selectedIndices.map((i) => firstQ.options[i]).filter(Boolean);
-                  if (selectedLabels.length > 0) {
-                    setDraft(selectedLabels.join(", "));
-                  }
+                onSubmitted={(answers, customAnswers) => {
+                  void submitApprovalAnswer(answers, customAnswers);
                 }}
               />
             </div>
