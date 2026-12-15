@@ -9,7 +9,7 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
-export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image";
+export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer";
 
 export interface ControlRequestFrame {
   version: 1;
@@ -20,6 +20,8 @@ export interface ControlRequestFrame {
   model?: { provider: string; id: string };
   /** Only for send-image: base64 image plus an optional caption. */
   image?: { mediaType: string; data: string; text?: string };
+  /** Only for answer: the phone's response to the session's pending prompt. */
+  text?: string;
 }
 
 /** One slash command the session itself offers (extension/prompt/skill), as published to the PWA. */

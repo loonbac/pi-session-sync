@@ -265,6 +265,7 @@ export function forwardControl(
     timeoutMs?: number;
     model?: { provider: string; id: string };
     image?: { mediaType: string; data: string; text?: string };
+    text?: string;
   } = {}
 ): Promise<ControlResult> {
   const timeoutMs = options.timeoutMs ?? 5000;
@@ -276,7 +277,8 @@ export function forwardControl(
       id,
       command,
       ...(options.model ? { model: options.model } : {}),
-      ...(options.image ? { image: options.image } : {})
+      ...(options.image ? { image: options.image } : {}),
+      ...(options.text ? { text: options.text } : {})
     };
     let socket: Socket | null = null;
     let buffer = "";

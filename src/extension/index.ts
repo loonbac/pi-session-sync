@@ -45,7 +45,10 @@ interface PiHost {
     options?: { deliverAs?: "steer" | "followUp" }
   ) => Promise<void> | void;
   on(event: string, handler: (event: unknown, ctx: ExtensionContextView) => unknown): void;
-  events: { on(channel: string, handler: (data: unknown) => void): () => void };
+  events: {
+    on(channel: string, handler: (data: unknown) => void): () => void;
+    emit?: (channel: string, data: unknown) => void;
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -281,7 +284,7 @@ export default function (pi: PiHost): void {
     try {
       controlServer = await startControlServer({
         sessionId,
-        onCommand: async (command, model, image) => {
+        onCommand: async (command, model, image, answerText) => {
           if (command === "abort") {
             if (typeof latestCtx?.abort === "function") {
               await latestCtx.abort();
@@ -326,6 +329,17 @@ export default function (pi: PiHost): void {
               ],
               { deliverAs: "followUp" }
             );
+            return true;
+          }
+          if (command === "answer") {
+            if (!answerText) return { ok: false, error: "invalid_frame" };
+            if (typeof pi.events?.emit !== "function") {
+              return { ok: false, error: "no_events_bus" };
+            }
+            // La sesión destinataria es esta misma: quien escuche en el bus
+            // (la tool bloqueada de gentle-pi, cuando exponga el hook de
+            // respuesta externa) resuelve su prompt pendiente con este texto.
+            pi.events.emit("gentle-pi:external-answer", { text: answerText });
             return true;
           }
           if (command === "compact") {
