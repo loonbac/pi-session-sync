@@ -6,7 +6,15 @@ import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
+import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
+import {
+  appendTranscript,
+  finalTranscript,
+  pickSpeechRecognition,
+  type DictationRecognition
+} from "./lib/dictation";
+import { isImageMimeAllowed, MAX_IMAGE_BASE64_CHARS, planImageResize } from "./lib/attachment";
 import {
   getPollIntervalMs,
   isSessionActive,
@@ -80,6 +88,17 @@ function workLabel(activity: string): string {
   return "";
 }
 
+function thinkingToRows(thinking: string): ThinkingRow[] {
+  const paragraphs = thinking
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0 && thinking.trim()) {
+    return [{ primary: thinking.trim() }];
+  }
+  return paragraphs.map((p) => ({ primary: p }));
+}
+
 /**
  * One session as a conversation: user on the right, the assistant on the
  * left, thinking collapsed under its own message, daemon notes centered.
@@ -94,6 +113,11 @@ export default function ChatView({
   approvals,
   token,
   onBack,
+  provider,
+  model,
+  models,
+  commands,
+  peerSessions,
   source,
   reachable
 }: {
@@ -103,6 +127,11 @@ export default function ChatView({
   approvals: Array<{ summary: string; questions?: ApprovalQuestion[] }>;
   token: string;
   onBack: () => void;
+  provider?: string;
+  model?: string;
+  models?: Array<{ provider: string; id: string; name?: string }>;
+  commands?: Array<{ name: string; description?: string; source: string }>;
+  peerSessions?: Array<{ sessionId: string; name: string }>;
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
 }) {
@@ -117,9 +146,27 @@ export default function ChatView({
   const [sendState, setSendState] = useState<
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
+  const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [commandNotice, setCommandNotice] = useState<string | null>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [filesPath, setFilesPath] = useState("");
+  const [fileEntries, setFileEntries] = useState<Array<{ name: string; path: string; type: "dir" | "file" }>>([]);
+  const [filesError, setFilesError] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
+  const [dictating, setDictating] = useState(false);
+  const recognitionRef = useRef<DictationRecognition | null>(null);
+  // El botón de dictar solo existe si el navegador reconoce voz (T2): sin
+  // SpeechRecognition el control no se monta en vez de quedar muerto.
+  const dictationCtor = useMemo(
+    () => (typeof window === "undefined" ? null : pickSpeechRecognition(window)),
+    []
+  );
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
@@ -200,9 +247,33 @@ export default function ChatView({
     return () => clearInterval(timer);
   }, [load, pollInterval]);
 
+  // Initial entry into a conversation: jump to bottom instantly.
+  // Smooth scroll is reserved for subsequent confirmed entries or echoes while already inside.
+  const initialScrollDone = useRef(false);
+  useEffect(() => {
+    initialScrollDone.current = false;
+  }, [sessionId]);
+
   // Smooth scroll only when confirmed entries or local echoes arrive
   useEffect(() => {
-    msgsRef.current?.scrollTo({ top: msgsRef.current.scrollHeight, behavior: "smooth" });
+    const el = msgsRef.current;
+    if (!el) return;
+
+    if (!initialScrollDone.current) {
+      if (entries.length > 0) {
+        el.scrollTop = el.scrollHeight;
+        pinnedRef.current = true;
+        initialScrollDone.current = true;
+        requestAnimationFrame(() => {
+          if (el && pinnedRef.current) {
+            el.scrollTop = el.scrollHeight;
+          }
+        });
+      }
+      return;
+    }
+
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [entries.length, echoes.length]);
 
   // Instant scroll on live partial updates to follow streaming caret without animation jank
@@ -280,6 +351,9 @@ export default function ChatView({
   // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
   // revelado palabra por palabra ya está diciendo que trabaja.
   const isWorking = working !== "" && !partialEntry?.text;
+  // Se puede detener mientras la sesión reporta trabajo, aunque ya esté
+  // saliendo texto: por eso mira la actividad viva y no `isWorking`.
+  const canStop = working !== "" && isReachable;
 
   // Reafirma el fondo por frame mientras la respuesta llega o el indicador
   // trabaja, solo si el usuario está al fondo.
@@ -300,10 +374,98 @@ export default function ChatView({
     };
   }, [isWorking, hasPartial]);
 
+  const stopDictation = useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    setDictating(false);
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch {
+        // El reconocimiento ya había terminado.
+      }
+    }
+  }, []);
+
+  // Un solo disparo por pulsación: el resultado final cae en el borrador y
+  // el reconocimiento se cierra solo (continuous=false). Nada provisorio
+  // pinta en el textarea; lo que se anexa es lo que el usuario dictó.
+  const toggleDictation = () => {
+    if (dictating) {
+      stopDictation();
+      return;
+    }
+    if (!dictationCtor || !isReachable) return;
+    const recognition = new dictationCtor();
+    recognition.lang = document.documentElement.lang || "es";
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      const text = finalTranscript(event.results);
+      if (text) setDraft((previous) => appendTranscript(previous, text));
+    };
+    const cleanup = () => {
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+      setDictating(false);
+    };
+    recognition.onerror = cleanup;
+    recognition.onend = cleanup;
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+      setDictating(true);
+    } catch {
+      cleanup();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      const recognition = recognitionRef.current;
+      recognitionRef.current = null;
+      if (recognition) {
+        try {
+          recognition.stop();
+        } catch {
+          // El reconocimiento ya había terminado.
+        }
+      }
+    };
+  }, []);
+
+  // Fuentes @ (T4): al abrir el panel se listan los archivos del proyecto
+  // de ESTA sesión (GET /files acotado a su cwd en el daemon); navegar una
+  // carpeta vuelve a pedir. Nada se cachea entre aperturas.
+  useEffect(() => {
+    if (!sourcesOpen) return;
+    let cancelled = false;
+    fetch(`./files?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(filesPath)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`files ${response.status}`);
+        return (await response.json()) as { entries?: Array<{ name: string; path: string; type: "dir" | "file" }> };
+      })
+      .then((body) => {
+        if (cancelled) return;
+        setFileEntries(body.entries ?? []);
+        setFilesError(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFileEntries([]);
+        setFilesError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourcesOpen, filesPath, sessionId, token]);
+
   const send = async () => {
     if (!isReachable) return;
     const text = draft.trim();
     if (!text) return;
+    stopDictation();
     setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
     setDraft("");
     setSendState({ kind: "sending" });
@@ -322,6 +484,186 @@ export default function ChatView({
       }
     } catch {
       setSendState({ kind: "failed", status: "sin conexión" });
+    }
+  };
+
+  /**
+   * Detener manda el comando por el canal de control de la sesión, no por el
+   * de mensajes: por el socket de notification no entra nada que no sea un
+   * mensaje. Se ofrece solo mientras la sesión reporta trabajo y es alcanzable,
+   * y el resultado se dice en pantalla — «detenido» o por qué no.
+   */
+  const stopSession = async () => {
+    if (!isReachable || stopState === "stopping") return;
+    setStopState("stopping");
+    try {
+      const response = await fetch("./abort", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      setStopState(response.ok ? "stopped" : "failed");
+    } catch {
+      setStopState("failed");
+    }
+  };
+
+  /**
+   * Cambiar de modelo viaja por el canal de control de la sesión (como
+   * detener): el daemon reenvía y la sesión aplica pi.setModel(). El
+   * selector solo existe si la sesión publicó su catálogo (models).
+   */
+  const switchModel = async (target: { provider: string; id: string }) => {
+    if (!isReachable || modelState === "switching") return;
+    setModelMenuOpen(false);
+    setModelState("switching");
+    try {
+      const response = await fetch("./model", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, provider: target.provider, id: target.id })
+      });
+      setModelState(response.ok ? "switched" : "failed");
+    } catch {
+      setModelState("failed");
+    }
+  };
+
+  // /compact y /reload (T5, verificado R5): también viajan por el canal de
+  // control propio; el daemon solo reenvía y la sesión ejecuta su ctx.
+  const compactSession = async () => {
+    if (!isReachable) return;
+    setCommandsOpen(false);
+    try {
+      const response = await fetch("./compact", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      setCommandNotice(
+        response.ok ? "contexto compactado" : "no se pudo compactar (esa sesión no tiene canal de control abierto)"
+      );
+    } catch {
+      setCommandNotice("no se pudo compactar (esa sesión no tiene canal de control abierto)");
+    }
+  };
+
+  const reloadSession = async () => {
+    if (!isReachable) return;
+    setCommandsOpen(false);
+    try {
+      const response = await fetch("./reload", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      setCommandNotice(
+        response.ok ? "sesión recargada" : "no se pudo recargar (esa sesión no tiene canal de control abierto)"
+      );
+    } catch {
+      setCommandNotice("no se pudo recargar (esa sesión no tiene canal de control abierto)");
+    }
+  };
+
+  // Adjuntar imagen (T6): se achica en canvas hasta entrar en el tope del
+  // daemon y viaja en base64 jpeg por POST ./image; el borrador actual, si
+  // hay, va como caption y se limpia solo si el envío se aceptó.
+  const handleImageFile = async (file: File | null) => {
+    if (!file || !isReachable) return;
+    if (!isImageMimeAllowed(file.type)) {
+      setCommandNotice("ese archivo no es una imagen soportada (jpeg/png/webp/gif)");
+      return;
+    }
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(file);
+      const plan = planImageResize(bitmap.width, bitmap.height);
+      const canvas = document.createElement("canvas");
+      const encode = (width: number, height: number, quality: number): string => {
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("sin contexto 2d");
+        context.drawImage(bitmap as ImageBitmap, 0, 0, width, height);
+        return canvas.toDataURL("image/jpeg", quality);
+      };
+      let dataUrl = encode(plan.width, plan.height, 0.82);
+      for (const quality of [0.7, 0.58, 0.46]) {
+        if (dataUrl.length <= MAX_IMAGE_BASE64_CHARS) break;
+        dataUrl = encode(plan.width, plan.height, quality);
+      }
+      if (dataUrl.length > MAX_IMAGE_BASE64_CHARS) {
+        dataUrl = encode(
+          Math.max(1, Math.round(plan.width / 2)),
+          Math.max(1, Math.round(plan.height / 2)),
+          0.6
+        );
+      }
+      const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      if (data.length > MAX_IMAGE_BASE64_CHARS) {
+        setCommandNotice("la imagen es demasiado grande aun achicada");
+        return;
+      }
+      const caption = draft.trim();
+      const response = await fetch("./image", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          sessionId,
+          mediaType: "image/jpeg",
+          data,
+          ...(caption ? { text: caption } : {})
+        })
+      });
+      if (!response.ok) throw new Error(`image ${response.status}`);
+      setCommandNotice(caption ? "imagen enviada con tu mensaje" : "imagen enviada — llega como turno nuevo");
+      if (caption) setDraft("");
+    } catch {
+      setCommandNotice("no se pudo enviar la imagen (esa sesión no tiene canal de control abierto)");
+    } finally {
+      bitmap?.close();
+    }
+  };
+
+  // Responder una aprobación (T7): el texto formateado va al borrador (red
+  // de seguridad si la sesión todavía no escucha respuestas externas) y a
+  // POST ./answer, que lo entrega a la tool bloqueada por el canal de
+  // control cuando gentle-pi exponga el hook acordado.
+  const submitApprovalAnswer = async (
+    answers: Record<number, number[]>,
+    customAnswers: Record<number, string>
+  ) => {
+    const questions = approvals[0]?.questions ?? [];
+    const lines: string[] = [];
+    questions.forEach((question, index) => {
+      const labels = (answers[index] ?? []).map((optionIndex) => question.options[optionIndex]).filter(Boolean);
+      const custom = customAnswers?.[index]?.trim();
+      const parts = [...labels, ...(custom ? [custom] : [])];
+      if (parts.length > 0) lines.push(`${question.q}: ${parts.join(", ")}`);
+    });
+    const text = lines.join("\n");
+    if (!text) {
+      setCommandNotice("elegí una opción o escribí una respuesta para responder");
+      return;
+    }
+    setDraft(text);
+    if (!isReachable) {
+      setCommandNotice("sin conexión con la sesión — la respuesta quedó en el borrador");
+      return;
+    }
+    try {
+      const response = await fetch("./answer", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, text })
+      });
+      setCommandNotice(
+        response.ok
+          ? "respuesta enviada a la sesión"
+          : "no llegó la respuesta a la sesión — quedó en el borrador para enviar"
+      );
+    } catch {
+      setCommandNotice("no llegó la respuesta a la sesión — quedó en el borrador para enviar");
     }
   };
 
@@ -373,14 +715,8 @@ export default function ChatView({
               </div>
               <ApprovalCard
                 questions={approvals[0].questions}
-                onSubmitted={(answers) => {
-                  const firstQ = approvals[0].questions?.[0];
-                  if (!firstQ) return;
-                  const selectedIndices = answers[0] ?? [];
-                  const selectedLabels = selectedIndices.map((i) => firstQ.options[i]).filter(Boolean);
-                  if (selectedLabels.length > 0) {
-                    setDraft(selectedLabels.join(", "));
-                  }
+                onSubmitted={(answers, customAnswers) => {
+                  void submitApprovalAnswer(answers, customAnswers);
                 }}
               />
             </div>
@@ -418,29 +754,30 @@ export default function ChatView({
           ) : (
             <div key={entry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
               {entry.thinking && (
-                <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">
-                  <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
-                    pensando…
-                  </summary>
-                  <div className="mt-1 leading-[1.5] text-ink-2">
-                    <MarkdownText text={entry.thinking} small />
-                  </div>
-                </details>
+                <ThinkingState
+                  variant="Reasoning"
+                  rows={thinkingToRows(entry.thinking)}
+                  active="Pensando…"
+                  done="Pensamiento"
+                  settled={!entry.partial}
+                />
               )}
-              <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
-                {entry.partial ? (
-                  <StreamingText
-                    tokens={textToTokens(entry.text)}
-                    fullText={entry.text}
-                    onRetry={() => void load(false)}
-                  />
-                ) : (
-                  <>
-                    <MarkdownText text={entry.text} />
-                    <MessageActions text={entry.text} onRetry={() => void load(false)} />
-                  </>
-                )}
-              </div>
+              {entry.text && entry.text.trim().length > 0 && (
+                <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
+                  {entry.partial ? (
+                    <StreamingText
+                      tokens={textToTokens(entry.text)}
+                      fullText={entry.text}
+                      onRetry={() => void load(false)}
+                    />
+                  ) : (
+                    <>
+                      <MarkdownText text={entry.text} />
+                      <MessageActions text={entry.text} onRetry={() => void load(false)} />
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )
         )}
@@ -451,25 +788,26 @@ export default function ChatView({
             </div>
           </div>
         ))}
-        {partialEntry && (
+        {partialEntry && isSessionActive(activity) && !entries.some((e) => e.text === partialEntry.text) && (
           <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
             {partialEntry.thinking && (
-              <details className="min-w-0 max-w-full rounded-sheet bg-inset px-3 py-1.5 text-[12.5px] text-ink-2">
-                <summary className="cursor-pointer list-none text-[12px] text-ink-3 [&::-webkit-details-marker]:hidden">
-                  pensando…
-                </summary>
-                <div className="mt-1 leading-[1.5] text-ink-2">
-                  <MarkdownText text={partialEntry.thinking} small />
-                </div>
-              </details>
-            )}
-            <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
-              <StreamingText
-                tokens={textToTokens(partialEntry.text)}
-                fullText={partialEntry.text}
-                onRetry={() => void load(false)}
+              <ThinkingState
+                variant="Reasoning"
+                rows={thinkingToRows(partialEntry.thinking)}
+                active="Pensando…"
+                done="Pensamiento"
+                settled={false}
               />
-            </div>
+            )}
+            {partialEntry.text && partialEntry.text.trim().length > 0 && (
+              <div className="min-w-0 max-w-full rounded-card border border-line bg-surface px-3.5 py-2 text-ink">
+                <StreamingText
+                  tokens={textToTokens(partialEntry.text)}
+                  fullText={partialEntry.text}
+                  onRetry={() => void load(false)}
+                />
+              </div>
+            )}
           </div>
         )}
         {isWorking && <WorkIndicator label={working} />}
@@ -487,6 +825,23 @@ export default function ChatView({
         {!isReachable && (
           <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
             {disabledReason}
+          </p>
+        )}
+        {(stopState === "stopped" || stopState === "failed") && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {stopState === "stopped" && "detenido — le pedí a la sesión que pare"}
+            {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
+          </p>
+        )}
+        {(modelState === "switched" || modelState === "failed") && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {modelState === "switched" && "modelo cambiado en esta sesión"}
+            {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
+          </p>
+        )}
+        {commandNotice !== null && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {commandNotice}
           </p>
         )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
@@ -519,6 +874,282 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            aria-hidden="true"
+            tabIndex={-1}
+            className="hidden"
+            onChange={(event) => {
+              void handleImageFile(event.target.files?.[0] ?? null);
+              event.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Adjuntar imagen"
+            disabled={!isReachable}
+            onMouseDown={() => {
+              if (isReachable) triggerPreLift();
+            }}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-lg text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+          >
+            <span aria-hidden="true">+</span>
+          </button>
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              aria-label="Comandos /"
+              aria-expanded={commandsOpen}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => setCommandsOpen((open) => !open)}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-base text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            >
+              <span aria-hidden="true">/</span>
+            </button>
+            {commandsOpen && (
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-card border border-black/10 bg-white p-2 shadow-xl">
+                <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Acciones</p>
+                <button
+                  type="button"
+                  disabled={!canStop}
+                  onClick={() => {
+                    setCommandsOpen(false);
+                    void stopSession();
+                  }}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field disabled:opacity-40"
+                >
+                  /stop — detener el turno
+                </button>
+                <button
+                  type="button"
+                  disabled={!(models?.length)}
+                  onClick={() => {
+                    setCommandsOpen(false);
+                    setModelMenuOpen(true);
+                  }}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field disabled:opacity-40"
+                >
+                  /model — cambiar de modelo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void compactSession()}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field"
+                >
+                  /compact — compactar el contexto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void reloadSession()}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field"
+                >
+                  /reload — recargar la sesión
+                </button>
+                <p className="px-2 pt-2 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Comandos de esta sesión</p>
+                {(commands ?? []).length === 0 ? (
+                  <p className="px-2 py-1 text-[13px] text-ink-3">esta sesión no publicó comandos</p>
+                ) : (
+                  (commands ?? []).map((command) => (
+                    <button
+                      key={command.name}
+                      type="button"
+                      onClick={() => {
+                        setDraft((previous) => appendTranscript(previous, `/${command.name}`));
+                        setCommandsOpen(false);
+                      }}
+                      className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                    >
+                      /{command.name}
+                      {command.description ? <span className="text-ink-3"> — {command.description}</span> : null}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              aria-label="Fuentes @"
+              aria-expanded={sourcesOpen}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => {
+                setFilesPath("");
+                setSourcesOpen((open) => !open);
+              }}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-base text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            >
+              <span aria-hidden="true">@</span>
+            </button>
+            {sourcesOpen && (
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-card border border-black/10 bg-white p-2 shadow-xl">
+                <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Sesiones abiertas</p>
+                {(peerSessions ?? []).length === 0 ? (
+                  <p className="px-2 py-1 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
+                ) : (
+                  (peerSessions ?? []).map((peer) => (
+                    <button
+                      key={peer.sessionId}
+                      type="button"
+                      onClick={() => {
+                        setDraft((previous) => appendTranscript(previous, `@${peer.name}`));
+                        setSourcesOpen(false);
+                      }}
+                      className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                    >
+                      @{peer.name}
+                    </button>
+                  ))
+                )}
+                <p className="px-2 pt-2 text-[11px] font-medium tracking-wide text-ink-3 uppercase">
+                  Archivos{filesPath ? ` · ${filesPath}` : ""}
+                </p>
+                {filesPath && (
+                  <button
+                    type="button"
+                    onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))}
+                    className="block w-full rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field"
+                  >
+                    ← arriba
+                  </button>
+                )}
+                {filesError ? (
+                  <p className="px-2 py-1 text-[13px] text-ink-3">no se pudieron listar los archivos de esta sesión</p>
+                ) : (
+                  fileEntries.map((entry) =>
+                    entry.type === "dir" ? (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        onClick={() => setFilesPath(entry.path)}
+                        className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                      >
+                        {entry.name}/
+                      </button>
+                    ) : (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        onClick={() => {
+                          setDraft((previous) => appendTranscript(previous, `@${entry.path}`));
+                          setSourcesOpen(false);
+                        }}
+                        className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                      >
+                        {entry.name}
+                      </button>
+                    )
+                  )
+                )}
+              </div>
+            )}
+          </div>
+          {(models?.length ?? 0) > 0 && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label="Cambiar modelo"
+                aria-expanded={modelMenuOpen}
+                disabled={!isReachable}
+                onMouseDown={() => {
+                  if (isReachable) triggerPreLift();
+                }}
+                onClick={() => setModelMenuOpen((open) => !open)}
+                className="flex h-10 max-w-36 items-center gap-1 rounded-full bg-field px-3 text-[12px] text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+              >
+                <span className="truncate">{model ?? "modelo"}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {modelMenuOpen && (
+                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-64 w-64 overflow-y-auto rounded-card border border-black/10 bg-white p-1 shadow-xl">
+                  {(models ?? []).map((candidate) => {
+                    const isCurrent = candidate.provider === provider && candidate.id === model;
+                    return (
+                      <button
+                        key={`${candidate.provider}/${candidate.id}`}
+                        type="button"
+                        disabled={modelState === "switching"}
+                        onClick={() => void switchModel(candidate)}
+                        className="flex w-full items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left text-[13px] text-ink enabled:active:bg-field disabled:opacity-40"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate">{candidate.name ?? candidate.id}</span>
+                          <span className="block truncate text-[11px] text-ink-3">
+                            {candidate.provider}/{candidate.id}
+                          </span>
+                        </span>
+                        {isCurrent && (
+                          <span aria-label="modelo actual" className="shrink-0 text-ink-3">✓</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {dictationCtor !== null && (
+            <button
+              type="button"
+              aria-label={dictating ? "Detener dictado" : "Dictar"}
+              aria-pressed={dictating}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={toggleDictation}
+              className={`flex size-10 shrink-0 items-center justify-center rounded-full transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40 ${dictating ? "bg-accent text-white" : "bg-field text-ink-2"}`}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <path d="M12 19v3" />
+              </svg>
+            </button>
+          )}
+          {canStop && (
+            <button
+              type="button"
+              aria-label="Detener"
+              disabled={stopState === "stopping"}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => void stopSession()}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             aria-label="Enviar"

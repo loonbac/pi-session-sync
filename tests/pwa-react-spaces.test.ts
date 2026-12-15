@@ -30,6 +30,12 @@ test("a wrong token re-asks instead of sulking", () => {
   assert.match(main, /tokensave/, "y se puede pegar otro sin recargar");
 });
 
+test("a rejected token says so instead of looking like nothing happened", () => {
+  const main = source("main.tsx");
+  assert.match(main, /setAuthError\(/, "el rechazo queda como estado, no se traga");
+  assert.match(main, /role="alert"/, "y la pantalla del token lo anuncia");
+});
+
 test("a pasted token is remembered and the URL token still wins", () => {
   const main = source("main.tsx");
   assert.match(main, /get\("token"\)/, "el ?token= se lee");

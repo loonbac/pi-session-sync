@@ -63,6 +63,22 @@ function retires(recorder: Recorder) {
   return recorder.calls.filter((call) => call.url.endsWith("/retire"));
 }
 
+test("una sesión recién arrancada y ociosa no se queda diciendo que arranca", async () => {
+  // «starting» describe el arranque, no lo que publica una sesión ya de pie:
+  // publicado para siempre, el cliente pinta el indicador de trabajo sin fin.
+  const pi = createMockPi();
+  extension(pi.api);
+  const recorder = interceptFetch();
+  try {
+    await pi.handlers.get("session_start")!({}, createCtx());
+    const published = publishes(recorder);
+    const last = published[published.length - 1];
+    assert.equal(last.body.activity, "idle", "una sesión sin turno en curso está inactiva");
+  } finally {
+    recorder.restore();
+  }
+});
+
 test("session start publishes who and where this session is", async () => {
   const pi = createMockPi();
   extension(pi.api as never);
@@ -294,6 +310,11 @@ test("a new agent_start resets the accumulated live text", async () => {
     assert.equal((publishes(recorder).at(-1)!.body.livePartial as any)?.text, "Turno uno");
 
     await pi.handlers.get("agent_end")!({}, ctx);
+
+    // After agent_end, livePartial is cleared so completed messages never stream
+    const afterEnd = publishes(recorder).at(-1)!.body;
+    assert.equal(afterEnd.activity, "idle");
+    assert.equal(afterEnd.livePartial, undefined, "agent_end must clear livePartial");
 
     // Second turn
     await pi.handlers.get("agent_start")!({}, ctx);
