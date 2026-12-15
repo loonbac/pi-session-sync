@@ -34,6 +34,7 @@ interface SessionSnapshot {
   startedAt: number;
   approvals: SessionApproval[];
   models?: { provider: string; id: string; name?: string }[];
+  commands?: { name: string; description?: string; source: string }[];
   source?: SessionSource;
   reachable?: boolean;
 }
@@ -363,6 +364,7 @@ function App() {
           provider={selected.provider}
           model={selected.model}
           models={selected.models}
+          commands={selected.commands}
           peerSessions={allSessions
             .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
             .map((s) => ({ sessionId: s.sessionId, name: s.name }))}

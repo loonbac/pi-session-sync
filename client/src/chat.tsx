@@ -115,6 +115,7 @@ export default function ChatView({
   provider,
   model,
   models,
+  commands,
   peerSessions,
   source,
   reachable
@@ -128,6 +129,7 @@ export default function ChatView({
   provider?: string;
   model?: string;
   models?: Array<{ provider: string; id: string; name?: string }>;
+  commands?: Array<{ name: string; description?: string; source: string }>;
   peerSessions?: Array<{ sessionId: string; name: string }>;
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
@@ -144,6 +146,8 @@ export default function ChatView({
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [filesPath, setFilesPath] = useState("");
   const [fileEntries, setFileEntries] = useState<Array<{ name: string; path: string; type: "dir" | "file" }>>([]);
@@ -523,6 +527,42 @@ export default function ChatView({
     }
   };
 
+  // /compact y /reload (T5, verificado R5): también viajan por el canal de
+  // control propio; el daemon solo reenvía y la sesión ejecuta su ctx.
+  const compactSession = async () => {
+    if (!isReachable) return;
+    setCommandsOpen(false);
+    try {
+      const response = await fetch("./compact", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      setCommandNotice(
+        response.ok ? "contexto compactado" : "no se pudo compactar (esa sesión no tiene canal de control abierto)"
+      );
+    } catch {
+      setCommandNotice("no se pudo compactar (esa sesión no tiene canal de control abierto)");
+    }
+  };
+
+  const reloadSession = async () => {
+    if (!isReachable) return;
+    setCommandsOpen(false);
+    try {
+      const response = await fetch("./reload", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId })
+      });
+      setCommandNotice(
+        response.ok ? "sesión recargada" : "no se pudo recargar (esa sesión no tiene canal de control abierto)"
+      );
+    } catch {
+      setCommandNotice("no se pudo recargar (esa sesión no tiene canal de control abierto)");
+    }
+  };
+
   return (
     <div
       ref={rootRef}
@@ -701,6 +741,11 @@ export default function ChatView({
             {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
+        {commandNotice !== null && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {commandNotice}
+          </p>
+        )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
@@ -731,6 +776,81 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              aria-label="Comandos /"
+              aria-expanded={commandsOpen}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => setCommandsOpen((open) => !open)}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-base text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            >
+              <span aria-hidden="true">/</span>
+            </button>
+            {commandsOpen && (
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-card border border-black/10 bg-white p-2 shadow-xl">
+                <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Acciones</p>
+                <button
+                  type="button"
+                  disabled={!canStop}
+                  onClick={() => {
+                    setCommandsOpen(false);
+                    void stopSession();
+                  }}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field disabled:opacity-40"
+                >
+                  /stop — detener el turno
+                </button>
+                <button
+                  type="button"
+                  disabled={!(models?.length)}
+                  onClick={() => {
+                    setCommandsOpen(false);
+                    setModelMenuOpen(true);
+                  }}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field disabled:opacity-40"
+                >
+                  /model — cambiar de modelo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void compactSession()}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field"
+                >
+                  /compact — compactar el contexto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void reloadSession()}
+                  className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field"
+                >
+                  /reload — recargar la sesión
+                </button>
+                <p className="px-2 pt-2 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Comandos de esta sesión</p>
+                {(commands ?? []).length === 0 ? (
+                  <p className="px-2 py-1 text-[13px] text-ink-3">esta sesión no publicó comandos</p>
+                ) : (
+                  (commands ?? []).map((command) => (
+                    <button
+                      key={command.name}
+                      type="button"
+                      onClick={() => {
+                        setDraft((previous) => appendTranscript(previous, `/${command.name}`));
+                        setCommandsOpen(false);
+                      }}
+                      className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                    >
+                      /{command.name}
+                      {command.description ? <span className="text-ink-3"> — {command.description}</span> : null}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
           <div className="relative shrink-0">
             <button
               type="button"
