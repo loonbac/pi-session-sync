@@ -8,6 +8,7 @@ import {
 } from "./state.js";
 import { publishSession, retireSession } from "./transport.js";
 import { startControlServer, type ControlServer } from "./control-server.js";
+import { createAskTools, type AskToolDefinition } from "./ask-wrapper.js";
 import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
@@ -36,9 +37,17 @@ interface ExtensionContextView {
   compact?: () => void;
   reload?: () => Promise<void>;
   getCommands?: () => readonly CommandLikeView[];
+  hasUI?: boolean;
+  mode?: string;
+  ui?: {
+    select?: (title: string, options: string[]) => Promise<string | undefined>;
+    input?: (title: string, placeholder?: string) => Promise<string | undefined>;
+  };
 }
 
 interface PiHost {
+  registerTool?: (tool: AskToolDefinition) => void;
+  getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
   sendUserMessage?: (
     content: Array<{ type: string; text?: string; data?: string; mediaType?: string }>,
@@ -200,6 +209,39 @@ export default function (pi: PiHost): void {
   let promptCount = 0;
   let controlServer: ControlServer | null = null;
   let latestCtx: ExtensionContextView | null = null;
+  let pendingPhoneAnswer: ((text: string) => void) | null = null;
+
+  // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
+  // tools de Pi gana la última extensión cargada, así que esto gobierna solo
+  // cuando pi-session-sync carga después; si no, quedan las originales y el
+  // teléfono conserva el borrador como vía de respuesta. Sin registerTool
+  // (hosts viejos) no se registra nada.
+  const askTools = createAskTools({
+        emitBlocked: (toolName, active) => {
+          try {
+            pi.events?.emit?.(
+              toolName === "ask_user_choice"
+                ? "gentle-pi:ask-user-choice:blocked"
+                : "gentle-pi:ask-user-question:blocked",
+              { active }
+            );
+          } catch {}
+        },
+        hasPhoneChannel: () => controlServer !== null,
+        waitForPhoneAnswer: () =>
+          new Promise<string>((resolve) => {
+            pendingPhoneAnswer = resolve;
+          })
+  });
+  if (typeof pi.registerTool === "function") {
+    try {
+      for (const tool of askTools) {
+        pi.registerTool(tool);
+      }
+    } catch {
+      // Registrar el wrapper nunca debe impedir cargar la extensión.
+    }
+  }
 
   const STREAM_DEBOUNCE_MS = 250;
   const streamQueue: unknown[] = [];
@@ -340,6 +382,11 @@ export default function (pi: PiHost): void {
             // (la tool bloqueada de gentle-pi, cuando exponga el hook de
             // respuesta externa) resuelve su prompt pendiente con este texto.
             pi.events.emit("gentle-pi:external-answer", { text: answerText });
+            if (pendingPhoneAnswer) {
+              const resolve = pendingPhoneAnswer;
+              pendingPhoneAnswer = null;
+              resolve(answerText);
+            }
             return true;
           }
           if (command === "compact") {
@@ -365,6 +412,25 @@ export default function (pi: PiHost): void {
 
     const sessionModels = collectSessionModels(ctx);
     const sessionCommands = collectSessionCommands(ctx);
+    let askWrapper: boolean | undefined;
+    try {
+      // El registro de tools lo gana la última extensión cargada: si otra
+      // pisó nuestras definiciones ask_*, se re-registran acá (session_start
+      // va antes del primer turno) para que el teléfono pueda responder.
+      // Si el host no acepta registro tardío, el diagnóstico lo dice.
+      const effectiveNow = () =>
+        pi.getAllTools?.().find((tool) => tool.name === "ask_user_choice");
+      const oursNow = (effectiveNow()?.sourceInfo?.path ?? "").includes("pi-session-sync");
+      if (!oursNow && typeof pi.registerTool === "function") {
+        for (const tool of askTools) pi.registerTool(tool);
+      }
+      const effective = effectiveNow();
+      if (effective) {
+        askWrapper = (effective.sourceInfo?.path ?? "").includes("pi-session-sync");
+      }
+    } catch {
+      askWrapper = undefined;
+    }
     state.startSession({
       sessionId,
       name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
@@ -376,6 +442,7 @@ export default function (pi: PiHost): void {
       approvals: [],
       ...(sessionModels ? { models: sessionModels } : {}),
       ...(sessionCommands ? { commands: sessionCommands } : {}),
+      ...(askWrapper !== undefined ? { askWrapper } : {}),
       ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
     // «starting» describe el arranque, no lo que publica una sesión ya de pie:
