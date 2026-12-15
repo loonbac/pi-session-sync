@@ -363,6 +363,9 @@ function App() {
           provider={selected.provider}
           model={selected.model}
           models={selected.models}
+          peerSessions={allSessions
+            .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
+            .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
           source={selected.source}
           reachable={selected.reachable}
         />

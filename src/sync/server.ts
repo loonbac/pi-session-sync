@@ -1,8 +1,8 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
@@ -218,7 +218,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // whether it would need auth: without a shell it is a 404 either way.
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
-      (req.method === "GET" && (path === "/sessions" || path === "/thread")) ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -258,6 +258,100 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       });
       const body = JSON.stringify({ sessions, subagents: subagentCount() });
       res.writeHead(200, { "content-type": "application/json" }).end(body);
+      return;
+    }
+
+    if (path === "/files") {
+      // Fuentes @ (T4): nombres del proyecto de UNA sesión, siempre dentro
+      // de su cwd. La contención se verifica dos veces —léxica y con
+      // realpath— para que ni `../`, ni absolutos, ni symlinks que escapan
+      // puedan listar fuera del proyecto (R3).
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const sessionId = query.get("sessionId") ?? "";
+      if (!sessionId) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "missing_session" }));
+        return;
+      }
+      const cwd = registry.cwdOf(sessionId);
+      if (cwd === null) {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      let cwdReal: string;
+      try {
+        cwdReal = realpathSync(cwd);
+      } catch {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "cwd_unavailable" }));
+        return;
+      }
+      const requested = query.get("path") ?? "";
+      if (requested.length > 1024 || isAbsolute(requested)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "outside_project" }));
+        return;
+      }
+      const within = (target: string): boolean =>
+        target === cwdReal || target.startsWith(cwdReal + sep);
+      const candidate = resolve(cwdReal, requested);
+      if (!within(candidate)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "outside_project" }));
+        return;
+      }
+      let targetReal: string;
+      try {
+        targetReal = realpathSync(candidate);
+      } catch {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      if (!within(targetReal)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "outside_project" }));
+        return;
+      }
+      const toPosix = (value: string): string => value.split(sep).join("/");
+      const relOf = (target: string): string => toPosix(relative(cwdReal, target));
+      interface FileEntry { name: string; path: string; type: "dir" | "file" }
+      const skipped = new Set([".git", "node_modules"]);
+      let entries: FileEntry[] = [];
+      try {
+        const stat = statSync(targetReal);
+        if (stat.isFile()) {
+          const rel = relOf(targetReal);
+          entries = [{ name: basename(rel), path: rel, type: "file" }];
+        } else if (stat.isDirectory()) {
+          const found: FileEntry[] = [];
+          for (const dirent of readdirSync(targetReal, { withFileTypes: true })) {
+            if (skipped.has(dirent.name)) continue;
+            const lexical = resolve(targetReal, dirent.name);
+            let real: string;
+            try {
+              real = realpathSync(lexical);
+            } catch {
+              continue;
+            }
+            if (!within(real)) continue;
+            let kind: "dir" | "file";
+            try {
+              const entryStat = statSync(real);
+              if (entryStat.isDirectory()) kind = "dir";
+              else if (entryStat.isFile()) kind = "file";
+              else continue;
+            } catch {
+              continue;
+            }
+            found.push({ name: dirent.name, path: relOf(lexical), type: kind });
+          }
+          found.sort((a, b) =>
+            a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1
+          );
+          entries = found.slice(0, 200);
+        }
+      } catch {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ sessionId, path: relOf(targetReal), entries }));
       return;
     }
 

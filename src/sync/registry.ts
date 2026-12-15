@@ -18,6 +18,8 @@ export interface SessionRegistry {
   has(sessionId: string): boolean;
   /** The session's own control socket, or null when it never published one. */
   controlEndpoint(sessionId: string): string | null;
+  /** The session's working directory while live, or null when unknown. */
+  cwdOf(sessionId: string): string | null;
   retire(sessionId: string): void;
   aggregate(): SessionAggregate;
   getLivePartial(sessionId: string): LivePartial | undefined;
@@ -70,6 +72,10 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
     controlEndpoint(sessionId: string): string | null {
       prune();
       return live.get(sessionId)?.control?.endpoint ?? null;
+    },
+    cwdOf(sessionId: string): string | null {
+      prune();
+      return live.get(sessionId)?.cwd ?? null;
     },
     retire(sessionId: string): void {
       live.delete(sessionId);

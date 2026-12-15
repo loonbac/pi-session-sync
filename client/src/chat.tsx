@@ -115,6 +115,7 @@ export default function ChatView({
   provider,
   model,
   models,
+  peerSessions,
   source,
   reachable
 }: {
@@ -127,6 +128,7 @@ export default function ChatView({
   provider?: string;
   model?: string;
   models?: Array<{ provider: string; id: string; name?: string }>;
+  peerSessions?: Array<{ sessionId: string; name: string }>;
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
 }) {
@@ -142,6 +144,10 @@ export default function ChatView({
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [filesPath, setFilesPath] = useState("");
+  const [fileEntries, setFileEntries] = useState<Array<{ name: string; path: string; type: "dir" | "file" }>>([]);
+  const [filesError, setFilesError] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
   const [dictating, setDictating] = useState(false);
@@ -421,6 +427,34 @@ export default function ChatView({
     };
   }, []);
 
+  // Fuentes @ (T4): al abrir el panel se listan los archivos del proyecto
+  // de ESTA sesión (GET /files acotado a su cwd en el daemon); navegar una
+  // carpeta vuelve a pedir. Nada se cachea entre aperturas.
+  useEffect(() => {
+    if (!sourcesOpen) return;
+    let cancelled = false;
+    fetch(`./files?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(filesPath)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`files ${response.status}`);
+        return (await response.json()) as { entries?: Array<{ name: string; path: string; type: "dir" | "file" }> };
+      })
+      .then((body) => {
+        if (cancelled) return;
+        setFileEntries(body.entries ?? []);
+        setFilesError(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFileEntries([]);
+        setFilesError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourcesOpen, filesPath, sessionId, token]);
+
   const send = async () => {
     if (!isReachable) return;
     const text = draft.trim();
@@ -697,6 +731,86 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              aria-label="Fuentes @"
+              aria-expanded={sourcesOpen}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => {
+                setFilesPath("");
+                setSourcesOpen((open) => !open);
+              }}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-field text-base text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+            >
+              <span aria-hidden="true">@</span>
+            </button>
+            {sourcesOpen && (
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-card border border-black/10 bg-white p-2 shadow-xl">
+                <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Sesiones abiertas</p>
+                {(peerSessions ?? []).length === 0 ? (
+                  <p className="px-2 py-1 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
+                ) : (
+                  (peerSessions ?? []).map((peer) => (
+                    <button
+                      key={peer.sessionId}
+                      type="button"
+                      onClick={() => {
+                        setDraft((previous) => appendTranscript(previous, `@${peer.name}`));
+                        setSourcesOpen(false);
+                      }}
+                      className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                    >
+                      @{peer.name}
+                    </button>
+                  ))
+                )}
+                <p className="px-2 pt-2 text-[11px] font-medium tracking-wide text-ink-3 uppercase">
+                  Archivos{filesPath ? ` · ${filesPath}` : ""}
+                </p>
+                {filesPath && (
+                  <button
+                    type="button"
+                    onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))}
+                    className="block w-full rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink-2 enabled:active:bg-field"
+                  >
+                    ← arriba
+                  </button>
+                )}
+                {filesError ? (
+                  <p className="px-2 py-1 text-[13px] text-ink-3">no se pudieron listar los archivos de esta sesión</p>
+                ) : (
+                  fileEntries.map((entry) =>
+                    entry.type === "dir" ? (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        onClick={() => setFilesPath(entry.path)}
+                        className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                      >
+                        {entry.name}/
+                      </button>
+                    ) : (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        onClick={() => {
+                          setDraft((previous) => appendTranscript(previous, `@${entry.path}`));
+                          setSourcesOpen(false);
+                        }}
+                        className="block w-full truncate rounded-[10px] px-2 py-1.5 text-left text-[13px] text-ink enabled:active:bg-field"
+                      >
+                        {entry.name}
+                      </button>
+                    )
+                  )
+                )}
+              </div>
+            )}
+          </div>
           {(models?.length ?? 0) > 0 && (
             <div className="relative shrink-0">
               <button
