@@ -83,6 +83,7 @@ function makeHarness(over: { getAllTools?: () => unknown[]; onRegisterTool?: (to
     tools,
     emitted,
     published,
+    handlers,
     startSession,
     sendAnswerFrame,
     restore: () => {
@@ -99,9 +100,11 @@ const CHOICE_PARAMS = {
   ]
 };
 
-test("registra ask_user_choice y ask_user_question con sus schemas", async () => {
+test("registra ask_user_choice y ask_user_question con sus schemas (en session_start, solo si no existen)", async () => {
   const h = makeHarness();
   try {
+    assert.equal(h.tools.has("ask_user_choice"), false, "al cargar no registra: Pi rechaza duplicados y la otra extensión ni cargaría");
+    await h.startSession();
     const choice = h.tools.get("ask_user_choice");
     const question = h.tools.get("ask_user_question");
     assert.ok(choice, "ask_user_choice registrada");
@@ -270,6 +273,8 @@ test("question: el teléfono gana la carrera y su línea se convierte en respues
 test("sin UI ni control, choice no está disponible (paridad con el original)", async () => {
   const h = makeHarness();
   try {
+    await h.startSession();
+    await h.handlers.get("session_shutdown")?.({}, {});
     const tool = h.tools.get("ask_user_choice")!;
     await assert.rejects(
       tool.execute("t7", CHOICE_PARAMS, undefined, undefined, { ui: {} }),
@@ -300,8 +305,8 @@ test("sin UI ni control, choice no está disponible (paridad con el original)", 
   }
 });
 
-test("si otra extensión cargó después, session_start re-registra el wrapper y askWrapper lo refleja", async () => {
-  let winner = "ours";
+test("con gentle-pi presente no registra nada ni lo desplaza: askWrapper=false y sus tools quedan intactas", async () => {
+  let winner = "gentle-pi";
   const h = makeHarness({
     onRegisterTool: (tool) => {
       if (tool.name === "ask_user_choice") winner = "ours";
@@ -320,10 +325,71 @@ test("si otra extensión cargó después, session_start re-registra el wrapper y
     ]
   });
   try {
-    winner = "gentle-pi"; // una extensión posterior pisó nuestro registro
     await h.startSession();
+    assert.equal(h.tools.has("ask_user_choice"), false, "no se registró el wrapper sobre las de gentle-pi");
     const withFlag = h.published.find((p) => "askWrapper" in p);
-    assert.equal(withFlag?.askWrapper, true, "tras re-registrar en session_start el wrapper vuelve a gobernar");
+    assert.equal(withFlag?.askWrapper, false);
+  } finally {
+    h.restore();
+  }
+});
+
+test("sin ask_user_choice vigente, session_start registra el wrapper y askWrapper pasa a true", async () => {
+  let winner = "none";
+  const h = makeHarness({
+    onRegisterTool: (tool) => {
+      if (tool.name === "ask_user_choice") winner = "ours";
+    },
+    getAllTools: () =>
+      winner === "ours"
+        ? [
+            {
+              name: "ask_user_choice",
+              sourceInfo: {
+                path: "/home/loonbac/Proyectos/pi-session-sync/src/extension/index.ts",
+                source: "extension"
+              }
+            }
+          ]
+        : []
+  });
+  try {
+    await h.startSession();
+    assert.equal(h.tools.has("ask_user_choice"), true);
+    const withFlag = h.published.find((p) => "askWrapper" in p);
+    assert.equal(withFlag?.askWrapper, true);
+  } finally {
+    h.restore();
+  }
+});
+
+test("si getAllTools falla al inicio, el diagnóstico y el catálogo se resuelven en publishes posteriores", async () => {
+  let calls = 0;
+  const h = makeHarness({
+    getAllTools: () => {
+      calls += 1;
+      if (calls <= 1) throw new Error("runtime not bound yet");
+      return [
+        {
+          name: "ask_user_choice",
+          sourceInfo: {
+            path: "/home/loonbac/.pi/agent/npm/node_modules/gentle-pi/extensions/ask-user-choice.ts",
+            source: "extension"
+          }
+        }
+      ];
+    }
+  });
+  try {
+    await h.startSession();
+    const first = h.published.find((p) => "askWrapper" in p);
+    assert.equal(first?.askWrapper, false, "el reintento en el primer publish ya resuelve el diagnóstico");
+    await h.handlers.get("agent_start")?.(
+      {},
+      { scopedModels: [{ model: { provider: "p", id: "m9" } }] }
+    );
+    const withModels = h.published.find((p) => Array.isArray(p.models));
+    assert.deepEqual(withModels?.models, [{ provider: "p", id: "m9" }]);
   } finally {
     h.restore();
   }
