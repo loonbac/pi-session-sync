@@ -205,6 +205,7 @@ export default function (pi: PiHost): void {
   const state = new SessionState();
   let sessionId = "";
   let lastPublishedKey: string | null = null;
+  let catalogRefreshAttempts = 0;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let promptCount = 0;
   let controlServer: ControlServer | null = null;
@@ -233,15 +234,13 @@ export default function (pi: PiHost): void {
             pendingPhoneAnswer = resolve;
           })
   });
-  if (typeof pi.registerTool === "function") {
-    try {
-      for (const tool of askTools) {
-        pi.registerTool(tool);
-      }
-    } catch {
-      // Registrar el wrapper nunca debe impedir cargar la extensión.
-    }
-  }
+  // OJO: no registrar acá. Pi rechaza la segunda definición de una tool con
+  // error de conflicto y la extensión que pierde ni siquiera carga: como
+  // gentle-pi carga después que pi-session-sync en el settings real, sus
+  // ask_* fallaban al cargar en toda sesión nueva (verificado en vivo).
+  // El registro ocurre en session_start y solo si no hay definición vigente
+  // (gentle-pi ausente): con gentle-pi presente mandan sus tools intactas.
+  void askTools;
 
   const STREAM_DEBOUNCE_MS = 250;
   const streamQueue: unknown[] = [];
@@ -282,6 +281,27 @@ export default function (pi: PiHost): void {
   };
 
   const publishCurrent = async (options: { force?: boolean } = {}): Promise<void> => {
+    // En algunos hosts getAllTools/scopedModels no están disponibles en el
+    // instante de session_start: se reintentan en los primeros publishes
+    // (tope 20) hasta que el diagnóstico y el catálogo queden resueltos.
+    if (catalogRefreshAttempts < 20) {
+      catalogRefreshAttempts += 1;
+      try {
+        const current = state.view();
+        if (current.askWrapper === undefined) {
+          const effective = pi.getAllTools?.().find((tool) => tool.name === "ask_user_choice");
+          if (effective) {
+            state.update({
+              askWrapper: (effective.sourceInfo?.path ?? "").includes("pi-session-sync")
+            });
+          }
+        }
+        if (current.models === undefined && latestCtx) {
+          const models = collectSessionModels(latestCtx);
+          if (models) state.update({ models });
+        }
+      } catch {}
+    }
     const payload = state.view();
     const key = JSON.stringify(payload);
     if (key === lastPublishedKey && !options.force) return;
@@ -414,14 +434,9 @@ export default function (pi: PiHost): void {
     const sessionCommands = collectSessionCommands(ctx);
     let askWrapper: boolean | undefined;
     try {
-      // El registro de tools lo gana la última extensión cargada: si otra
-      // pisó nuestras definiciones ask_*, se re-registran acá (session_start
-      // va antes del primer turno) para que el teléfono pueda responder.
-      // Si el host no acepta registro tardío, el diagnóstico lo dice.
       const effectiveNow = () =>
         pi.getAllTools?.().find((tool) => tool.name === "ask_user_choice");
-      const oursNow = (effectiveNow()?.sourceInfo?.path ?? "").includes("pi-session-sync");
-      if (!oursNow && typeof pi.registerTool === "function") {
+      if (!effectiveNow() && typeof pi.registerTool === "function") {
         for (const tool of askTools) pi.registerTool(tool);
       }
       const effective = effectiveNow();
