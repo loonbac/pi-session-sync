@@ -1,5 +1,52 @@
 import { resolveSyncConfig } from "../shared/config.js";
-import type { LivePartial, SessionActivity, SessionApproval, SessionPublish } from "../shared/types.js";
+import type {
+  LivePartial,
+  SessionActivity,
+  SessionApproval,
+  SessionModelInfo,
+  SessionPublish
+} from "../shared/types.js";
+
+/** Structural view of a Pi model as the extension reads it from its ctx. */
+export interface ModelLikeView {
+  provider: string;
+  id: string;
+  name?: string;
+}
+
+export interface ModelCatalogView {
+  scopedModels?: readonly { model: ModelLikeView }[];
+  modelRegistry?: {
+    getAll?: () => readonly ModelLikeView[];
+  };
+}
+
+/**
+ * The model catalog this session offers the phone (T3): the scoped set when
+ * the session has one, otherwise every available model. Undefined when the
+ * ctx exposes neither — the selector must not invent a list.
+ */
+export function collectSessionModels(view: ModelCatalogView): SessionModelInfo[] | undefined {
+  const source: readonly ModelLikeView[] =
+    view.scopedModels && view.scopedModels.length > 0
+      ? view.scopedModels.map((entry) => entry.model)
+      : (view.modelRegistry?.getAll?.() ?? []);
+  if (source.length === 0) return undefined;
+  const seen = new Set<string>();
+  const models: SessionModelInfo[] = [];
+  for (const model of source) {
+    if (!model || typeof model.provider !== "string" || typeof model.id !== "string") continue;
+    const key = `${model.provider}/${model.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    models.push(
+      typeof model.name === "string" && model.name.length > 0
+        ? { provider: model.provider, id: model.id, name: model.name }
+        : { provider: model.provider, id: model.id }
+    );
+  }
+  return models.length > 0 ? models : undefined;
+}
 
 /**
  * What this session looks like to the PWA.
@@ -66,6 +113,9 @@ export class SessionState {
     };
     if (this.snapshot.livePartial) {
       copy.livePartial = { ...this.snapshot.livePartial };
+    }
+    if (this.snapshot.models) {
+      copy.models = this.snapshot.models.map((model) => ({ ...model }));
     }
     return copy;
   }

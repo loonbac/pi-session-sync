@@ -219,7 +219,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
       (req.method === "GET" && (path === "/sessions" || path === "/thread")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort"));
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice("Bearer ".length)
@@ -423,6 +423,59 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             return;
           }
           forwardControl(endpoint, "abort").then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/model") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (
+            !isRecord(value) ||
+            typeof value.sessionId !== "string" ||
+            typeof value.provider !== "string" || value.provider.length === 0 || value.provider.length > 256 ||
+            typeof value.id !== "string" || value.id.length === 0 || value.id.length > 256
+          ) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          const model = { provider: value.provider, id: value.id };
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, "set-model", { model }).then(
             () => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
             },

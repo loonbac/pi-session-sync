@@ -112,6 +112,9 @@ export default function ChatView({
   approvals,
   token,
   onBack,
+  provider,
+  model,
+  models,
   source,
   reachable
 }: {
@@ -121,6 +124,9 @@ export default function ChatView({
   approvals: Array<{ summary: string; questions?: ApprovalQuestion[] }>;
   token: string;
   onBack: () => void;
+  provider?: string;
+  model?: string;
+  models?: Array<{ provider: string; id: string; name?: string }>;
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
 }) {
@@ -136,6 +142,8 @@ export default function ChatView({
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
   const [dictating, setDictating] = useState(false);
   const recognitionRef = useRef<DictationRecognition | null>(null);
   // El botón de dictar solo existe si el navegador reconoce voz (T2): sin
@@ -460,6 +468,27 @@ export default function ChatView({
     }
   };
 
+  /**
+   * Cambiar de modelo viaja por el canal de control de la sesión (como
+   * detener): el daemon reenvía y la sesión aplica pi.setModel(). El
+   * selector solo existe si la sesión publicó su catálogo (models).
+   */
+  const switchModel = async (target: { provider: string; id: string }) => {
+    if (!isReachable || modelState === "switching") return;
+    setModelMenuOpen(false);
+    setModelState("switching");
+    try {
+      const response = await fetch("./model", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, provider: target.provider, id: target.id })
+      });
+      setModelState(response.ok ? "switched" : "failed");
+    } catch {
+      setModelState("failed");
+    }
+  };
+
   return (
     <div
       ref={rootRef}
@@ -632,6 +661,12 @@ export default function ChatView({
             {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
+        {(modelState === "switched" || modelState === "failed") && (
+          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+            {modelState === "switched" && "modelo cambiado en esta sesión"}
+            {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
+          </p>
+        )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="px-1 pb-1 text-[12px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
@@ -662,6 +697,52 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          {(models?.length ?? 0) > 0 && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label="Cambiar modelo"
+                aria-expanded={modelMenuOpen}
+                disabled={!isReachable}
+                onMouseDown={() => {
+                  if (isReachable) triggerPreLift();
+                }}
+                onClick={() => setModelMenuOpen((open) => !open)}
+                className="flex h-10 max-w-36 items-center gap-1 rounded-full bg-field px-3 text-[12px] text-ink-2 transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40"
+              >
+                <span className="truncate">{model ?? "modelo"}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {modelMenuOpen && (
+                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-64 w-64 overflow-y-auto rounded-card border border-black/10 bg-white p-1 shadow-xl">
+                  {(models ?? []).map((candidate) => {
+                    const isCurrent = candidate.provider === provider && candidate.id === model;
+                    return (
+                      <button
+                        key={`${candidate.provider}/${candidate.id}`}
+                        type="button"
+                        disabled={modelState === "switching"}
+                        onClick={() => void switchModel(candidate)}
+                        className="flex w-full items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left text-[13px] text-ink enabled:active:bg-field disabled:opacity-40"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate">{candidate.name ?? candidate.id}</span>
+                          <span className="block truncate text-[11px] text-ink-3">
+                            {candidate.provider}/{candidate.id}
+                          </span>
+                        </span>
+                        {isCurrent && (
+                          <span aria-label="modelo actual" className="shrink-0 text-ink-3">✓</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {dictationCtor !== null && (
             <button
               type="button"

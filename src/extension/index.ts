@@ -1,5 +1,5 @@
 import { resolveSyncConfig } from "../shared/config.js";
-import { SessionState } from "./state.js";
+import { collectSessionModels, SessionState, type ModelLikeView } from "./state.js";
 import { publishSession, retireSession } from "./transport.js";
 import { startControlServer, type ControlServer } from "./control-server.js";
 import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
@@ -20,11 +20,17 @@ interface SessionManagerView {
 interface ExtensionContextView {
   cwd: string;
   model?: { provider: string; id: string };
+  scopedModels?: readonly { model: ModelLikeView }[];
+  modelRegistry?: {
+    getAll?: () => readonly ModelLikeView[];
+    find?: (provider: string, modelId: string) => ModelLikeView | undefined;
+  };
   sessionManager: SessionManagerView;
   abort?: () => void | Promise<void>;
 }
 
 interface PiHost {
+  setModel?: (model: ModelLikeView) => Promise<boolean>;
   on(event: string, handler: (event: unknown, ctx: ExtensionContextView) => unknown): void;
   events: { on(channel: string, handler: (data: unknown) => void): () => void };
 }
@@ -262,13 +268,34 @@ export default function (pi: PiHost): void {
     try {
       controlServer = await startControlServer({
         sessionId,
-        onCommand: async (command) => {
+        onCommand: async (command, model) => {
           if (command === "abort") {
             if (typeof latestCtx?.abort === "function") {
               await latestCtx.abort();
               return true;
             }
             return { ok: false, error: "no_abort_handler" };
+          }
+          if (command === "set-model") {
+            if (!model) return { ok: false, error: "invalid_frame" };
+            const ctx = latestCtx;
+            const resolved =
+              ctx?.scopedModels?.find(
+                (entry) => entry.model.provider === model.provider && entry.model.id === model.id
+              )?.model ??
+              ctx?.modelRegistry?.find?.(model.provider, model.id) ??
+              ctx?.modelRegistry?.getAll?.().find(
+                (candidate) => candidate.provider === model.provider && candidate.id === model.id
+              );
+            if (!resolved) return { ok: false, error: "model_not_found" };
+            if (typeof pi.setModel !== "function") {
+              return { ok: false, error: "no_setmodel_handler" };
+            }
+            const applied = await pi.setModel(resolved);
+            if (!applied) return { ok: false, error: "model_unavailable" };
+            state.update({ provider: model.provider, model: model.id });
+            void publishCurrent({ force: true });
+            return true;
           }
           return { ok: false, error: "invalid_frame" };
         }
@@ -277,6 +304,7 @@ export default function (pi: PiHost): void {
       // Control server failure must never crash Pi
     }
 
+    const sessionModels = collectSessionModels(ctx);
     state.startSession({
       sessionId,
       name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
@@ -286,6 +314,7 @@ export default function (pi: PiHost): void {
       startedAt: Math.floor(Date.now() / 1000),
       lastPromptAtMs: Date.now(),
       approvals: [],
+      ...(sessionModels ? { models: sessionModels } : {}),
       ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
     // «starting» describe el arranque, no lo que publica una sesión ya de pie:
