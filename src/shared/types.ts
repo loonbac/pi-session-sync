@@ -92,6 +92,8 @@ export interface SessionPublish {
   models?: SessionModelInfo[];
   /** Slash commands this session offers (from ctx.getCommands()). Absent when it exposes none. */
   commands?: SessionCommandInfo[];
+  /** True when the effective ask_user_choice definition is this extension's wrapper (T7). */
+  askWrapper?: boolean;
 }
 
 export interface SessionSnapshot extends SessionPublish {
