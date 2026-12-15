@@ -9,6 +9,43 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
+export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer";
+
+export interface ControlRequestFrame {
+  version: 1;
+  kind: "control";
+  id: string;
+  command: ControlCommand;
+  /** Only for set-model: the model to switch this session to. */
+  model?: { provider: string; id: string };
+  /** Only for send-image: base64 image plus an optional caption. */
+  image?: { mediaType: string; data: string; text?: string };
+  /** Only for answer: the phone's response to the session's pending prompt. */
+  text?: string;
+}
+
+/** One slash command the session itself offers (extension/prompt/skill), as published to the PWA. */
+export interface SessionCommandInfo {
+  name: string;
+  description?: string;
+  source: string;
+}
+
+/** One model the session can switch to, as published to the PWA. */
+export interface SessionModelInfo {
+  provider: string;
+  id: string;
+  name?: string;
+}
+
+export interface ControlResponseFrame {
+  version: 1;
+  kind: "control-result";
+  id: string;
+  ok: boolean;
+  error?: string;
+}
+
 export interface ApprovalQuestionPayload {
   q: string;
   type: "radio" | "check";
@@ -49,6 +86,14 @@ export interface SessionPublish {
   lastPromptAtMs?: number;
   /** Live in-progress text delta from provider streaming. */
   livePartial?: LivePartial;
+  /** Control channel endpoint for out-of-band commands like abort. */
+  control?: { endpoint: string };
+  /** Models this session can switch to (scoped set, else the full registry). Absent when the session exposes none. */
+  models?: SessionModelInfo[];
+  /** Slash commands this session offers (from ctx.getCommands()). Absent when it exposes none. */
+  commands?: SessionCommandInfo[];
+  /** True when the effective ask_user_choice definition is this extension's wrapper (T7). */
+  askWrapper?: boolean;
 }
 
 export interface SessionSnapshot extends SessionPublish {

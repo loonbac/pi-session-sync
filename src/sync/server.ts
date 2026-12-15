@@ -1,13 +1,13 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
 import { discoverSessions } from "./registry.js";
-import { defaultPresenceDirectory, ForwardError, forwardMessage } from "./forward.js";
+import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { resolveSyncConfig } from "../shared/config.js";
 
 export interface SyncServerOptions {
@@ -88,9 +88,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * is a 400, never a session with invented defaults. `lastPromptAtMs` is the only
  * optional field because older senders predate the foreground signal.
  */
+/**
+ * A control endpoint is a filesystem capability: a unix socket the session
+ * itself created, with a random token in its filename. Since only a holder of
+ * the device token can publish at all, the point of this validation is not to
+ * distrust the publisher but to keep a malformed or outdated payload from
+ * sending the daemon to an arbitrary path (an ssh agent socket, a database
+ * socket). So what is checked is the file itself: it must be a socket, and it
+ * must belong to this user.
+ *
+ * Validating by a prefix of `tmpdir()` instead tied the channel to each
+ * process's environment — the daemon inherits TMPDIR from the shell that
+ * launched it while Pi has none — so every legitimate endpoint was discarded
+ * and the channel silently degraded to "no-control-channel".
+ */
+function parseControlEndpoint(value: unknown): { endpoint: string } | null {
+  if (!isRecord(value)) return null;
+  const endpoint = value.endpoint;
+  if (typeof endpoint !== "string" || endpoint.length === 0) return null;
+  if (!endpoint.startsWith("/") || !endpoint.endsWith(".sock")) return null;
+  if (endpoint.length > 100) return null; // sockaddr_un holds 108 bytes with the NUL
+  try {
+    const stats = lstatSync(endpoint);
+    if (!stats.isSocket()) return null;
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    if (uid !== null && stats.uid !== uid) return null;
+  } catch {
+    // Un endpoint que todavía no existe se descarta: el próximo latido lo trae.
+    return null;
+  }
+  return { endpoint };
+}
+
 function parsePublish(value: unknown): SessionPublish | null {
   if (!isRecord(value)) return null;
-  const { app, sessionId, name, cwd, provider, model, activity, startedAt, approvals, lastPromptAtMs, livePartial } = value;
+  const { app, sessionId, name, cwd, provider, model, activity, startedAt, approvals, lastPromptAtMs, livePartial, control: rawControl } = value;
   if (app !== "pi-session-sync") return null;
   if (typeof sessionId !== "string" || sessionId.length < 1) return null;
   if (typeof name !== "string" || typeof cwd !== "string") return null;
@@ -99,6 +131,7 @@ function parsePublish(value: unknown): SessionPublish | null {
   if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
   if (!Array.isArray(approvals)) return null;
   if (lastPromptAtMs !== undefined && (typeof lastPromptAtMs !== "number" || !Number.isFinite(lastPromptAtMs))) return null;
+  const control = rawControl === undefined ? null : parseControlEndpoint(rawControl);
   if (
     livePartial !== undefined &&
     (!isRecord(livePartial) ||
@@ -125,6 +158,7 @@ function parsePublish(value: unknown): SessionPublish | null {
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;
+  if (control) clean.control = control;
   if (livePartial !== undefined) {
     clean.livePartial = {
       text: (livePartial as Record<string, unknown>).text as string,
@@ -184,8 +218,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // whether it would need auth: without a shell it is a 404 either way.
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
-      (req.method === "GET" && (path === "/sessions" || path === "/thread")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice("Bearer ".length)
@@ -227,6 +261,100 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
+    if (path === "/files") {
+      // Fuentes @ (T4): nombres del proyecto de UNA sesión, siempre dentro
+      // de su cwd. La contención se verifica dos veces —léxica y con
+      // realpath— para que ni `../`, ni absolutos, ni symlinks que escapan
+      // puedan listar fuera del proyecto (R3).
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const sessionId = query.get("sessionId") ?? "";
+      if (!sessionId) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "missing_session" }));
+        return;
+      }
+      const cwd = registry.cwdOf(sessionId);
+      if (cwd === null) {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      let cwdReal: string;
+      try {
+        cwdReal = realpathSync(cwd);
+      } catch {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "cwd_unavailable" }));
+        return;
+      }
+      const requested = query.get("path") ?? "";
+      if (requested.length > 1024 || isAbsolute(requested)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "outside_project" }));
+        return;
+      }
+      const within = (target: string): boolean =>
+        target === cwdReal || target.startsWith(cwdReal + sep);
+      const candidate = resolve(cwdReal, requested);
+      if (!within(candidate)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "outside_project" }));
+        return;
+      }
+      let targetReal: string;
+      try {
+        targetReal = realpathSync(candidate);
+      } catch {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      if (!within(targetReal)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "outside_project" }));
+        return;
+      }
+      const toPosix = (value: string): string => value.split(sep).join("/");
+      const relOf = (target: string): string => toPosix(relative(cwdReal, target));
+      interface FileEntry { name: string; path: string; type: "dir" | "file" }
+      const skipped = new Set([".git", "node_modules"]);
+      let entries: FileEntry[] = [];
+      try {
+        const stat = statSync(targetReal);
+        if (stat.isFile()) {
+          const rel = relOf(targetReal);
+          entries = [{ name: basename(rel), path: rel, type: "file" }];
+        } else if (stat.isDirectory()) {
+          const found: FileEntry[] = [];
+          for (const dirent of readdirSync(targetReal, { withFileTypes: true })) {
+            if (skipped.has(dirent.name)) continue;
+            const lexical = resolve(targetReal, dirent.name);
+            let real: string;
+            try {
+              real = realpathSync(lexical);
+            } catch {
+              continue;
+            }
+            if (!within(real)) continue;
+            let kind: "dir" | "file";
+            try {
+              const entryStat = statSync(real);
+              if (entryStat.isDirectory()) kind = "dir";
+              else if (entryStat.isFile()) kind = "file";
+              else continue;
+            } catch {
+              continue;
+            }
+            found.push({ name: dirent.name, path: relOf(lexical), type: kind });
+          }
+          found.sort((a, b) =>
+            a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1
+          );
+          entries = found.slice(0, 200);
+        }
+      } catch {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ sessionId, path: relOf(targetReal), entries }));
+      return;
+    }
+
     if (path === "/thread") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;
       const sessionId = query.get("sessionId") ?? "";
@@ -243,12 +371,16 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       }
       const partial = registry.getLivePartial?.(sessionId);
       if (partial && partial.text) {
+        const session = registry.aggregate().sessions.find((s) => s.sessionId === sessionId);
+        const isExplicitlyIdle = session && (session.activity === "idle" || session.activity === "error");
         const allEntries = readThreadEntries(sessionsDir, sessionId);
+        const lastEntry = allEntries && allEntries.length > 0 ? allEntries[allEntries.length - 1] : null;
+        const alreadyCommitted = lastEntry && lastEntry.role === "assistant" && lastEntry.text === partial.text;
         const hasLaterComplete = (allEntries ?? []).some((entry) => {
           const entryTime = Date.parse(entry.timestamp);
           return Number.isFinite(entryTime) && entryTime >= partial.updatedAtMs;
         });
-        if (!hasLaterComplete) {
+        if (!isExplicitlyIdle && !alreadyCommitted && !hasLaterComplete) {
           entries.push({
             id: `live-${sessionId}`,
             role: "assistant",
@@ -343,6 +475,273 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                 code === "not_found" ? 404
                 : code === "empty" || code === "too_large" ? 400
                 : code === "connect_timeout" || code === "ack_timeout" ? 504
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/abort") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (!isRecord(value) || typeof value.sessionId !== "string") {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          // Tres desenlaces distintos, y cada uno dice la verdad: la sesión no
+          // existe, existe pero no tiene canal (todavía no recargó su extensión),
+          // o el canal contestó.
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, "abort").then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/compact" || path === "/reload") {
+      const command = path === "/compact" ? "compact" : "reload";
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (!isRecord(value) || typeof value.sessionId !== "string") {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, command).then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/answer") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (
+            !isRecord(value) ||
+            typeof value.sessionId !== "string" ||
+            typeof value.text !== "string" ||
+            value.text.trim().length === 0 ||
+            value.text.length > 8192
+          ) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          const answerText = value.text;
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, "answer", { text: answerText }).then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/image") {
+      const IMAGE_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (
+            !isRecord(value) ||
+            typeof value.sessionId !== "string" ||
+            typeof value.mediaType !== "string" ||
+            !IMAGE_MEDIA_TYPES.has(value.mediaType) ||
+            typeof value.data !== "string" ||
+            value.data.length === 0 ||
+            value.data.length > 900_000 ||
+            (value.text !== undefined && (typeof value.text !== "string" || value.text.length > 8192))
+          ) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          const image = {
+            mediaType: value.mediaType,
+            data: value.data,
+            ...(typeof value.text === "string" && value.text.length > 0 ? { text: value.text } : {})
+          };
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, "send-image", { image }).then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
+                : 502;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+            }
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
+    if (path === "/model") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (
+            !isRecord(value) ||
+            typeof value.sessionId !== "string" ||
+            typeof value.provider !== "string" || value.provider.length === 0 || value.provider.length > 256 ||
+            typeof value.id !== "string" || value.id.length === 0 || value.id.length > 256
+          ) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          const model = { provider: value.provider, id: value.id };
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const endpoint = registry.controlEndpoint(wanted);
+          if (!endpoint) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          forwardControl(endpoint, "set-model", { model }).then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+            },
+            (error: unknown) => {
+              const code = error instanceof ControlError ? error.code : "io_error";
+              const status =
+                code === "timeout" ? 504
+                : code === "no_socket" ? 503
                 : 502;
               res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
             }

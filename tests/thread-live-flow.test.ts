@@ -146,3 +146,63 @@ test("cuando el completo llega, el vivo se retira sin duplicar", async () => {
     );
   });
 });
+
+test("sesión idle o que publica sin livePartial no deja vivo fantasma en /thread", async () => {
+  await boot(async ({ base, dir }) => {
+    // 1. Sesión estaba pensando y transmitiendo
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        app: "pi-session-sync",
+        sessionId: SESSION_ID,
+        name: "demo",
+        cwd: "/tmp",
+        provider: "demo",
+        model: "demo",
+        activity: "thinking",
+        startedAt: 1792193670,
+        approvals: [],
+        livePartial: { text: "mensaje que terminó de responder", updatedAtMs: Date.parse("2026-10-16T16:00:15.000Z") }
+      })
+    });
+
+    // Transcript escribió el mensaje asistente con un timestamp ligeramente anterior o igual
+    appendFileSync(
+      join(dir, "proj", `2026-10-16T16-00-00-000Z_${SESSION_ID}.jsonl`),
+      JSON.stringify({
+        type: "message",
+        id: "m2",
+        timestamp: "2026-10-16T16:00:14.500Z", // Timestamp en transcript anterior a updatedAtMs
+        message: { role: "assistant", content: [{ type: "text", text: "mensaje que terminó de responder" }] }
+      }) + "\n"
+    );
+
+    // 2. La sesión pasa a idle y publica sin livePartial
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        app: "pi-session-sync",
+        sessionId: SESSION_ID,
+        name: "demo",
+        cwd: "/tmp",
+        provider: "demo",
+        model: "demo",
+        activity: "idle",
+        startedAt: 1792193670,
+        approvals: []
+      })
+    });
+
+    // Al pedir /thread, NO debe haber ningún parcial fantasma
+    const entries = await thread(base);
+    const partials = entries.filter((e) => e.partial === true);
+    assert.equal(
+      partials.length,
+      0,
+      "una sesión en reposo (idle) o que publicó sin livePartial nunca debe devolver un vivo fantasma"
+    );
+  });
+});
+

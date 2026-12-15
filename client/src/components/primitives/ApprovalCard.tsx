@@ -143,7 +143,7 @@ export function toggleAnswer(
 export type ApprovalCardProps = {
   questions: ApprovalQuestion[];
   labels?: Partial<ApprovalLabels>;
-  onSubmitted?: (answers: Record<number, number[]>) => void;
+  onSubmitted?: (answers: Record<number, number[]>, custom: Record<number, string>) => void;
   onAnswerChange?: (questionIndex: number, answer: number[]) => void;
   resettable?: boolean;
   variant?: string;
@@ -212,7 +212,7 @@ export default function ApprovalCard({
   const send = () => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     setSent(true);
-    onSubmitted?.(answers);
+    onSubmitted?.(answers, custom);
   };
 
   const advance = () => {
