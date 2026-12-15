@@ -9,6 +9,12 @@ import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/App
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
+  appendTranscript,
+  finalTranscript,
+  pickSpeechRecognition,
+  type DictationRecognition
+} from "./lib/dictation";
+import {
   getPollIntervalMs,
   isSessionActive,
   partitionThreadEntries,
@@ -130,6 +136,14 @@ export default function ChatView({
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
+  const [dictating, setDictating] = useState(false);
+  const recognitionRef = useRef<DictationRecognition | null>(null);
+  // El botón de dictar solo existe si el navegador reconoce voz (T2): sin
+  // SpeechRecognition el control no se monta en vez de quedar muerto.
+  const dictationCtor = useMemo(
+    () => (typeof window === "undefined" ? null : pickSpeechRecognition(window)),
+    []
+  );
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -340,10 +354,70 @@ export default function ChatView({
     };
   }, [isWorking, hasPartial]);
 
+  const stopDictation = useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    setDictating(false);
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch {
+        // El reconocimiento ya había terminado.
+      }
+    }
+  }, []);
+
+  // Un solo disparo por pulsación: el resultado final cae en el borrador y
+  // el reconocimiento se cierra solo (continuous=false). Nada provisorio
+  // pinta en el textarea; lo que se anexa es lo que el usuario dictó.
+  const toggleDictation = () => {
+    if (dictating) {
+      stopDictation();
+      return;
+    }
+    if (!dictationCtor || !isReachable) return;
+    const recognition = new dictationCtor();
+    recognition.lang = document.documentElement.lang || "es";
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      const text = finalTranscript(event.results);
+      if (text) setDraft((previous) => appendTranscript(previous, text));
+    };
+    const cleanup = () => {
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+      setDictating(false);
+    };
+    recognition.onerror = cleanup;
+    recognition.onend = cleanup;
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+      setDictating(true);
+    } catch {
+      cleanup();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      const recognition = recognitionRef.current;
+      recognitionRef.current = null;
+      if (recognition) {
+        try {
+          recognition.stop();
+        } catch {
+          // El reconocimiento ya había terminado.
+        }
+      }
+    };
+  }, []);
+
   const send = async () => {
     if (!isReachable) return;
     const text = draft.trim();
     if (!text) return;
+    stopDictation();
     setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
     setDraft("");
     setSendState({ kind: "sending" });
@@ -588,6 +662,35 @@ export default function ChatView({
             }}
             className="max-h-28 min-h-10 flex-1 resize-none rounded-card bg-field px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
+          {dictationCtor !== null && (
+            <button
+              type="button"
+              aria-label={dictating ? "Detener dictado" : "Dictar"}
+              aria-pressed={dictating}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={toggleDictation}
+              className={`flex size-10 shrink-0 items-center justify-center rounded-full transition-[transform,opacity] duration-150 enabled:active:scale-95 disabled:opacity-40 ${dictating ? "bg-accent text-white" : "bg-field text-ink-2"}`}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <path d="M12 19v3" />
+              </svg>
+            </button>
+          )}
           {canStop && (
             <button
               type="button"
