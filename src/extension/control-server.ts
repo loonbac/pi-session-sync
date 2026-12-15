@@ -9,8 +9,21 @@ export type CommandHandlerResult = boolean | { ok: boolean; error?: string } | v
 
 export interface ControlServerOptions {
   sessionId: string;
-  onCommand: (command: ControlCommand) => Promise<CommandHandlerResult> | CommandHandlerResult;
+  onCommand: (
+    command: ControlCommand,
+    model?: { provider: string; id: string }
+  ) => Promise<CommandHandlerResult> | CommandHandlerResult;
   dir?: string;
+}
+
+const ADMITTED_COMMANDS: ReadonlySet<string> = new Set(["abort", "set-model"]);
+
+function validModelFrame(value: unknown): { provider: string; id: string } | null {
+  if (!isRecord(value)) return null;
+  const { provider, id } = value;
+  if (typeof provider !== "string" || provider.length === 0 || provider.length > 256) return null;
+  if (typeof id !== "string" || id.length === 0 || id.length > 256) return null;
+  return { provider, id };
 }
 
 export interface ControlServer {
@@ -112,13 +125,19 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         return;
       }
 
-      if (frame.command !== "abort") {
+      if (!ADMITTED_COMMANDS.has(frame.command)) {
+        reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "invalid_frame" });
+        return;
+      }
+
+      const model = validModelFrame(frame.model);
+      if (frame.command === "set-model" && model === null) {
         reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "invalid_frame" });
         return;
       }
 
       try {
-        const result = await onCommand(frame.command as ControlCommand);
+        const result = await onCommand(frame.command as ControlCommand, model ?? undefined);
         if (result === false) {
           reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "rejected" });
         } else if (isRecord(result) && result.ok === false) {

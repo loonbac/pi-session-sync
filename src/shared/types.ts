@@ -9,13 +9,22 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
-export type ControlCommand = "abort";
+export type ControlCommand = "abort" | "set-model";
 
 export interface ControlRequestFrame {
   version: 1;
   kind: "control";
   id: string;
   command: ControlCommand;
+  /** Only for set-model: the model to switch this session to. */
+  model?: { provider: string; id: string };
+}
+
+/** One model the session can switch to, as published to the PWA. */
+export interface SessionModelInfo {
+  provider: string;
+  id: string;
+  name?: string;
 }
 
 export interface ControlResponseFrame {
@@ -68,6 +77,8 @@ export interface SessionPublish {
   livePartial?: LivePartial;
   /** Control channel endpoint for out-of-band commands like abort. */
   control?: { endpoint: string };
+  /** Models this session can switch to (scoped set, else the full registry). Absent when the session exposes none. */
+  models?: SessionModelInfo[];
 }
 
 export interface SessionSnapshot extends SessionPublish {

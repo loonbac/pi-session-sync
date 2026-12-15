@@ -33,6 +33,7 @@ interface SessionSnapshot {
   activity: SessionActivity;
   startedAt: number;
   approvals: SessionApproval[];
+  models?: { provider: string; id: string; name?: string }[];
   source?: SessionSource;
   reachable?: boolean;
 }
@@ -359,6 +360,9 @@ function App() {
           approvals={selected.approvals}
           token={token}
           onBack={() => setSelectedId(null)}
+          provider={selected.provider}
+          model={selected.model}
+          models={selected.models}
           source={selected.source}
           reachable={selected.reachable}
         />
