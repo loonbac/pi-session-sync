@@ -70,7 +70,7 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
 }
 
 /** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
-function headerState(activity: string, source?: string, reachable?: boolean): string {
+export function headerState(activity: string, source?: string, reachable?: boolean): string {
   if (source === "transcript" || reachable === false) return "solo lectura";
   if (source === "attached") return "alcanzable (silenciosa)";
   if (activity === "unknown") return "";
@@ -746,6 +746,7 @@ export default function ChatView({
           {debugInfo}
         </div>
       )}
+      {!embedded && (
       <header className="flex min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
         {!embedded && (
           <button
@@ -776,6 +777,7 @@ export default function ChatView({
         </div>
         {!embedded && <ThemeToggle />}
       </header>
+      )}
 
       {approvals.length > 0 && (
         <div className="shrink-0 border-b border-line bg-surface px-3 py-2.5 sm:px-8" role="status">
