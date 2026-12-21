@@ -20,6 +20,7 @@ export interface ThreadTool {
   arguments: Record<string, unknown>;
   output?: string;
   isError?: boolean;
+  images?: ThreadImage[];
 }
 
 export interface ThreadEntry {
@@ -257,6 +258,8 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
           const rawOutput = toolResultText(message).trim();
           tool.output = rawOutput.length > MAX_TOOL_OUTPUT_CHARS ? `${rawOutput.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… (truncado)` : rawOutput;
           if (message.isError === true) tool.isError = true;
+          const images = blockImages(message.content);
+          if (images.length > 0) tool.images = images;
         }
         continue;
       }

@@ -21,16 +21,19 @@ export type ToolStep = {
   mono: boolean;
   detailMono: boolean;
   detail: ToolDetailLine[];
+  images?: Array<{ mediaType: string; data: string }>;
 };
 
 export default function ToolChips({
   steps,
   header,
   className,
+  onPreviewImage,
 }: {
   steps: ToolStep[];
   header?: string;
   className?: string;
+  onPreviewImage?: (image: { mediaType: string; data: string }) => void;
 }) {
   const [open, setOpen] = useState(true);
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
@@ -87,7 +90,26 @@ export default function ToolChips({
                   <div className="grid transition-[grid-template-rows,opacity] duration-300" style={{ gridTemplateRows: rowOpen ? "1fr" : "0fr", opacity: rowOpen ? 1 : 0 }}>
                     <div className="min-h-0 overflow-hidden">
                       <div className="mt-0.5 mb-1 ml-2 flex flex-col gap-0.5 border-l border-line py-0.5 pl-3.5">
-                        {row.detail.length === 0 ? (
+                        {row.images && row.images.length > 0 && (
+                          <div className="mb-1 flex flex-row flex-wrap gap-1.5">
+                            {row.images.map((image, imageIndex) => (
+                              <button
+                                key={imageIndex}
+                                type="button"
+                                onClick={() => onPreviewImage?.(image)}
+                                aria-label={`Ver imagen de la herramienta ${imageIndex + 1}`}
+                                className="overflow-hidden rounded-[6px] border border-line transition-opacity hover:opacity-85"
+                              >
+                                <img
+                                  src={`data:${image.mediaType};base64,${image.data}`}
+                                  alt={`Imagen de la herramienta ${imageIndex + 1}`}
+                                  className="size-16 object-cover"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {row.detail.length === 0 && (!row.images || row.images.length === 0) ? (
                           <span className="text-[14px] leading-[1.6] text-ink-3">sin salida</span>
                         ) : (
                           row.detail.map((line, i) => (
