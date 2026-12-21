@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupByProject, projectNameOf } from "../pwa/group.js";
+import { groupByProject, projectNameOf, sortGroupsByOpenTime } from "../pwa/group.js";
 
 function session(over = {}) {
   return {
@@ -43,4 +43,30 @@ test("sessions without a cwd fall back to their published name", () => {
   const groups = groupByProject([session({ sessionId: "a", cwd: "", name: "huerfana" })]);
   assert.equal(groups.length, 1);
   assert.equal(groups[0].name, "huerfana");
+});
+
+
+test("the rail order is static by session open time", () => {
+  const groups = sortGroupsByOpenTime(
+    groupByProject([
+      session({ sessionId: "late", cwd: "/p", startedAt: 300 }),
+      session({ sessionId: "early", cwd: "/p", startedAt: 100 }),
+      session({ sessionId: "mid", cwd: "/p", startedAt: 200 }),
+      session({ sessionId: "other", cwd: "/q", startedAt: 50 })
+    ])
+  );
+  assert.equal(groups[0].name, "q");
+  assert.equal(groups[1].name, "p");
+  assert.deepEqual(groups[1].sessions.map((s) => s.sessionId), ["early", "mid", "late"]);
+  // Re-shuffled input gives the same stable order.
+  const again = sortGroupsByOpenTime(
+    groupByProject([
+      session({ sessionId: "mid", cwd: "/p", startedAt: 200 }),
+      session({ sessionId: "late", cwd: "/p", startedAt: 300 }),
+      session({ sessionId: "other", cwd: "/q", startedAt: 50 }),
+      session({ sessionId: "early", cwd: "/p", startedAt: 100 })
+    ])
+  );
+  assert.deepEqual(again.map((g) => g.name), ["q", "p"]);
+  assert.deepEqual(again[1].sessions.map((s) => s.sessionId), ["early", "mid", "late"]);
 });

@@ -58,7 +58,7 @@ export interface ChatEntry {
   partial?: boolean;
   images?: Array<{ mediaType: string; data: string }>;
   command?: { label?: string; status?: string; exitCode?: number; outputPath?: string; command?: string };
-  tools?: Array<{ id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean }>;
+  tools?: Array<{ id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean; images?: Array<{ mediaType: string; data: string }> }>;
 }
 
 async function fetchThread(token: string, sessionId: string, since?: string): Promise<ChatEntry[]> {
@@ -144,7 +144,7 @@ function baseName(path: string): string {
   return clean.split("/").pop() || clean;
 }
 
-function toolToStep(tool: { id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean }): ToolStep {
+function toolToStep(tool: { id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean; images?: Array<{ mediaType: string; data: string }> }): ToolStep {
   const args = tool.arguments ?? {};
   const command = typeof args.command === "string" ? args.command : undefined;
   const filePath =
@@ -208,7 +208,7 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
     : tool.isError
     ? [{ text: "la herramienta falló" }]
     : [];
-  return { icon, label, chip, mono, detailMono, detail };
+  return { icon, label, chip, mono, detailMono, detail, ...(tool.images && tool.images.length > 0 ? { images: tool.images } : {}) };
 }
 
 /**
@@ -292,10 +292,13 @@ export default function ChatView({
   const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
   useScrollLock(isKeyboardVisible);
 
+  const confirmApproval = approvals.find((approval) => approval.kind === "confirm");
+  const primaryApproval = confirmApproval ?? approvals[0];
+
   useEffect(() => {
     setConfirmResult(null);
     setConfirmSending(false);
-  }, [approvals[0]?.id]);
+  }, [primaryApproval?.id]);
 
   const answerConfirm = async (granted: boolean) => {
     if (confirmSending || confirmResult) return;
@@ -898,26 +901,26 @@ export default function ChatView({
       </header>
       )}
 
-      {approvals.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6" role="status">
-          {approvals[0].kind === "confirm" ? (
+      {primaryApproval && (
+        <div className="relative z-10 shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6" role="status">
+          {primaryApproval.kind === "confirm" ? (
             <div className="mx-auto w-full max-w-[48rem]">
               <ApprovalConfirm
-                title={approvals[0].summary}
-                message={approvals[0].message ?? ""}
+                title={primaryApproval.summary}
+                message={primaryApproval.message ?? ""}
                 sending={confirmSending}
                 result={confirmResult}
                 onAnswer={(granted) => void answerConfirm(granted)}
               />
             </div>
-          ) : approvals[0].questions && approvals[0].questions.length > 0 ? (
+          ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
             <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2">
               <div className="flex items-center justify-between text-[12.5px] text-ink-3">
                 <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
-                <span className="truncate pl-2 text-ink-3">{approvals[0].summary}</span>
+                <span className="truncate pl-2 text-ink-3">{primaryApproval.summary}</span>
               </div>
               <ApprovalCard
-                questions={approvals[0].questions}
+                questions={primaryApproval.questions}
                 onSubmitted={(answers, customAnswers) => {
                   void submitApprovalAnswer(answers, customAnswers);
                 }}
@@ -925,7 +928,7 @@ export default function ChatView({
             </div>
           ) : (
             <p className="mx-auto w-full max-w-[48rem] text-[13.5px] text-ink">
-              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
+              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {primaryApproval.summary}
             </p>
           )}
         </div>
@@ -1002,7 +1005,7 @@ export default function ChatView({
                 />
               )}
               {entry.tools && entry.tools.length > 0 && (
-                <ToolChips steps={entry.tools.map(toolToStep)} />
+                <ToolChips steps={entry.tools.map(toolToStep)} onPreviewImage={(image) => setPreviewImage(image)} />
               )}
               {entry.text && entry.text.trim().length > 0 && (
                 <div className="min-w-0 max-w-full py-0 text-ink">

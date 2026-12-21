@@ -35,7 +35,7 @@ test("pending approvals stay visible inside the thread", () => {
 test("ApprovalCard is wired to render structured questions in the thread", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /ApprovalCard/, "importa y monta ApprovalCard para preguntas estructuradas");
-  assert.match(chat, /approvals\[0\]\.questions/, "renderiza la tarjeta interactiva si la aprobación trae preguntas");
+  assert.match(chat, /(?:primaryApproval|approvals\[0\])\.questions/, "renderiza la tarjeta interactiva si la aprobación trae preguntas");
 });
 
 test("the chat header clears the Dynamic Island and the back button is tappable", () => {

@@ -12,7 +12,7 @@ import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
-import { groupByProject } from "../../pwa/group.js";
+import { groupByProject, sortGroupsByOpenTime } from "../../pwa/group.js";
 import { pickPrefetchIds, prefetchThreads, shouldPrefetchConnection } from "./lib/prefetch";
 
 type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error" | "unknown";
@@ -203,7 +203,7 @@ function App() {
         throw new Error(`http ${response.status}`);
       }
       const aggregate = (await response.json()) as Aggregate;
-      setGroups(groupByProject(aggregate.sessions || []));
+      setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
       setError("");
       setAuthError("");
     } catch {
@@ -231,7 +231,7 @@ function App() {
       fallbackTimer = setInterval(() => void refresh(), 5000);
     };
     const applyAggregate = (aggregate: Aggregate) => {
-      setGroups(groupByProject(aggregate.sessions || []));
+      setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
       setError("");
       setAuthError("");
     };
