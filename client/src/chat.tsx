@@ -54,6 +54,7 @@ export interface ChatEntry {
   text: string;
   thinking?: string;
   partial?: boolean;
+  images?: Array<{ mediaType: string; data: string }>;
 }
 
 async function fetchThread(token: string, sessionId: string, since?: string): Promise<ChatEntry[]> {
@@ -98,6 +99,38 @@ function thinkingToRows(thinking: string): ThinkingRow[] {
     return [{ primary: thinking.trim() }];
   }
   return paragraphs.map((p) => ({ primary: p }));
+}
+
+/**
+ * One assistant response per turn: consecutive assistant entries (a turn
+ * writes one per model step/tool call) collapse into a single entry, with
+ * every thinking block joined into one Pensamiento and the text joined into
+ * one answer. User and note entries stay as separators.
+ */
+function groupAssistantEntries(entries: ChatEntry[]): ChatEntry[] {
+  const grouped: ChatEntry[] = [];
+  for (const entry of entries) {
+    if (entry.role !== "assistant") {
+      grouped.push(entry);
+      continue;
+    }
+    const last = grouped[grouped.length - 1];
+    if (last && last.role === "assistant" && !last.partial && !entry.partial) {
+      const thinking = [last.thinking, entry.thinking].filter(Boolean).join("\n\n");
+      const text = [last.text, entry.text].filter((part) => part && part.trim().length > 0).join("\n\n");
+      const images = [...(last.images ?? []), ...(entry.images ?? [])];
+      grouped[grouped.length - 1] = {
+        ...last,
+        thinking: thinking || undefined,
+        text,
+        ...(images.length > 0 ? { images } : {}),
+        partial: false
+      };
+    } else {
+      grouped.push({ ...entry });
+    }
+  }
+  return grouped;
 }
 
 /**
@@ -670,17 +703,39 @@ export default function ChatView({
     }
   };
 
+  const groupedEntries = groupAssistantEntries(entries);
+  const showPartial = Boolean(
+    partialEntry &&
+      isSessionActive(activity) &&
+      !entries.some((e) => e.text === partialEntry.text)
+  );
+  const renderedEntries = (() => {
+    if (!partialEntry || !showPartial) return groupedEntries;
+    const last = groupedEntries[groupedEntries.length - 1];
+    if (last && last.role === "assistant") {
+      const thinking = [last.thinking, partialEntry.thinking].filter(Boolean).join("\n\n");
+      const text = [last.text, partialEntry.text]
+        .filter((part) => part && part.trim().length > 0)
+        .join("\n\n");
+      return [
+        ...groupedEntries.slice(0, -1),
+        { ...last, thinking: thinking || undefined, text, partial: true }
+      ];
+    }
+    return [...groupedEntries, { ...partialEntry, partial: true }];
+  })();
+
   return (
     <div
       ref={rootRef}
-      className={`mx-auto flex ${embedded ? "h-full" : "h-dvh"} w-full max-w-[52rem] flex-col overflow-hidden bg-canvas`}
+      className={`mx-auto flex ${embedded ? "h-full max-w-none" : "h-dvh max-w-[52rem]"} w-full flex-col overflow-hidden bg-canvas`}
     >
       {showDebug && (
         <div className="pointer-events-none fixed bottom-0 left-0 z-[60] bg-black/80 px-2 py-1 font-mono text-[10px] text-white">
           {debugInfo}
         </div>
       )}
-      <header className="flex min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-8">
+      <header className="flex min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
         <button
           type="button"
           onClick={onBack}
@@ -733,7 +788,7 @@ export default function ChatView({
       )}
       <div
         ref={msgsRef}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-8"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
         {error !== "" && (
@@ -741,11 +796,23 @@ export default function ChatView({
             {error}
           </p>
         )}
-        {entries.map((entry) =>
+        {renderedEntries.map((entry) =>
           entry.role === "user" ? (
             <div key={entry.id} className="flex min-w-0 justify-end pl-12">
               <div className="min-w-0 max-w-full rounded-[12px] bg-field px-3.5 py-2 text-ink">
-                <MarkdownText text={entry.text} />
+                {entry.images && entry.images.length > 0 && (
+                  <div className="mb-1 flex flex-col gap-1.5">
+                    {entry.images.map((image, index) => (
+                      <img
+                        key={index}
+                        src={`data:${image.mediaType};base64,${image.data}`}
+                        alt={`Adjunto ${index + 1}`}
+                        className="max-h-64 w-auto max-w-full rounded-[8px] object-contain"
+                      />
+                    ))}
+                  </div>
+                )}
+                {entry.text && entry.text.trim().length > 0 && <MarkdownText text={entry.text} />}
               </div>
             </div>
           ) : entry.role === "note" ? (
@@ -792,33 +859,11 @@ export default function ChatView({
             </div>
           </div>
         ))}
-        {partialEntry && isSessionActive(activity) && !entries.some((e) => e.text === partialEntry.text) && (
-          <div key={partialEntry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
-            {partialEntry.thinking && (
-              <ThinkingState
-                variant="Reasoning"
-                rows={thinkingToRows(partialEntry.thinking)}
-                active="Pensando…"
-                done="Pensamiento"
-                settled={false}
-              />
-            )}
-            {partialEntry.text && partialEntry.text.trim().length > 0 && (
-              <div className="min-w-0 max-w-full py-0 text-ink">
-                <StreamingText
-                  tokens={textToTokens(partialEntry.text)}
-                  fullText={partialEntry.text}
-                  onRetry={() => void load(false)}
-                />
-              </div>
-            )}
-          </div>
-        )}
         {isWorking && <WorkIndicator label={working} />}
       </div>
 
       <div
-        className="shrink-0 border-t border-line bg-surface px-3 pb-2 pt-2 sm:px-8"
+        className="shrink-0 bg-canvas px-3 pb-2 pt-2 sm:px-6"
         style={{
           // Con el teclado abierto el inset del home indicator es espacio muerto
           // encima de él: se anula, como documenta la guía de teclado de iOS.
