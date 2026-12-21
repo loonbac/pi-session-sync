@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import type { ControlCommand, ControlRequestFrame, ControlResponseFrame } from "../shared/types.js";
 
 export type ForwardErrorCode =
   | "not_found"
@@ -220,5 +221,130 @@ export function forwardMessage(options: ForwardOptions): Promise<ForwardResult> 
       if (ackTimerHolder.timer) clearTimeout(ackTimerHolder.timer);
       settle(new ForwardError("io_error"));
     });
+  });
+}
+
+export type ControlErrorCode = "no_socket" | "timeout" | "invalid_frame" | "rejected";
+
+export class ControlError extends Error {
+  readonly code: ControlErrorCode;
+  constructor(code: ControlErrorCode, detail?: string) {
+    super(`the control command failed: ${code}${detail ? ` (${detail})` : ""}`);
+    this.name = "ControlError";
+    this.code = code;
+  }
+}
+
+export interface ControlResult {
+  id: string;
+  ok: true;
+}
+
+function isControlResponse(value: unknown, id: string): value is ControlResponseFrame {
+  if (typeof value !== "object" || value === null) return false;
+  const reply = value as Record<string, unknown>;
+  return (
+    reply.version === 1 &&
+    reply.kind === "control-result" &&
+    reply.id === id &&
+    typeof reply.ok === "boolean"
+  );
+}
+
+/**
+ * A control command travels on its OWN socket: the gentle-agents transport
+ * accepts only `{ kind: "notification" }`, so nothing else fits through it.
+ * The session opens that channel and publishes its endpoint; here we speak its
+ * protocol — one JSONL request out, one `control-result` back — and translate
+ * every failure into a code the caller can act on instead of a bare rejection.
+ */
+export function forwardControl(
+  endpoint: string,
+  command: ControlCommand,
+  options: {
+    timeoutMs?: number;
+    model?: { provider: string; id: string };
+    image?: { mediaType: string; data: string; text?: string };
+    text?: string;
+  } = {}
+): Promise<ControlResult> {
+  const timeoutMs = options.timeoutMs ?? 5000;
+  return new Promise<ControlResult>((resolve, reject) => {
+    const id = randomBytes(16).toString("hex");
+    const request: ControlRequestFrame = {
+      version: 1,
+      kind: "control",
+      id,
+      command,
+      ...(options.model ? { model: options.model } : {}),
+      ...(options.image ? { image: options.image } : {}),
+      ...(options.text ? { text: options.text } : {})
+    };
+    let socket: Socket | null = null;
+    let buffer = "";
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const fail = (code: ControlErrorCode): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      try {
+        socket?.destroy();
+      } catch {
+        // Un socket ya muerto no cambia el resultado.
+      }
+      reject(new ControlError(code));
+    };
+
+    const succeed = (): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      try {
+        socket?.destroy();
+      } catch {
+        // Idem: el resultado ya está decidido.
+      }
+      resolve({ id, ok: true });
+    };
+
+    try {
+      socket = createConnection(endpoint);
+    } catch {
+      reject(new ControlError("no_socket"));
+      return;
+    }
+
+    timer = setTimeout(() => fail("timeout"), timeoutMs);
+
+    socket.once("connect", () => {
+      socket?.write(`${JSON.stringify(request)}\n`);
+    });
+
+    socket.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      const newline = buffer.indexOf("\n");
+      if (newline < 0) return;
+      let reply: unknown;
+      try {
+        reply = JSON.parse(buffer.slice(0, newline));
+      } catch {
+        fail("invalid_frame");
+        return;
+      }
+      if (!isControlResponse(reply, id)) {
+        fail("invalid_frame");
+        return;
+      }
+      if (!reply.ok) {
+        fail("rejected");
+        return;
+      }
+      succeed();
+    });
+
+    socket.once("error", () => fail("no_socket"));
+    socket.once("close", () => fail("no_socket"));
   });
 }

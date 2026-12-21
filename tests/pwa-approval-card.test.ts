@@ -96,7 +96,7 @@ test("ApprovalCard structural: default labels and UI copy are in Spanish", () =>
 
 test("ApprovalCard structural: submits answers via onSubmitted and emits onAnswerChange", () => {
   const src = source("components/primitives/ApprovalCard.tsx");
-  assert.match(src, /onSubmitted\?\.\(answers\)/, "calls onSubmitted with answers record");
+  assert.match(src, /onSubmitted\?\.\(answers, custom\)/, "calls onSubmitted with answers and free-text records");
   assert.match(src, /onAnswerChange\?\.\(/, "emits onAnswerChange with current question and answer");
   assert.match(src, /toggleAnswer\(/, "delegates answer toggling to pure toggleAnswer function");
 });

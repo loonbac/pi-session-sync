@@ -6,3 +6,19 @@ pi-session-*.html
 
 # Project skills and agent references — local to the checkout, never published.
 .agents/
+
+# El shell de pwa/ es SALIDA de build (`cd client && npm run deploy`), no fuente:
+# commitearlo obligaba al revisor nativo a leer ~250 KB de minificado por rango y
+# rechazaba el candidato por presupuesto de contexto (lens_context_budget_exceeded)
+# antes de leer una línea de fuente. `npm test` lo construye si falta.
+#
+# group.js NO va aca: es codigo escrito a mano que el cliente importa
+# (client/src/main.tsx -> ../../pwa/group.js) y el deploy conserva.
+pwa/assets/
+pwa/index.html
+pwa/sw.js
+pwa/manifest.webmanifest
+pwa/icon-192.png
+pwa/icon-512.png
+pwa/icon.svg
+pwa/apple-touch-icon.png
