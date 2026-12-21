@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
@@ -289,6 +289,9 @@ export default function ChatView({
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const composerAnchorRef = useRef<HTMLDivElement>(null);
+  const modelRef = useRef<HTMLButtonElement>(null);
+  const [modelMenuPos, setModelMenuPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
   const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
   const [debugInfo, setDebugInfo] = useState("");
@@ -832,6 +835,33 @@ export default function ChatView({
     }
   };
 
+  useLayoutEffect(() => {
+    if (!modelMenuOpen) return;
+    const anchor = composerAnchorRef.current;
+    const trigger = modelRef.current;
+    if (!anchor || !trigger) return;
+    const a = anchor.getBoundingClientRect();
+    const t = trigger.getBoundingClientRect();
+    setModelMenuPos({
+      left: Math.max(0, Math.min(t.left - a.left, a.width - 224)),
+      bottom: a.bottom - t.top + 8
+    });
+  }, [modelMenuOpen, model, provider]);
+
+  useEffect(() => {
+    if (!modelMenuOpen && !plusOpen && !commandsOpen && !sourcesOpen) return;
+    const close = (event: PointerEvent) => {
+      if (!(event.target as Element).closest("[data-composer]")) {
+        setModelMenuOpen(false);
+        setPlusOpen(false);
+        setCommandsOpen(false);
+        setSourcesOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [modelMenuOpen, plusOpen, commandsOpen, sourcesOpen]);
+
   useEffect(() => {
     if (!previewImage) return;
     const onKey = (event: KeyboardEvent) => {
@@ -1088,386 +1118,257 @@ export default function ChatView({
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
         )}
-        <div className={`relative isolate mx-auto flex w-full max-w-[48rem] flex-col border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${draft.includes("\n") || draft.length > 80 ? "gap-2 rounded-[24px] p-2" : "rounded-full px-2 py-1.5"}`}>
-          <div className="flex items-center gap-1.5">
-          <textarea
-            ref={draftRef}
-            value={draft}
-            rows={1}
-            disabled={!isReachable}
-            onMouseDown={(event) => {
-              if (!isReachable) return;
-              triggerPreLift();
-              event.currentTarget.focus({ preventScroll: true });
-              event.preventDefault();
-            }}
-            placeholder="Escribe un mensaje…"
-            aria-label={!isReachable ? disabledReason : "Mensaje para la sesión"}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                if (isReachable) void send();
-              }
-            }}
-            className="order-2 max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
-          />
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            aria-hidden="true"
-            tabIndex={-1}
-            className="hidden"
-            onChange={(event) => {
-              void handleImageFile(event.target.files?.[0] ?? null);
-              event.target.value = "";
-            }}
-          />
-          <div className="relative order-1 shrink-0">
-            <button
-              type="button"
-              aria-label="Adjuntar imagen"
-              aria-expanded={plusOpen}
-              disabled={!isReachable}
-              onMouseDown={() => {
-                if (isReachable) triggerPreLift();
-              }}
-              onClick={() => {
-                setPlusOpen((open) => !open);
-                setCommandsOpen(false);
-                setSourcesOpen(false);
-              }}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
-            >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
-            {plusOpen && (
-              <div className="absolute left-0 bottom-full z-20 mb-2 w-64 rounded-[10px] bg-surface p-1 shadow-raised">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlusOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-                  Adjuntar imagen
-                </button>
-                <button
-                  type="button"
-                  aria-label="Fuentes @"
-                  onClick={() => {
-                    setPlusOpen(false);
-                    setFilesPath("");
-                    setSourcesOpen(true);
-                  }}
-                  className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
-                >
-                  <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">@</span>
-                  Fuentes de la sesión
-                </button>
-                <button
-                  type="button"
-                  aria-label="Comandos /"
-                  onClick={() => {
-                    setPlusOpen(false);
-                    setCommandsOpen(true);
-                  }}
-                  className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
-                >
-                  <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">/</span>
-                  Comandos
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              aria-label="Comandos /"
-              aria-expanded={commandsOpen}
-              disabled={!isReachable}
-              onMouseDown={() => {
-                if (isReachable) triggerPreLift();
-              }}
-              onClick={() => setCommandsOpen((open) => !open)}
-              className="hidden"
-            >
-              <span aria-hidden="true" className="text-[15px]">/</span>
-            </button>
-            {commandsOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-96 w-80 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
-                <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Acciones</p>
-                <button
-                  type="button"
-                  disabled={!canStop}
-                  onClick={() => {
-                    setCommandsOpen(false);
-                    void stopSession();
-                  }}
-                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
-                >
-                  /stop — detener el turno
-                </button>
-                <button
-                  type="button"
-                  disabled={!(models?.length)}
-                  onClick={() => {
-                    setCommandsOpen(false);
-                    setModelMenuOpen(true);
-                  }}
-                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
-                >
-                  /model — cambiar de modelo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void compactSession()}
-                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
-                >
-                  /compact — compactar el contexto
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void reloadSession()}
-                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
-                >
-                  /reload — recargar la sesión
-                </button>
-                <p className="px-2 pt-2 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Comandos de esta sesión</p>
-                {(commands ?? []).length === 0 ? (
-                  <p className="px-2 py-1 text-[13px] text-ink-3">esta sesión no publicó comandos</p>
-                ) : (
-                  (commands ?? []).map((command) => (
-                    <button
-                      key={command.name}
-                      type="button"
-                      onClick={() => {
-                        setDraft((previous) => appendTranscript(previous, `/${command.name}`));
-                        setCommandsOpen(false);
-                      }}
-                      className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
-                    >
-                      /{command.name}
-                      {command.description ? <span className="text-ink-3"> — {command.description}</span> : null}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              aria-label="Fuentes @"
-              aria-expanded={sourcesOpen}
-              disabled={!isReachable}
-              onMouseDown={() => {
-                if (isReachable) triggerPreLift();
-              }}
-              onClick={() => {
-                setFilesPath("");
-                setSourcesOpen((open) => !open);
-              }}
-              className="hidden"
-            >
-              <span aria-hidden="true" className="text-[15px]">@</span>
-            </button>
-            {sourcesOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-96 w-80 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
-                <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Sesiones abiertas</p>
-                {(peerSessions ?? []).length === 0 ? (
-                  <p className="px-2 py-1 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
-                ) : (
-                  (peerSessions ?? []).map((peer) => (
-                    <button
-                      key={peer.sessionId}
-                      type="button"
-                      onClick={() => {
-                        setDraft((previous) => appendTranscript(previous, `@${peer.name}`));
-                        setSourcesOpen(false);
-                      }}
-                      className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
-                    >
-                      @{peer.name}
-                    </button>
-                  ))
-                )}
-                <p className="px-2 pt-2 text-[11px] font-medium tracking-wide text-ink-3 uppercase">
-                  Archivos{filesPath ? ` · ${filesPath}` : ""}
-                </p>
-                {filesPath && (
-                  <button
-                    type="button"
-                    onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))}
-                    className="block h-10 w-full rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
-                  >
-                    ← arriba
-                  </button>
-                )}
-                {filesError ? (
-                  <p className="px-2 py-1 text-[13px] text-ink-3">no se pudieron listar los archivos de esta sesión</p>
-                ) : (
-                  fileEntries.map((entry) =>
-                    entry.type === "dir" ? (
-                      <button
-                        key={entry.path}
-                        type="button"
-                        onClick={() => setFilesPath(entry.path)}
-                        className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
-                      >
-                        {entry.name}/
-                      </button>
-                    ) : (
-                      <button
-                        key={entry.path}
-                        type="button"
-                        onClick={() => {
-                          setDraft((previous) => appendTranscript(previous, `@${entry.path}`));
-                          setSourcesOpen(false);
-                        }}
-                        className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
-                      >
-                        {entry.name}
-                      </button>
-                    )
-                  )
-                )}
-              </div>
-            )}
-          </div>
-          {(models?.length ?? 0) > 0 && (
-            <div className="relative shrink-0">
+        <div ref={composerAnchorRef} data-composer className="relative mx-auto w-full max-w-[48rem]">
+          {/* plus menu */}
+          {plusOpen && (
+            <div className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-[10px] bg-surface p-1 shadow-raised" style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}>
               <button
                 type="button"
-                aria-label="Cambiar modelo"
-                aria-expanded={modelMenuOpen}
-                disabled={!isReachable}
-                onMouseDown={() => {
-                  if (isReachable) triggerPreLift();
-                }}
-                onClick={() => setModelMenuOpen((open) => !open)}
-                className="order-3 flex h-8 max-w-40 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-[14px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40"
+                aria-label="Adjuntar imagen"
+                onClick={() => { setPlusOpen(false); fileInputRef.current?.click(); }}
+                className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
               >
-                <span className="truncate">{model ?? "modelo"}</span>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                <span className="font-medium">Adjuntar imagen</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Sube una foto o captura</span>
               </button>
-              {modelMenuOpen && (
-                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-72 w-72 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
-                  {(models ?? []).map((candidate) => {
-                    const isCurrent = candidate.provider === provider && candidate.id === model;
-                    return (
-                      <button
-                        key={`${candidate.provider}/${candidate.id}`}
-                        type="button"
-                        disabled={modelState === "switching"}
-                        onClick={() => void switchModel(candidate)}
-                        className="flex h-10 w-full items-center justify-between gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate">{candidate.name ?? candidate.id}</span>
-                          <span className="block truncate text-[11px] text-ink-3">
-                            {candidate.provider}/{candidate.id}
-                          </span>
-                        </span>
-                        {isCurrent && (
-                          <span aria-label="modelo actual" className="shrink-0 text-ink-3">✓</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+              <button
+                type="button"
+                aria-label="Fuentes @"
+                onClick={() => { setPlusOpen(false); setFilesPath(""); setSourcesOpen(true); }}
+                className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
+              >
+                <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">@</span>
+                <span className="font-medium">Fuentes</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Sesiones y archivos del proyecto</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Comandos /"
+                onClick={() => { setPlusOpen(false); setCommandsOpen(true); }}
+                className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
+              >
+                <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">/</span>
+                <span className="font-medium">Comandos</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Acciones y comandos de Pi</span>
+              </button>
+            </div>
+          )}
+
+          {/* commands menu */}
+          {commandsOpen && (
+            <div className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-96 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised" style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}>
+              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Acciones</p>
+              <button type="button" disabled={!canStop} onClick={() => { setCommandsOpen(false); void stopSession(); }} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover disabled:opacity-40">
+                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/stop — detener el turno</span>
+              </button>
+              <button type="button" disabled={!(models?.length)} onClick={() => { setCommandsOpen(false); setModelMenuOpen(true); }} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover disabled:opacity-40">
+                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/model — cambiar de modelo</span>
+              </button>
+              <button type="button" onClick={() => void compactSession()} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover">
+                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/compact — compactar el contexto</span>
+              </button>
+              <button type="button" onClick={() => void reloadSession()} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover">
+                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/reload — recargar la sesión</span>
+              </button>
+              <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Comandos de esta sesión</p>
+              {(commands ?? []).length === 0 ? (
+                <p className="px-2.5 py-1.5 text-[13px] text-ink-3">esta sesión no publicó comandos</p>
+              ) : (
+                (commands ?? []).map((command) => (
+                  <button key={command.name} type="button" onClick={() => { setDraft((previous) => appendTranscript(previous, `/${command.name}`)); setCommandsOpen(false); }} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
+                    <span className="w-5 shrink-0 font-mono text-ink-3">/</span>
+                    <span className="min-w-0 flex-1 truncate">/{command.name}{command.description ? <span className="text-ink-3"> — {command.description}</span> : null}</span>
+                  </button>
+                ))
               )}
             </div>
           )}
-          {dictationCtor !== null && (
-            <button
-              type="button"
-              aria-label={dictating ? "Detener dictado" : "Dictar"}
-              aria-pressed={dictating}
-              disabled={!isReachable}
-              onMouseDown={() => {
-                if (isReachable) triggerPreLift();
-              }}
-              onClick={toggleDictation}
-              className={`order-6 flex size-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"}`}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <path d="M12 19v3" />
-              </svg>
-            </button>
+
+          {/* sources menu */}
+          {sourcesOpen && (
+            <div className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-96 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised" style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}>
+              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Sesiones abiertas</p>
+              {(peerSessions ?? []).length === 0 ? (
+                <p className="px-2.5 py-1.5 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
+              ) : (
+                (peerSessions ?? []).map((peer) => (
+                  <button key={peer.sessionId} type="button" onClick={() => { setDraft((previous) => appendTranscript(previous, `@${peer.name}`)); setSourcesOpen(false); }} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
+                    <span className="w-5 shrink-0 font-mono text-ink-3">@</span><span className="min-w-0 flex-1 truncate">{peer.name}</span>
+                  </button>
+                ))
+              )}
+              <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Archivos{filesPath ? ` · ${filesPath}` : ""}</p>
+              {filesPath && (
+                <button type="button" onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover">
+                  <span className="w-5 shrink-0 font-mono text-ink-3">↑</span><span>arriba</span>
+                </button>
+              )}
+              {filesError ? (
+                <p className="px-2.5 py-1.5 text-[13px] text-ink-3">no se pudieron listar los archivos de esta sesión</p>
+              ) : (
+                fileEntries.map((entry) =>
+                  entry.type === "dir" ? (
+                    <button key={entry.path} type="button" onClick={() => setFilesPath(entry.path)} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
+                      <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">{entry.name}/</span>
+                    </button>
+                  ) : (
+                    <button key={entry.path} type="button" onClick={() => { setDraft((previous) => appendTranscript(previous, `@${entry.path}`)); setSourcesOpen(false); }} className="flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
+                      <span className="w-5 shrink-0 font-mono text-ink-3">@</span><span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                    </button>
+                  )
+                )
+              )}
+            </div>
           )}
-          {canStop && (
-            <button
-              type="button"
-              aria-label="Detener"
-              disabled={stopState === "stopping"}
-              onMouseDown={() => {
-                if (isReachable) triggerPreLift();
-              }}
-              onClick={() => void stopSession()}
-              className="order-7 flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <rect x="6" y="6" width="12" height="12" rx="2" />
-              </svg>
-            </button>
+
+          {/* model menu */}
+          {modelMenuOpen && (
+            <div className="absolute z-20 w-56 rounded-[10px] bg-surface p-1 shadow-raised" style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}>
+              {(models ?? []).map((candidate) => {
+                const isCurrent = candidate.provider === provider && candidate.id === model;
+                return (
+                  <button
+                    key={`${candidate.provider}/${candidate.id}`}
+                    type="button"
+                    disabled={modelState === "switching"}
+                    onClick={() => void switchModel(candidate)}
+                    className="flex h-10 w-full items-center justify-between gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover disabled:opacity-40"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{candidate.name ?? candidate.id}</span>
+                      <span className="block truncate text-[12px] text-ink-3">{candidate.provider}/{candidate.id}</span>
+                    </span>
+                    {isCurrent && <span aria-label="modelo actual" className="shrink-0 text-ink-3">✓</span>}
+                  </button>
+                );
+              })}
+            </div>
           )}
-          <button
-            type="button"
-            aria-label="Enviar"
-            disabled={!isReachable || draft.trim().length === 0 || sendState.kind === "sending"}
-            onMouseDown={() => {
-              if (isReachable) triggerPreLift();
-            }}
-            onClick={() => {
-              if (isReachable) void send();
-            }}
-            className="order-8 flex size-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40"
-            style={{
-              background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--line-strong)",
-              color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-2)"
-            }}
+
+          {/* composer pill */}
+          <div
+            className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${
+              draft.includes("\n") || draft.length > 80 ? "gap-2 rounded-[24px] p-2" : "gap-1.5 rounded-full p-1.5"
+            }`}
           >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
               aria-hidden="true"
+              tabIndex={-1}
+              className="hidden"
+              onChange={(event) => {
+                void handleImageFile(event.target.files?.[0] ?? null);
+                event.target.value = "";
+              }}
+            />
+            <div
+              className={`grid items-end gap-x-1 gap-y-1.5 ${
+                draft.includes("\n") || draft.length > 80
+                  ? "grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
+                  : "grid-cols-[28px_minmax(0,1fr)_auto_28px_28px]"
+              }`}
             >
-              <path d="M12 19V5" />
-              <path d="M5 12l7-7 7 7" />
-            </svg>
-          </button>
+              <button
+                type="button"
+                aria-label="Adjuntar imagen"
+                aria-expanded={plusOpen}
+                disabled={!isReachable}
+                onMouseDown={() => { if (isReachable) triggerPreLift(); }}
+                onClick={() => { setModelMenuOpen(false); setCommandsOpen(false); setSourcesOpen(false); setPlusOpen((open) => !open); }}
+                className={`flex size-7 shrink-0 items-center justify-center justify-self-start rounded-full text-ink-3 transition-[background-color,color,transform] duration-150 hover:bg-hover hover:text-ink active:scale-[0.94] disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""} ${draft.includes("\n") || draft.length > 80 ? "col-start-1 row-start-2" : "col-start-1 row-start-1"}`}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+
+              <textarea
+                ref={draftRef}
+                rows={1}
+                value={draft}
+                disabled={!isReachable}
+                onMouseDown={(event) => {
+                  if (!isReachable) return;
+                  triggerPreLift();
+                  event.currentTarget.focus({ preventScroll: true });
+                  event.preventDefault();
+                }}
+                placeholder="Escribe un mensaje…"
+                aria-label={!isReachable ? disabledReason : "Mensaje para la sesión"}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  setPlusOpen(false);
+                  setCommandsOpen(false);
+                  setSourcesOpen(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (isReachable) void send();
+                  }
+                }}
+                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[15px] ${draft.includes("\n") || draft.length > 80 ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+              />
+
+              {(models?.length ?? 0) > 0 && (
+                <button
+                  ref={modelRef}
+                  type="button"
+                  aria-label="Cambiar modelo"
+                  aria-expanded={modelMenuOpen}
+                  disabled={!isReachable}
+                  onMouseDown={() => { if (isReachable) triggerPreLift(); }}
+                  onClick={() => { setPlusOpen(false); setCommandsOpen(false); setSourcesOpen(false); setModelMenuOpen((open) => !open); }}
+                  className={`flex h-7 max-w-40 shrink-0 items-center gap-1 rounded-full px-1.5 text-[13px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
+                >
+                  <span className="truncate">{model ?? "modelo"}</span>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
+                </button>
+              )}
+
+              {canStop ? (
+                <button
+                  type="button"
+                  aria-label="Detener"
+                  disabled={stopState === "stopping"}
+                  onMouseDown={() => { if (isReachable) triggerPreLift(); }}
+                  onClick={() => void stopSession()}
+                  className={`flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+                </button>
+              ) : dictationCtor !== null ? (
+                <button
+                  type="button"
+                  aria-label={dictating ? "Detener dictado" : "Dictar"}
+                  aria-pressed={dictating}
+                  disabled={!isReachable}
+                  onMouseDown={() => { if (isReachable) triggerPreLift(); }}
+                  onClick={toggleDictation}
+                  className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-[0.94] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"} ${draft.includes("\n") || draft.length > 80 ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" /></svg>
+                </button>
+              ) : (
+                <span className={`size-7 ${draft.includes("\n") || draft.length > 80 ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`} />
+              )}
+
+              <button
+                type="button"
+                aria-label="Enviar"
+                disabled={!isReachable || draft.trim().length === 0 || sendState.kind === "sending"}
+                onMouseDown={() => { if (isReachable) triggerPreLift(); }}
+                onClick={() => { if (isReachable) void send(); }}
+                className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
+                style={{
+                  background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--line-strong)",
+                  color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-2)"
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+              </button>
+            </div>
           </div>
         </div>
       </div>
