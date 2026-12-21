@@ -5,6 +5,7 @@ import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
+import ThemeToggle from "./components/ThemeToggle";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
@@ -643,7 +644,7 @@ export default function ChatView({
     });
     const text = lines.join("\n");
     if (!text) {
-      setCommandNotice("elegí una opción o escribí una respuesta para responder");
+      setCommandNotice("elige una opción o escribe una respuesta para responder");
       return;
     }
     setDraft(text);
@@ -677,7 +678,7 @@ export default function ChatView({
           {debugInfo}
         </div>
       )}
-      <header className="flex shrink-0 touch-none items-center gap-2 border-b border-line bg-surface px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-8">
+      <header className="flex min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-8">
         <button
           type="button"
           onClick={onBack}
@@ -703,6 +704,7 @@ export default function ChatView({
           <h2 className="truncate text-[14px] font-medium text-ink">{name || sessionId}</h2>
           {headerNote !== "" && <p className="text-[12px] text-ink-3">{headerNote}</p>}
         </div>
+        <ThemeToggle />
       </header>
 
       {approvals.length > 0 && (

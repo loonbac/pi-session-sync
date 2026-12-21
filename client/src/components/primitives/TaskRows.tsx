@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-/* Roam rail rows: flat, full-width, ghost hover/active fill, no card
- * shadow. A session's status mark is green when done, red when the sequence
- * failed, or three pulsing neutral dots while working; the sequence still
- * advances on the retained tick schedule (pending -> failed -> done). */
+/* Roam rail session rows: one line, no lead, name on the left and a
+ * fit-content(40%) end cell (meta + status mark), ghost hover/active fill
+ * across the full rail width. Working sessions show the three pulsing dots;
+ * a failed sequence shows a negative dot; idle has no mark, as in Roam. */
 
 const TICKS = [600, 900, 2400, 1400, 2400, 600];
 
@@ -22,33 +22,32 @@ function useTick(intervals: number[]) {
 function StatusMark({ row, row2 }: { row: TaskRow; row2: "pending" | "failed" | "done" }) {
   if (row.status === "running" || (row.status === "sequence" && row2 === "pending")) {
     return (
-      <span className="flex size-4 shrink-0 items-center justify-center gap-[2px]" aria-hidden="true">
-        {[0, 1, 2].map((i) => (
-          <span
-            key={i}
-            className="size-1 rounded-full bg-ink-3"
-            style={{ animation: "pulse-dot 1.2s ease-in-out infinite", animationDelay: `${i * 0.2}s` }}
-          />
-        ))}
+      <span className="roam-status" aria-hidden="true">
+        <span className="roam-working">
+          <span />
+          <span />
+          <span />
+        </span>
       </span>
     );
   }
-  const tone = row.status === "done" || row2 === "done" ? "bg-green" : "bg-red";
-  return (
-    <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-      <span className={`size-2 rounded-full ${tone}`} />
-    </span>
-  );
+  if (row.status === "sequence" && row2 === "failed") {
+    return (
+      <span className="roam-status" aria-hidden="true">
+        <span className="roam-dot" />
+      </span>
+    );
+  }
+  return null;
 }
 
-/* One detail line shown inline in the row. */
+/* One detail line kept for assistive technology (Roam rows show one line). */
 export type TaskDetail = { label: string; meta: string };
 
 export type TaskRow = {
   key: string;
   label: string;
-  /** Columna opcional del primitivo: la app no la usa porque el modelo ya
-   * viaja en `details`, y repetirlo en la cabecera cortaba el título. */
+  /** End-cell words (model/state); capped to 40% like Roam's time. */
   amount?: string;
   status: "done" | "running" | "sequence";
   step?: number;
@@ -117,73 +116,37 @@ export default function TaskRows({
   const copy = { ...DEFAULT_LABELS, ...labels };
 
   const pillFor = (row: TaskRow) => {
-    if (row.status === "done")
-      return (
-        <span className="inline-flex h-5 items-center rounded-full bg-green-tint px-2 text-[11px] font-medium text-green">
-          {copy.completed}
-        </span>
-      );
+    if (row.status === "done") return null;
     if (row.status === "running") return null;
     return row2 === "failed" ? (
-      <span className="inline-flex h-5 items-center rounded-full bg-red-tint px-2 text-[11px] font-medium text-red">
-        {copy.failed}
-      </span>
-    ) : row2 === "done" ? (
-      <span className="inline-flex h-5 items-center rounded-full bg-green-tint px-2 text-[11px] font-medium text-green">
-        {copy.completed}
-      </span>
+      <span className="roam-end-text text-red">{copy.failed}</span>
     ) : null;
   };
 
   return (
-    <div className={`flex w-full flex-col divide-y divide-line${className ? ` ${className}` : ""}`}>
+    <div className={`flex w-full flex-col${className ? ` ${className}` : ""}`}>
       {rows.map((row) => (
         <button
           key={row.key}
           type="button"
           onClick={() => onToggleRow?.(row.key, true)}
-          className="flex min-h-[44px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-hover active:bg-inset sm:px-8"
+          className="roam-line roam-session"
         >
-          <StatusMark row={row} row2={row2} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-[14px] font-medium text-ink">
-                {row.label}
-              </span>
-              {(row.amount || pillFor(row)) && (
-                <div className="flex max-w-[40%] shrink-0 items-center gap-1.5">
-                  {row.amount && (
-                    <span className="truncate text-[12px] text-ink-3 tabular-nums">{row.amount}</span>
-                  )}
-                  {pillFor(row)}
-                </div>
-              )}
-            </div>
-            {row.details && row.details.length > 0 && (
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-ink-3 tabular-nums">
-                {row.details.map((d) => (
-                  <span key={d.label} className="truncate">
-                    <span className="text-ink-3">{d.label}: </span>
-                    <span className="font-mono text-ink-2">{d.meta}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-          <svg
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="shrink-0 text-ink-3"
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
+          <span className="roam-name">{row.label}</span>
+          <span className="roam-end">
+            {row.amount && <span className="roam-end-text">{row.amount}</span>}
+            {pillFor(row)}
+            <StatusMark row={row} row2={row2} />
+          </span>
+          {row.details && row.details.length > 0 && (
+            <span className="sr-only">
+              {row.details.map((d) => (
+                <span key={d.label}>
+                  {d.label}: {d.meta}.{" "}
+                </span>
+              ))}
+            </span>
+          )}
         </button>
       ))}
     </div>

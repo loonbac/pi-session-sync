@@ -3,11 +3,13 @@ import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
 import "./scroll.css";
+import "./roam.css";
 import { useVisualHeight } from "./lib/use-visual-height";
 import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView from "./chat";
+import ThemeToggle from "./components/ThemeToggle";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject } from "../../pwa/group.js";
@@ -121,6 +123,7 @@ function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [authError, setAuthError] = useState("");
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   const saveToken = () => {
     const value = tokenDraft.trim();
@@ -158,7 +161,7 @@ function App() {
           // intentado vuelve al campo para corregirlo, no para repetirlo de
           // memoria.
           setTokenDraft((current) => current || token);
-          setAuthError("el servidor rechazó ese token — revisalo y guardá de nuevo");
+          setAuthError("el servidor rechazó ese token — revísalo y guárdalo de nuevo");
           setToken("");
           return;
         }
@@ -350,77 +353,81 @@ function App() {
   }, []);
 
   if (!token) {
-    // Form/settings de la skill de Apple: etiqueta de sección arriba, un panel
-    // blanco único con filas separadas por hairlines, radios y sombras de los
-    // tiers con nombre y un CTA de 44px. El inset lateral sigue la convención
-    // de la app (12px) para alinearse con la lista de sesiones.
     return (
-      <main
-        className="mx-auto w-full max-w-[52rem] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8 sm:px-8"
-        style={rootStyle}
-      >
-        <h1
-          data-probe="title"
-          className="mt-5 text-[clamp(20px,3.4vw,26px)] font-semibold leading-[1.25] text-ink"
-        >
-          Tus sesiones
-        </h1>
-        <p data-probe="lede" className="mt-2 max-w-[52ch] text-[15px] leading-[1.6] text-ink-2">
-          Esta app habla con tus sesiones de Pi. Pegá el token del dispositivo una vez y queda guardado acá.
-        </p>
+      <div className="roam-app" style={rootStyle}>
+        <header className="roam-topbar">
+          <div className="roam-topbar-title">
+            <span className="roam-mark" aria-hidden="true">π</span>
+            <span>Sesiones</span>
+          </div>
+          <div className="roam-topbar-actions">
+            <ThemeToggle />
+          </div>
+        </header>
+        <main className="roam-auth">
+          <h1
+            data-probe="title"
+            className="mt-5 text-[clamp(20px,3.4vw,26px)] font-semibold leading-[1.25] text-ink"
+          >
+            Tus sesiones
+          </h1>
+          <p data-probe="lede" className="mt-2 max-w-[52ch] text-[15px] leading-[1.6] text-ink-2">
+            Esta app habla con tus sesiones de Pi. Pega el token del dispositivo una vez y queda guardado aquí.
+          </p>
 
-        <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[12.5px] font-medium text-ink-3">
-          Acceso
-        </p>
-        <div data-probe="panel" className="overflow-hidden rounded-window border border-line bg-surface shadow-card">
-          <div data-probe="row" className="p-4 focus-within:bg-hover">
-            <label htmlFor="tokenbox" className="block text-[14px] font-medium text-ink">
-              Token del dispositivo
-            </label>
-            <input
-              id="tokenbox"
-              type="password"
-              autoComplete="off"
-              value={tokenDraft}
-              onChange={(event) => {
-                setTokenDraft(event.target.value);
-                if (authError) setAuthError("");
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") saveToken();
-              }}
-              placeholder="pegalo acá"
-              className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-4"
-            />
+          <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[12px] font-medium text-ink-2">
+            Acceso
+          </p>
+          <div data-probe="panel" className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-card">
+            <div data-probe="row" className="p-4 focus-within:bg-hover">
+              <label htmlFor="tokenbox" className="block text-[14px] font-medium text-ink">
+                Token del dispositivo
+              </label>
+              <input
+                id="tokenbox"
+                type="password"
+                autoComplete="off"
+                value={tokenDraft}
+                onChange={(event) => {
+                  setTokenDraft(event.target.value);
+                  if (authError) setAuthError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") saveToken();
+                }}
+                placeholder="pégalo aquí"
+                className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-3"
+              />
+            </div>
+
+            {authError && (
+              <p
+                data-probe="row"
+                role="alert"
+                className="border-t border-line px-4 py-3 text-[13.5px] leading-[1.5] text-red"
+              >
+                {authError}
+              </p>
+            )}
+
+            <div data-probe="row" className="border-t border-line p-3">
+              <button
+                id="tokensave"
+                type="button"
+                onClick={saveToken}
+                disabled={tokenDraft.trim().length === 0}
+                className="flex h-11 w-full items-center justify-center rounded-control bg-accent text-[14px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
+              >
+                Guardar
+              </button>
+            </div>
           </div>
 
-          {authError && (
-            <p
-              data-probe="row"
-              role="alert"
-              className="border-t border-line px-4 py-3 text-[13.5px] leading-[1.5] text-red"
-            >
-              {authError}
-            </p>
-          )}
-
-          <div data-probe="row" className="border-t border-line p-3">
-            <button
-              id="tokensave"
-              type="button"
-              onClick={saveToken}
-              disabled={tokenDraft.trim().length === 0}
-              className="flex h-11 w-full items-center justify-center rounded-control bg-accent text-[14px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
-            >
-              Guardar
-            </button>
-          </div>
-        </div>
-
-        <p className="mt-3 px-1 text-[12.5px] leading-[1.6] text-ink-3">
-          Queda en este teléfono; no se pide de nuevo.
-        </p>
-      </main>
+          <p className="mt-3 px-1 text-[12.5px] leading-[1.6] text-ink-3">
+            Queda en este teléfono; no se pide de nuevo.
+          </p>
+        </main>
+      </div>
     );
   }
 
@@ -453,34 +460,91 @@ function App() {
   }
 
   return (
-    <main
-      className="mx-auto flex h-dvh w-full max-w-[52rem] flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
-      style={rootStyle}
-    >
+    <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
-      {error !== "" && <p role="status">{error}</p>}
-      {groups.length === 0 ? (
-        <div className="mx-4 rounded-window border border-line bg-surface p-4 shadow-card">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Sin sesiones publicando</h2>
-          <p className="mt-1 text-[12px] leading-[1.4] text-ink-2">
-            Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
-            para que aparezcan aquí: cargan el aviso al arrancar.
-          </p>
+      <header className="roam-topbar">
+        <div className="roam-topbar-title">
+          <span className="roam-mark" aria-hidden="true">π</span>
+          <span>Sesiones</span>
         </div>
-      ) : (
-        groups.map((group) => (
-          <section key={group.name} className="pb-1 pt-1">
-            <h2 className="px-4 pb-1.5 pt-2 text-[12px] font-medium uppercase tracking-wider text-ink-3 sm:px-8">
-              {group.name}
-            </h2>
-            <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />
-          </section>
-        ))
-      )}
-      <p className="px-1 pb-2 pt-3 text-center font-mono text-[10.5px] text-ink-3">
-        v{APP_VERSION}
-      </p>
-    </main>
+        <div className="roam-topbar-actions">
+          <ThemeToggle />
+        </div>
+      </header>
+      <div className="roam-body">
+        <nav aria-label="Sesiones" className="roam-rail overflow-y-auto">
+          <div className="roam-rail-actions">
+            <button type="button" className="roam-line has-lead" onClick={() => void refresh()}>
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />
+                </svg>
+              </span>
+              <span className="roam-name">Actualizar</span>
+            </button>
+          </div>
+          {error !== "" && (
+            <p role="status" className="px-3.5 pt-2 text-[12px] text-ink-2">
+              {error}
+            </p>
+          )}
+          <div className="roam-browse">
+            {groups.length === 0 ? (
+              <div className="roam-empty">
+                <h2 className="roam-empty-title">Sin sesiones publicando</h2>
+                <p className="roam-empty-text">
+                  Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
+                  para que aparezcan aquí: cargan el aviso al arrancar.
+                </p>
+              </div>
+            ) : (
+              groups.map((group) => {
+                const collapsed = Boolean(collapsedGroups[group.name]);
+                return (
+                  <section key={group.name} className="roam-section">
+                    <h2 className="sr-only text-[12px]">{group.name}</h2>
+                    <button
+                      type="button"
+                      className="roam-line has-fold"
+                      aria-expanded={!collapsed}
+                      onClick={() =>
+                        setCollapsedGroups((previous) => ({
+                          ...previous,
+                          [group.name]: !previous[group.name]
+                        }))
+                      }
+                    >
+                      <span className="roam-fold" aria-expanded={!collapsed} aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </span>
+                      <span className="roam-lead" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                        </svg>
+                      </span>
+                      <span className="roam-name">{group.name}</span>
+                      <span className="roam-end">
+                        <span className="roam-end-text">{group.sessions.length}</span>
+                      </span>
+                    </button>
+                    {!collapsed && (
+                      <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />
+                    )}
+                  </section>
+                );
+              })
+            )}
+          </div>
+          <footer className="roam-foot">
+            <span className="roam-foot-mark" aria-hidden="true">π</span>
+            <span className="roam-foot-version">v{APP_VERSION}</span>
+          </footer>
+        </nav>
+        <div className="roam-desktop-main" aria-hidden="true" />
+      </div>
+    </div>
   );
 }
 
