@@ -119,7 +119,26 @@ interface TranscriptMetadata {
   startedAt: number;
 }
 
+interface MetadataCacheEntry {
+  mtimeMs: number;
+  size: number;
+  metadata: TranscriptMetadata;
+}
+
+// Discovery walks recent transcripts every refresh; the first lines of a file
+// only change when the file does, so cache them by mtime + size.
+const metadataCache = new Map<string, MetadataCacheEntry>();
+
 function readTranscriptMetadata(filePath: string, fallbackSessionId: string, fallbackTimeMs: number): TranscriptMetadata | null {
+  try {
+    const stat = statSync(filePath);
+    const cached = metadataCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.metadata;
+    }
+  } catch {
+    return null;
+  }
   let cwd = "";
   let provider = "";
   let model = "";
@@ -161,7 +180,18 @@ function readTranscriptMetadata(filePath: string, fallbackSessionId: string, fal
 
   if (!hasValidRecord) return null;
   const name = cwd ? projectNameOf(cwd) : fallbackSessionId;
-  return { sessionId: fallbackSessionId, cwd, name, provider, model, startedAt };
+  const metadata = { sessionId: fallbackSessionId, cwd, name, provider, model, startedAt };
+  try {
+    const stat = statSync(filePath);
+    metadataCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, metadata });
+    if (metadataCache.size > 128) {
+      const oldest = metadataCache.keys().next().value;
+      if (oldest !== undefined) metadataCache.delete(oldest);
+    }
+  } catch {
+    // Sin stat no se cachea; la próxima llamada lo reintenta.
+  }
+  return metadata;
 }
 
 export interface DiscoveryOptions {
