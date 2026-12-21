@@ -225,3 +225,44 @@ test("user images travel as attachments and the [Image#N] tag is stripped", () =
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("assistant tool calls keep their arguments and attach tool results", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-thread-tools-"));
+  try {
+    const project = path.join(dir, "proj");
+    fs.mkdirSync(project, { recursive: true });
+    const file = path.join(project, "2026-01-01T00-00-00_s3.jsonl");
+    const lines = [
+      JSON.stringify({
+        type: "message",
+        id: "a1",
+        timestamp: "2026-01-01T00:00:01Z",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "call-1", name: "bash", arguments: { command: "ls -la" } }
+          ]
+        }
+      }),
+      JSON.stringify({
+        type: "message",
+        id: "r1",
+        timestamp: "2026-01-01T00:00:02Z",
+        message: {
+          role: "toolResult",
+          toolCallId: "call-1",
+          toolName: "bash",
+          content: [{ type: "text", text: "total 0\narchivo.txt" }]
+        }
+      })
+    ];
+    fs.writeFileSync(file, `${lines.join("\n")}\n`);
+    const entries = readThreadEntries(dir, "s3");
+    assert.equal(entries?.length, 1);
+    assert.equal(entries?.[0].tools?.[0].name, "bash");
+    assert.equal(entries?.[0].tools?.[0].arguments.command, "ls -la");
+    assert.match(entries?.[0].tools?.[0].output ?? "", /archivo\.txt/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

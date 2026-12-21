@@ -108,7 +108,7 @@ export default function StreamingText({
 
   return (
     <div className="w-full">
-      <p className="text-[15px] leading-relaxed text-ink">
+      <p className="text-[17px] leading-relaxed text-ink">
         {tokens.slice(0, count).map((token, i) => (
           <span key={i} className="inline">
             {token}{" "}

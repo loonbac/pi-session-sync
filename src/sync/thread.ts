@@ -14,6 +14,14 @@ export interface ThreadCommand {
   command?: string;
 }
 
+export interface ThreadTool {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  output?: string;
+  isError?: boolean;
+}
+
 export interface ThreadEntry {
   id: string;
   timestamp: string;
@@ -22,6 +30,7 @@ export interface ThreadEntry {
   thinking?: string;
   images?: ThreadImage[];
   command?: ThreadCommand;
+  tools?: ThreadTool[];
 }
 
 /** How many trailing entries a single /thread answer carries at most. */
@@ -72,6 +81,29 @@ function blockText(content: unknown, blockType: string): string {
     }
   }
   return parts.join("");
+}
+
+const MAX_TOOL_OUTPUT_CHARS = 8000;
+
+function blockToolCalls(content: unknown): Array<{ id: string; name: string; arguments: Record<string, unknown> }> {
+  if (!Array.isArray(content)) return [];
+  const calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }> = [];
+  for (const block of content) {
+    if (!isRecord(block)) continue;
+    if (block.type !== "toolCall" && block.type !== "tool_use") continue;
+    const name = typeof block.name === "string" ? block.name : typeof block.toolName === "string" ? block.toolName : "";
+    if (!name) continue;
+    const rawArgs = block.arguments ?? block.args ?? block.input;
+    const args = isRecord(rawArgs) ? rawArgs : {};
+    const id = typeof block.id === "string" ? block.id : typeof block.toolCallId === "string" ? block.toolCallId : `${name}-${calls.length}`;
+    calls.push({ id, name, arguments: args });
+  }
+  return calls;
+}
+
+function toolResultText(message: Record<string, unknown>): string {
+  if (typeof message.content === "string") return message.content;
+  return blockText(message.content, "text");
 }
 
 function blockImages(content: unknown): ThreadImage[] {
@@ -204,6 +236,7 @@ export function readThreadEntries(
 
 function parseThreadEntries(raw: string): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
+  const toolsById = new Map<string, ThreadTool>();
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -217,22 +250,40 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
     if (entry.type === "message" && isRecord(entry.message)) {
       const message = entry.message;
       const role = message.role;
+      if (role === "toolResult") {
+        const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
+        const tool = toolCallId ? toolsById.get(toolCallId) : undefined;
+        if (tool) {
+          const rawOutput = toolResultText(message).trim();
+          tool.output = rawOutput.length > MAX_TOOL_OUTPUT_CHARS ? `${rawOutput.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… (truncado)` : rawOutput;
+          if (message.isError === true) tool.isError = true;
+        }
+        continue;
+      }
       if (role !== "user" && role !== "assistant") continue;
       const id = typeof entry.id === "string" ? entry.id : `${entries.length}`;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
       let text = stripImageTags(blockText(message.content, "text"));
       const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
       const images = blockImages(message.content);
+      const calls = role === "assistant" ? blockToolCalls(message.content) : [];
       if (role === "assistant") {
         const qText = extractToolQuestionText(message.content);
         if (qText) {
           text = text ? `${text}\n\n${qText}` : qText;
         }
       }
-      if (!text && !thinking && images.length === 0) continue;
+      if (!text && !thinking && images.length === 0 && calls.length === 0) continue;
       const threadEntry: ThreadEntry = { id, timestamp, role, text };
       if (thinking) threadEntry.thinking = thinking;
       if (images.length > 0) threadEntry.images = images;
+      if (calls.length > 0) {
+        threadEntry.tools = calls.map((call) => {
+          const tool: ThreadTool = { id: call.id, name: call.name, arguments: call.arguments };
+          toolsById.set(call.id, tool);
+          return tool;
+        });
+      }
       entries.push(threadEntry);
     } else if (entry.type === "custom_message") {
       const rawText = typeof entry.content === "string" ? entry.content : "";
