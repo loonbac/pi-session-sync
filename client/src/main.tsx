@@ -63,6 +63,17 @@ function readToken(): string {
   }
 }
 
+function timeAgo(startedAtSeconds: number): string {
+  if (!Number.isFinite(startedAtSeconds) || startedAtSeconds <= 0) return "";
+  const seconds = Math.max(0, Math.floor(Date.now() / 1000 - startedAtSeconds));
+  if (seconds < 60) return "ahora";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
 function toRow(session: SessionSnapshot): TaskRow {
   const source = session.source ?? "published";
   const stateLabel =
@@ -77,7 +88,7 @@ function toRow(session: SessionSnapshot): TaskRow {
   return {
     key: session.sessionId,
     label: session.name || session.sessionId,
-    amount: stateLabel,
+    amount: timeAgo(session.startedAt) || stateLabel,
     status: isUnknown ? "done" : session.activity === "idle" ? "done" : "running",
     details: [
       ...(stateLabel ? [{ label: "estado", meta: stateLabel }] : []),
@@ -124,6 +135,7 @@ function App() {
   const [tokenDraft, setTokenDraft] = useState("");
   const [authError, setAuthError] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [query, setQuery] = useState("");
 
   const saveToken = () => {
     const value = tokenDraft.trim();
@@ -459,6 +471,21 @@ function App() {
     );
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleGroups = normalizedQuery
+    ? groups
+        .map((group) => ({
+          ...group,
+          sessions: group.sessions.filter((session) =>
+            [session.name, session.sessionId, session.cwd, session.model, session.provider]
+              .join(" ")
+              .toLowerCase()
+              .includes(normalizedQuery)
+          )
+        }))
+        .filter((group) => group.sessions.length > 0)
+    : groups;
+
   return (
     <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
@@ -482,6 +509,21 @@ function App() {
               </span>
               <span className="roam-name">Actualizar</span>
             </button>
+            <label className="roam-search">
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+              </span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Buscar"
+                aria-label="Buscar sesiones"
+              />
+            </label>
           </div>
           {error !== "" && (
             <p role="status" className="px-3.5 pt-2 text-[12px] text-ink-2">
@@ -497,8 +539,13 @@ function App() {
                   para que aparezcan aquí: cargan el aviso al arrancar.
                 </p>
               </div>
+            ) : visibleGroups.length === 0 ? (
+              <div className="roam-empty">
+                <h2 className="roam-empty-title">Sin resultados</h2>
+                <p className="roam-empty-text">Ninguna sesión coincide con «{query.trim()}».</p>
+              </div>
             ) : (
-              groups.map((group) => {
+              visibleGroups.map((group) => {
                 const collapsed = Boolean(collapsedGroups[group.name]);
                 return (
                   <section key={group.name} className="roam-section">
@@ -514,15 +561,17 @@ function App() {
                         }))
                       }
                     >
-                      <span className="roam-fold" aria-expanded={!collapsed} aria-hidden="true">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M6 9l6 6 6-6" />
-                        </svg>
-                      </span>
-                      <span className="roam-lead" aria-hidden="true">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                        </svg>
+                      <span className="roam-fold" aria-hidden="true">
+                        <span className="roam-fold-icon">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                          </svg>
+                        </span>
+                        <span className="roam-fold-chevron">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
+                        </span>
                       </span>
                       <span className="roam-name">{group.name}</span>
                       <span className="roam-end">
