@@ -1087,7 +1087,7 @@ export default function ChatView({
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
         )}
-        <div className="relative isolate mx-auto flex w-full max-w-[48rem] flex-col gap-2 overflow-hidden rounded-[16px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
+        <div className="relative isolate mx-auto flex w-full max-w-[48rem] flex-col gap-2 rounded-[16px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
           <div className="flex items-end gap-1.5">
           <textarea
             ref={draftRef}

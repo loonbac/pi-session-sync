@@ -171,6 +171,29 @@ function parsePublish(value: unknown): SessionPublish | null {
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;
+  if (Array.isArray(value.models)) {
+    const models = value.models
+      .filter(isRecord)
+      .filter((entry) => typeof entry.provider === "string" && entry.provider.length > 0 && typeof entry.id === "string" && entry.id.length > 0)
+      .map((entry) => ({
+        provider: entry.provider as string,
+        id: entry.id as string,
+        ...(typeof entry.name === "string" && entry.name.length > 0 ? { name: entry.name } : {})
+      }));
+    if (models.length > 0) clean.models = models;
+  }
+  if (Array.isArray(value.commands)) {
+    const commands = value.commands
+      .filter(isRecord)
+      .filter((entry) => typeof entry.name === "string" && entry.name.trim().length > 0)
+      .map((entry) => ({
+        name: (entry.name as string).trim(),
+        ...(typeof entry.description === "string" && entry.description.length > 0 ? { description: entry.description } : {}),
+        source: typeof entry.source === "string" && entry.source.length > 0 ? entry.source : "extension"
+      }));
+    if (commands.length > 0) clean.commands = commands;
+  }
+  if (typeof value.askWrapper === "boolean") clean.askWrapper = value.askWrapper;
   if (control) clean.control = control;
   if (livePartial !== undefined) {
     clean.livePartial = {
