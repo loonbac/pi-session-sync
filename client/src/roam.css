@@ -17,8 +17,8 @@
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.4286;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .roam-topbar {
@@ -37,8 +37,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -160,8 +160,8 @@
   margin: 0;
   padding: 0 8px 0 14px;
   color: var(--ink-2);
-  font-size: 12px;
-  line-height: 1.3333;
+  font-size: 13px;
+  line-height: 1.35;
   font-weight: 500;
 }
 
@@ -172,13 +172,13 @@
   align-items: center;
   column-gap: 8px;
   width: 100%;
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 8px 0 14px;
   border: 0;
   border-radius: 3px;
   background: transparent;
   color: var(--ink);
-  font: 400 13px/1.4286 var(--font-sans);
+  font: 400 14px/1.5 var(--font-sans);
   text-align: left;
   cursor: pointer;
   transition: background 150ms ease;
@@ -264,7 +264,7 @@
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
   column-gap: 8px;
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 8px 0 14px;
   border-radius: 3px;
   color: var(--ink-2);
@@ -283,7 +283,7 @@
   padding: 0;
   background: transparent;
   color: var(--ink);
-  font: 400 13px/1.4286 var(--font-sans);
+  font: 400 14px/1.5 var(--font-sans);
   outline: none;
 }
 
@@ -305,8 +305,8 @@
   gap: 4px;
   min-width: 0;
   color: var(--ink-2);
-  font-size: 12px;
-  line-height: 1.3333;
+  font-size: 13px;
+  line-height: 1.35;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -399,7 +399,7 @@
 }
 
 .roam-foot-version {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -488,15 +488,15 @@
 
 .roam-empty-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
   color: var(--ink);
 }
 
 .roam-empty-text {
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.4286;
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--ink-2);
 }
 
@@ -514,19 +514,19 @@
 
   .roam-line,
   .roam-search {
-    min-height: 40px;
-    font-size: 14px;
+    min-height: 44px;
+    font-size: 16px;
     line-height: 1.5;
   }
 
   .roam-search input {
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.5;
   }
 
   .roam-end {
-    font-size: 13px;
-    line-height: 1.4286;
+    font-size: 14px;
+    line-height: 1.5;
   }
 
   .roam-rail-head {
