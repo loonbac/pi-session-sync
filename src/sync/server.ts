@@ -108,7 +108,7 @@ function parseControlEndpoint(value: unknown): { endpoint: string } | null {
   const endpoint = value.endpoint;
   if (typeof endpoint !== "string" || endpoint.length === 0) return null;
   if (!endpoint.startsWith("/") || !endpoint.endsWith(".sock")) return null;
-  if (endpoint.length > 100) return null; // sockaddr_un holds 108 bytes with the NUL
+  if (endpoint.length > 107) return null; // sockaddr_un holds 108 bytes with the NUL
   try {
     const stats = lstatSync(endpoint);
     if (!stats.isSocket()) return null;
