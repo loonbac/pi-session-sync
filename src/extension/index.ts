@@ -377,7 +377,7 @@ export default function (pi: PiHost): void {
       } catch {
         granted = false;
       }
-      if (!granted) abort.abort();
+      abort.abort();
       if (pendingConfirm?.id === id) pendingConfirm = null;
       state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
       void publishCurrent({ force: true });

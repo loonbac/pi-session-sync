@@ -41,6 +41,17 @@ test("collectSessionModels: scoped manda; sin scope, todo el registro; duplicado
 
   assert.equal(collectSessionModels({}), undefined, "sin fuentes no hay catálogo que publicar");
   assert.equal(collectSessionModels({ scopedModels: [], modelRegistry: {} }), undefined);
+  assert.deepEqual(
+    collectSessionModels({
+      scopedModels: [],
+      modelRegistry: {
+        getAvailable: () => [{ provider: "x", id: "available", name: "Disponible" }],
+        getAll: () => [{ provider: "x", id: "other", name: "Otro" }]
+      }
+    }),
+    [{ provider: "x", id: "available", name: "Disponible" }],
+    "prefiere getAvailable() al catálogo completo"
+  );
 });
 
 test("forwardControl set-model lleva el modelo en el frame", async () => {
