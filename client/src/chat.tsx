@@ -899,7 +899,7 @@ export default function ChatView({
         className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
-        <div ref={contentRef} className="flex flex-col gap-3">
+        <div ref={contentRef} className="mx-auto flex w-full max-w-[48rem] flex-col gap-3">
         {error !== "" && (
           <p role="status" className="text-center text-[12px] text-ink-3">
             {error}
@@ -1008,35 +1008,35 @@ export default function ChatView({
         }}
       >
         {!isReachable && (
-          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
+          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
             {disabledReason}
           </p>
         )}
         {(stopState === "stopped" || stopState === "failed") && (
-          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
+          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
             {stopState === "stopped" && "detenido — le pedí a la sesión que pare"}
             {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
         {(modelState === "switched" || modelState === "failed") && (
-          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
+          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
             {modelState === "switched" && "modelo cambiado en esta sesión"}
             {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
         {commandNotice !== null && (
-          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
+          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
             {commandNotice}
           </p>
         )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
-          <p className="px-1 pb-1 text-[14px] text-ink-3">
+          <p className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
             {sendState.kind === "closed" && "esa sesión ya no está abierta"}
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
         )}
-        <div className="relative isolate flex flex-col gap-2 overflow-hidden rounded-[16px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
+        <div className="relative isolate mx-auto flex w-full max-w-[48rem] flex-col gap-2 overflow-hidden rounded-[16px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
           <div className="flex items-end gap-1.5">
           <textarea
             ref={draftRef}
