@@ -1224,7 +1224,7 @@ export default function ChatView({
 
           {/* model menu */}
           {modelMenuOpen && (
-            <div className="absolute z-20 w-56 rounded-[10px] bg-surface p-1 shadow-raised" style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}>
+            <div className="absolute z-20 max-h-80 w-64 overflow-y-auto overscroll-contain rounded-[10px] bg-surface p-1 shadow-raised" style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}>
               {(models ?? []).map((candidate) => {
                 const isCurrent = candidate.provider === provider && candidate.id === model;
                 return (
