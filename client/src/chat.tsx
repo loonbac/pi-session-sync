@@ -264,6 +264,7 @@ export default function ChatView({
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
   const [commandsOpen, setCommandsOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [filesPath, setFilesPath] = useState("");
@@ -1087,8 +1088,8 @@ export default function ChatView({
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
         )}
-        <div className="relative isolate mx-auto flex w-full max-w-[48rem] flex-col gap-2 rounded-[16px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
-          <div className="flex items-end gap-1.5">
+        <div className={`relative isolate mx-auto flex w-full max-w-[48rem] flex-col border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${draft.includes("\n") || draft.length > 80 ? "gap-2 rounded-[24px] p-2" : "rounded-full px-2 py-1.5"}`}>
+          <div className="flex items-center gap-1.5">
           <textarea
             ref={draftRef}
             value={draft}
@@ -1109,7 +1110,7 @@ export default function ChatView({
                 if (isReachable) void send();
               }
             }}
-            className="order-2 max-h-32 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-[16px] leading-[1.5] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[16px]"
+            className="order-2 max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50"
           />
           <input
             ref={fileInputRef}
@@ -1123,20 +1124,67 @@ export default function ChatView({
               event.target.value = "";
             }}
           />
-          <button
-            type="button"
-            aria-label="Adjuntar imagen"
-            disabled={!isReachable}
-            onMouseDown={() => {
-              if (isReachable) triggerPreLift();
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            className="order-1 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
+          <div className="relative order-1 shrink-0">
+            <button
+              type="button"
+              aria-label="Adjuntar imagen"
+              aria-expanded={plusOpen}
+              disabled={!isReachable}
+              onMouseDown={() => {
+                if (isReachable) triggerPreLift();
+              }}
+              onClick={() => {
+                setPlusOpen((open) => !open);
+                setCommandsOpen(false);
+                setSourcesOpen(false);
+              }}
+              className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+            {plusOpen && (
+              <div className="absolute left-0 bottom-full z-20 mb-2 w-64 rounded-[10px] bg-surface p-1 shadow-raised">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                  Adjuntar imagen
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fuentes @"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    setFilesPath("");
+                    setSourcesOpen(true);
+                  }}
+                  className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
+                >
+                  <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">@</span>
+                  Fuentes de la sesión
+                </button>
+                <button
+                  type="button"
+                  aria-label="Comandos /"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    setCommandsOpen(true);
+                  }}
+                  className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
+                >
+                  <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">/</span>
+                  Comandos
+                </button>
+              </div>
+            )}
+          </div>
           <div className="relative shrink-0">
             <button
               type="button"
@@ -1147,7 +1195,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={() => setCommandsOpen((open) => !open)}
-              className="order-5 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+              className="hidden"
             >
               <span aria-hidden="true" className="text-[15px]">/</span>
             </button>
@@ -1225,7 +1273,7 @@ export default function ChatView({
                 setFilesPath("");
                 setSourcesOpen((open) => !open);
               }}
-              className="order-4 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+              className="hidden"
             >
               <span aria-hidden="true" className="text-[15px]">@</span>
             </button>
@@ -1348,7 +1396,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={toggleDictation}
-              className={`order-6 flex size-8 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"}`}
+              className={`order-6 flex size-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"}`}
             >
               <svg
                 width="18"
@@ -1376,7 +1424,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={() => void stopSession()}
-              className="order-7 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+              className="order-7 flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
               <svg
                 width="14"
@@ -1399,7 +1447,7 @@ export default function ChatView({
             onClick={() => {
               if (isReachable) void send();
             }}
-            className="order-8 flex size-8 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40"
+            className="order-8 flex size-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40"
             style={{
               background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--line-strong)",
               color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-2)"
