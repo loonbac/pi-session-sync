@@ -308,6 +308,10 @@
   background: var(--red);
 }
 
+.roam-dot-info {
+  background: var(--accent);
+}
+
 .roam-working {
   display: inline-flex;
   align-items: center;

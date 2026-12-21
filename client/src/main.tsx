@@ -89,7 +89,14 @@ function toRow(session: SessionSnapshot): TaskRow {
     key: session.sessionId,
     label: session.name || session.sessionId,
     amount: timeAgo(session.startedAt) || stateLabel,
-    status: isUnknown ? "done" : session.activity === "idle" ? "done" : "running",
+    status:
+      session.approvals.length > 0
+        ? "attention"
+        : isUnknown
+        ? "done"
+        : session.activity === "idle"
+        ? "done"
+        : "running",
     details: [
       ...(stateLabel ? [{ label: "estado", meta: stateLabel }] : []),
       { label: "model", meta: session.model || session.provider || "—" },

@@ -38,6 +38,13 @@ function StatusMark({ row, row2 }: { row: TaskRow; row2: "pending" | "failed" | 
       </span>
     );
   }
+  if (row.status === "attention") {
+    return (
+      <span className="roam-status" aria-hidden="true">
+        <span className="roam-dot roam-dot-info" />
+      </span>
+    );
+  }
   return null;
 }
 
@@ -49,7 +56,7 @@ export type TaskRow = {
   label: string;
   /** End-cell words (model/state); capped to 40% like Roam's time. */
   amount?: string;
-  status: "done" | "running" | "sequence";
+  status: "done" | "running" | "sequence" | "attention";
   step?: number;
   details: TaskDetail[];
 };
@@ -116,8 +123,7 @@ export default function TaskRows({
   const copy = { ...DEFAULT_LABELS, ...labels };
 
   const pillFor = (row: TaskRow) => {
-    if (row.status === "done") return null;
-    if (row.status === "running") return null;
+    if (row.status === "done" || row.status === "running" || row.status === "attention") return null;
     return row2 === "failed" ? (
       <span className="roam-end-text text-red">{copy.failed}</span>
     ) : null;
