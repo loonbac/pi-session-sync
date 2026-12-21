@@ -134,9 +134,9 @@ export default function TaskRows({
         >
           <span className="roam-name">{row.label}</span>
           <span className="roam-end">
-            {row.amount && <span className="roam-end-text">{row.amount}</span>}
-            {pillFor(row)}
             <StatusMark row={row} row2={row2} />
+            {pillFor(row)}
+            {row.amount && <span className="roam-end-text">{row.amount}</span>}
           </span>
           {row.details && row.details.length > 0 && (
             <span className="sr-only">

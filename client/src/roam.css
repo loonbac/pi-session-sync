@@ -26,7 +26,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 64px;
   padding: env(safe-area-inset-top) 16px 0;
   border-bottom: 1px solid var(--line);
   background: var(--canvas);
@@ -161,12 +161,9 @@
   font-weight: 600;
 }
 
-.roam-line.has-lead {
-  grid-template-columns: 20px minmax(0, 1fr) fit-content(40%);
-}
-
+.roam-line.has-lead,
 .roam-line.has-fold {
-  grid-template-columns: 20px 20px minmax(0, 1fr) fit-content(40%);
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(40%);
 }
 
 .roam-lead,
@@ -180,12 +177,81 @@
   color: var(--ink-2);
 }
 
-.roam-fold svg {
+.roam-fold {
+  position: relative;
+}
+
+.roam-fold-icon,
+.roam-fold-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.roam-fold-chevron {
+  display: none;
+}
+
+.roam-fold-chevron svg {
   transition: transform 150ms ease;
 }
 
-.roam-fold[aria-expanded="false"] svg {
+.roam-line[aria-expanded="false"] .roam-fold-chevron svg {
   transform: rotate(-90deg);
+}
+
+@media (hover: hover) {
+  .roam-line:hover .roam-fold-icon,
+  .roam-line:focus-visible .roam-fold-icon {
+    display: none;
+  }
+
+  .roam-line:hover .roam-fold-chevron,
+  .roam-line:focus-visible .roam-fold-chevron {
+    display: inline-flex;
+  }
+}
+
+@media (hover: none) {
+  .roam-fold-icon {
+    display: none;
+  }
+
+  .roam-fold-chevron {
+    display: inline-flex;
+  }
+}
+
+.roam-search {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  min-height: 32px;
+  padding: 0 8px 0 14px;
+  border-radius: 3px;
+  color: var(--ink-2);
+  transition: background 150ms ease;
+}
+
+.roam-search:hover,
+.roam-search:focus-within {
+  background: var(--hover);
+}
+
+.roam-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 13px/1.4286 var(--font-sans);
+  outline: none;
+}
+
+.roam-search input::placeholder {
+  color: var(--ink-3);
 }
 
 .roam-name {
@@ -212,6 +278,17 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A status mark takes the cell's words' place, as in Roam (the words
+ * stay in the accessibility tree). */
+.roam-status + .roam-end-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -337,8 +414,14 @@
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
-  .roam-line {
+  .roam-line,
+  .roam-search {
     min-height: 40px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .roam-search input {
     font-size: 14px;
     line-height: 1.5;
   }
