@@ -98,6 +98,11 @@
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--canvas);
+  scrollbar-width: none;
+}
+
+.roam-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .roam-rail-actions {
@@ -384,6 +389,54 @@
 .roam-desktop-main > * {
   flex: 1;
   min-height: 0;
+}
+
+.roam-main-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* Update notice below the chrome bar, never over the title/theme control. */
+.update-pill-wrap {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 72px);
+  left: 50%;
+  z-index: 50;
+  width: min(calc(100% - 24px), 420px);
+  transform: translateX(-50%);
+}
+
+.update-pill {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-raised);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.update-pill.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 47.99rem) {
+  .update-pill-wrap {
+    top: calc(env(safe-area-inset-top, 0px) + 60px);
+  }
 }
 
 .roam-auth {

@@ -6,13 +6,22 @@ export interface ThreadImage {
   data: string;
 }
 
+export interface ThreadCommand {
+  label?: string;
+  status?: string;
+  exitCode?: number;
+  outputPath?: string;
+  command?: string;
+}
+
 export interface ThreadEntry {
   id: string;
   timestamp: string;
-  role: "user" | "assistant" | "note";
+  role: "user" | "assistant" | "note" | "command";
   text: string;
   thinking?: string;
   images?: ThreadImage[];
+  command?: ThreadCommand;
 }
 
 /** How many trailing entries a single /thread answer carries at most. */
@@ -242,12 +251,32 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
           text: cleanText
         });
       } else {
-        entries.push({
-          id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
-          timestamp,
-          role: "note",
-          text: rawText
-        });
+        const details = isRecord(entry.details) ? entry.details : undefined;
+        const jobs = details && isRecord(details.gentleJobs) ? details.gentleJobs : undefined;
+        if (jobs) {
+          const commandLine = /^Command:\s*(.+)$/m.exec(rawText)?.[1]?.trim();
+          const exitCode = typeof jobs.exitCode === "number" ? jobs.exitCode : undefined;
+          entries.push({
+            id: typeof entry.id === "string" ? entry.id : `command-${entries.length}`,
+            timestamp,
+            role: "command",
+            text: rawText,
+            command: {
+              ...(typeof jobs.label === "string" ? { label: jobs.label } : {}),
+              ...(typeof jobs.status === "string" ? { status: jobs.status } : {}),
+              ...(exitCode !== undefined ? { exitCode } : {}),
+              ...(typeof jobs.outputPath === "string" ? { outputPath: jobs.outputPath } : {}),
+              ...(commandLine ? { command: commandLine } : {})
+            }
+          });
+        } else {
+          entries.push({
+            id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
+            timestamp,
+            role: "note",
+            text: rawText
+          });
+        }
       }
     }
   }
