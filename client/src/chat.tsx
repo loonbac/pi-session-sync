@@ -291,7 +291,7 @@ export default function ChatView({
   const rootRef = useRef<HTMLDivElement>(null);
   const composerAnchorRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLButtonElement>(null);
-  const [modelMenuPos, setModelMenuPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
+  const [modelMenuPos, setModelMenuPos] = useState<{ left: number; bottom: number; maxHeight: number }>({ left: 8, bottom: 0, maxHeight: 320 });
   const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
   const [debugInfo, setDebugInfo] = useState("");
@@ -837,14 +837,13 @@ export default function ChatView({
 
   useLayoutEffect(() => {
     if (!modelMenuOpen) return;
-    const anchor = composerAnchorRef.current;
     const trigger = modelRef.current;
-    if (!anchor || !trigger) return;
-    const a = anchor.getBoundingClientRect();
+    if (!trigger) return;
     const t = trigger.getBoundingClientRect();
     setModelMenuPos({
-      left: Math.max(0, Math.min(t.left - a.left, a.width - 224)),
-      bottom: a.bottom - t.top + 8
+      left: Math.max(8, Math.min(t.left, window.innerWidth - 232)),
+      bottom: window.innerHeight - t.top + 8,
+      maxHeight: Math.max(120, Math.min(420, t.top - 16))
     });
   }, [modelMenuOpen, model, provider]);
 
@@ -1229,7 +1228,7 @@ export default function ChatView({
 
           {/* model menu */}
           {modelMenuOpen && (
-            <div className="absolute z-20 max-h-80 w-64 overflow-y-auto overscroll-contain rounded-[10px] bg-surface p-1 shadow-raised" style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}>
+            <div className="fixed z-[100] w-56 overflow-y-auto overscroll-contain rounded-[10px] bg-surface p-1 shadow-overlay" style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, maxHeight: modelMenuPos.maxHeight, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}>
               {(models ?? []).map((candidate) => {
                 const isCurrent = candidate.provider === provider && candidate.id === model;
                 return (
