@@ -175,7 +175,9 @@ function App() {
 
   useEffect(() => {
     if (!token) return;
-    const controller = new AbortController();
+    let active: AbortController | null = null;
+    let cancelled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let fallbackTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -196,29 +198,27 @@ function App() {
       setAuthError("");
     };
     const connect = async () => {
+      const attempt = new AbortController();
+      active = attempt;
       try {
         const response = await fetch("./events", {
           headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal
+          signal: attempt.signal
         });
         if (!response.ok || !response.body) throw new Error("events");
         stopFallback();
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        let idleTimer: ReturnType<typeof setTimeout> | undefined;
         const armWatchdog = () => {
           if (idleTimer) clearTimeout(idleTimer);
-          idleTimer = setTimeout(() => void controller.abort(), 25_000);
+          idleTimer = setTimeout(() => void attempt.abort(), 25_000);
         };
         armWatchdog();
         for (;;) {
           const { value, done } = await reader.read();
           armWatchdog();
-          if (done) {
-            if (idleTimer) clearTimeout(idleTimer);
-            break;
-          }
+          if (done) break;
           buffer += decoder.decode(value, { stream: true });
           let boundary = buffer.indexOf("\n\n");
           while (boundary >= 0) {
@@ -236,15 +236,22 @@ function App() {
           }
         }
       } catch {
-        // Red caída o abort: se cae al polling y se reintenta el stream.
+        // Red caída, watchdog o abort: se cae al polling y se reintenta el stream.
+      } finally {
+        if (idleTimer) {
+          clearTimeout(idleTimer);
+          idleTimer = undefined;
+        }
       }
-      if (controller.signal.aborted) return;
+      if (cancelled) return;
       startFallback();
       retryTimer = setTimeout(() => void connect(), 3000);
     };
     void connect();
     return () => {
-      controller.abort();
+      cancelled = true;
+      active?.abort();
+      if (idleTimer) clearTimeout(idleTimer);
       if (retryTimer) clearTimeout(retryTimer);
       stopFallback();
     };
