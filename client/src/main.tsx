@@ -8,7 +8,7 @@ import { useVisualHeight } from "./lib/use-visual-height";
 import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
-import ChatView from "./chat";
+import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
@@ -511,17 +511,17 @@ function App() {
   return (
     <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
-      <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
-        <div className="roam-topbar-title">
-          <span className="roam-mark" aria-hidden="true">π</span>
-          <span>Sesiones</span>
-        </div>
-        <div className="roam-topbar-actions">
-          <ThemeToggle />
-        </div>
-      </header>
       <div className="roam-body">
         <nav aria-label="Sesiones" className="roam-rail overflow-y-auto">
+          <div className="roam-rail-head">
+            <div className="roam-topbar-title">
+              <span className="roam-mark" aria-hidden="true">π</span>
+              <span>Sesiones</span>
+            </div>
+            <div className="roam-rail-theme">
+              <ThemeToggle />
+            </div>
+          </div>
           <div className="roam-rail-actions">
             <button type="button" className="roam-line has-lead" onClick={() => void refresh()}>
               <span className="roam-lead" aria-hidden="true">
@@ -618,6 +618,23 @@ function App() {
           </footer>
         </nav>
         <div className="roam-desktop-main">
+          <header className="roam-main-topbar">
+            {selected ? (
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[14px] font-medium text-ink">{sessionLabel(selected)}</h2>
+                {headerState(selected.activity, selected.source, selected.reachable) !== "" && (
+                  <p className="truncate text-[12px] text-ink-3">
+                    {headerState(selected.activity, selected.source, selected.reachable)}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1" />
+            )}
+            <div className="roam-main-theme">
+              <ThemeToggle />
+            </div>
+          </header>
           {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
           {selected && (
             <ChatView
