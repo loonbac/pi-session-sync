@@ -893,6 +893,11 @@ export default function ChatView({
     return [...groupedEntries, { ...partialEntry, partial: true }];
   })();
 
+  const currentModelName = (() => {
+    const found = models?.find((candidate) => candidate.provider === provider && candidate.id === model);
+    return found?.name ?? model ?? "modelo";
+  })();
+
   return (
     <div
       ref={rootRef}
@@ -1249,7 +1254,7 @@ export default function ChatView({
           {/* composer pill */}
           <div
             className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${
-              draft.includes("\n") || draft.length > 80 ? "gap-2 rounded-[24px] p-2" : "gap-1.5 rounded-full p-1.5"
+              draft.includes("\n") || draft.length > 80 ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
             }`}
           >
             <input
@@ -1308,7 +1313,7 @@ export default function ChatView({
                     if (isReachable) void send();
                   }
                 }}
-                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[15px] ${draft.includes("\n") || draft.length > 80 ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[15px] leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.includes("\n") || draft.length > 80 ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
               />
 
               {(models?.length ?? 0) > 0 && (
@@ -1320,9 +1325,9 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => { setPlusOpen(false); setCommandsOpen(false); setSourcesOpen(false); setModelMenuOpen((open) => !open); }}
-                  className={`flex h-7 max-w-40 shrink-0 items-center gap-1 rounded-full px-1.5 text-[13px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
+                  className={`flex h-7 max-w-48 shrink-0 items-center gap-1 rounded-full px-1.5 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
                 >
-                  <span className="truncate">{model ?? "modelo"}</span>
+                  <span className="truncate">{currentModelName}</span>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
                 </button>
               )}
@@ -1360,10 +1365,10 @@ export default function ChatView({
                 disabled={!isReachable || draft.trim().length === 0 || sendState.kind === "sending"}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
-                className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
+                className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] ${draft.includes("\n") || draft.length > 80 ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
                 style={{
-                  background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--line-strong)",
-                  color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-2)"
+                  background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--field)",
+                  color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-3)"
                 }}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
