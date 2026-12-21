@@ -74,6 +74,14 @@ function timeAgo(startedAtSeconds: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
+function sessionLabel(session: SessionSnapshot): string {
+  const name = (session.name || "").trim();
+  if (name && name.toLowerCase() !== "unnamed") return name;
+  const cwd = (session.cwd || "").replace(/\/+$/, "");
+  const base = cwd ? cwd.split("/").pop() || "" : "";
+  return base || session.sessionId;
+}
+
 function toRow(session: SessionSnapshot): TaskRow {
   const source = session.source ?? "published";
   const stateLabel =
@@ -87,7 +95,7 @@ function toRow(session: SessionSnapshot): TaskRow {
 
   return {
     key: session.sessionId,
-    label: session.name || session.sessionId,
+    label: sessionLabel(session),
     amount: timeAgo(session.startedAt) || stateLabel,
     status:
       session.approvals.length > 0
@@ -119,14 +127,11 @@ function UpdatePill() {
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-[720px]">
+    <div className="update-pill-wrap">
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className={
-          "glass-pill flex h-11 w-full items-center justify-center rounded-full text-[15px] font-medium tracking-[0.005em] text-ink shadow-raised " +
-          (shown ? "is-in" : "")
-        }
+        className={`update-pill${shown ? " is-in" : ""}`}
       >
         Nueva versión lista — Actualizar
       </button>
@@ -384,7 +389,7 @@ function App() {
   if (!token) {
     return (
       <div className="roam-app" style={rootStyle}>
-        <header className="roam-topbar">
+        <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
           <div className="roam-topbar-title">
             <span className="roam-mark" aria-hidden="true">π</span>
             <span>Sesiones</span>
@@ -469,7 +474,7 @@ function App() {
         {updateReady && <UpdatePill />}
         <ChatView
           sessionId={selected.sessionId}
-          name={selected.name}
+          name={sessionLabel(selected)}
           activity={selected.activity}
           approvals={selected.approvals}
           token={token}
@@ -506,7 +511,7 @@ function App() {
   return (
     <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
-      <header className="roam-topbar">
+      <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
         <div className="roam-topbar-title">
           <span className="roam-mark" aria-hidden="true">π</span>
           <span>Sesiones</span>
@@ -613,10 +618,11 @@ function App() {
           </footer>
         </nav>
         <div className="roam-desktop-main">
+          {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
           {selected && (
             <ChatView
               sessionId={selected.sessionId}
-              name={selected.name}
+              name={sessionLabel(selected)}
               activity={selected.activity}
               approvals={selected.approvals}
               token={token}

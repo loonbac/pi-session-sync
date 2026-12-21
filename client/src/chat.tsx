@@ -50,11 +50,12 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
 export interface ChatEntry {
   id: string;
   timestamp?: string;
-  role: "user" | "assistant" | "note";
+  role: "user" | "assistant" | "note" | "command";
   text: string;
   thinking?: string;
   partial?: boolean;
   images?: Array<{ mediaType: string; data: string }>;
+  command?: { label?: string; status?: string; exitCode?: number; outputPath?: string; command?: string };
 }
 
 async function fetchThread(token: string, sessionId: string, since?: string): Promise<ChatEntry[]> {
@@ -192,6 +193,7 @@ export default function ChatView({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
   const [dictating, setDictating] = useState(false);
+  const [previewImage, setPreviewImage] = useState<{ mediaType: string; data: string } | null>(null);
   const recognitionRef = useRef<DictationRecognition | null>(null);
   // El botón de dictar solo existe si el navegador reconoce voz (T2): sin
   // SpeechRecognition el control no se monta en vez de quedar muerto.
@@ -703,6 +705,15 @@ export default function ChatView({
     }
   };
 
+  useEffect(() => {
+    if (!previewImage) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreviewImage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewImage]);
+
   const groupedEntries = groupAssistantEntries(entries);
   const showPartial = Boolean(
     partialEntry &&
@@ -736,32 +747,34 @@ export default function ChatView({
         </div>
       )}
       <header className="flex min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Volver a sesiones"
-          className="flex size-11 items-center justify-center rounded-full text-ink transition-colors duration-100 hover:bg-hover active:bg-inset"
-        >
-          <svg
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-ink"
-            aria-hidden="true"
+        {!embedded && (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Volver a sesiones"
+            className="flex size-11 items-center justify-center rounded-full text-ink transition-colors duration-100 hover:bg-hover active:bg-inset"
           >
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="text-ink"
+              aria-hidden="true"
+            >
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[14px] font-medium text-ink">{name || sessionId}</h2>
           {headerNote !== "" && <p className="text-[12px] text-ink-3">{headerNote}</p>}
         </div>
-        <ThemeToggle />
+        {!embedded && <ThemeToggle />}
       </header>
 
       {approvals.length > 0 && (
@@ -801,18 +814,41 @@ export default function ChatView({
             <div key={entry.id} className="flex min-w-0 justify-end pl-12">
               <div className="min-w-0 max-w-full rounded-[12px] bg-field px-3.5 py-2 text-ink">
                 {entry.images && entry.images.length > 0 && (
-                  <div className="mb-1 flex flex-col gap-1.5">
+                  <div className="mb-1.5 flex flex-row flex-wrap gap-1.5">
                     {entry.images.map((image, index) => (
-                      <img
+                      <button
                         key={index}
-                        src={`data:${image.mediaType};base64,${image.data}`}
-                        alt={`Adjunto ${index + 1}`}
-                        className="max-h-64 w-auto max-w-full rounded-[8px] object-contain"
-                      />
+                        type="button"
+                        onClick={() => setPreviewImage(image)}
+                        aria-label={`Ver imagen adjunta ${index + 1}`}
+                        className="overflow-hidden rounded-[6px] border border-line transition-opacity hover:opacity-85"
+                      >
+                        <img
+                          src={`data:${image.mediaType};base64,${image.data}`}
+                          alt={`Adjunto ${index + 1}`}
+                          className="size-16 object-cover"
+                        />
+                      </button>
                     ))}
                   </div>
                 )}
                 {entry.text && entry.text.trim().length > 0 && <MarkdownText text={entry.text} />}
+              </div>
+            </div>
+          ) : entry.role === "command" ? (
+            <div key={entry.id} className="flex min-w-0 max-w-full justify-start">
+              <div className="min-w-0 max-w-full rounded-[10px] border border-line bg-surface px-3 py-2 shadow-card">
+                <div className="flex items-center gap-2 text-[11px] font-medium text-ink-3">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-field font-mono text-[10px] text-ink-2" aria-hidden="true">&gt;_</span>
+                  <span className="truncate">{entry.command?.label || "Comando"}</span>
+                  {entry.command?.status && (
+                    <span className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${entry.command.status === "exited" && entry.command.exitCode === 0 ? "bg-green-tint text-green" : "bg-red-tint text-red"}`}>
+                      {entry.command.status}
+                      {entry.command.exitCode !== undefined ? ` · ${entry.command.exitCode}` : ""}
+                    </span>
+                  )}
+                </div>
+                <pre className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.5] text-ink-2">{entry.text}</pre>
               </div>
             </div>
           ) : entry.role === "note" ? (
@@ -900,7 +936,8 @@ export default function ChatView({
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
         )}
-        <div className="flex items-end gap-2">
+        <div className="relative isolate flex flex-col gap-1.5 overflow-hidden rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
+          <div className="flex items-end gap-1">
           <textarea
             ref={draftRef}
             value={draft}
@@ -921,7 +958,7 @@ export default function ChatView({
                 if (isReachable) void send();
               }
             }}
-            className="max-h-28 min-h-10 flex-1 resize-none rounded-[12px] border border-line bg-surface px-3.5 py-2 text-[16px] leading-[1.4] text-ink outline-none placeholder:text-ink-3 focus:border-ink-3 disabled:opacity-50"
+            className="order-2 max-h-28 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1 py-[5px] text-[16px] leading-[18px] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[13px]"
           />
           <input
             ref={fileInputRef}
@@ -943,9 +980,11 @@ export default function ChatView({
               if (isReachable) triggerPreLift();
             }}
             onClick={() => fileInputRef.current?.click()}
-            className="flex size-10 shrink-0 items-center justify-center rounded-control bg-field text-lg text-ink-2 transition-colors duration-150 hover:bg-hover-2 enabled:active:bg-inset disabled:opacity-40"
+            className="order-1 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
           >
-            <span aria-hidden="true">+</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
           </button>
           <div className="relative shrink-0">
             <button
@@ -957,12 +996,12 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={() => setCommandsOpen((open) => !open)}
-              className="flex size-10 shrink-0 items-center justify-center rounded-control bg-field text-base text-ink-2 transition-colors duration-150 hover:bg-hover-2 enabled:active:bg-inset disabled:opacity-40"
+              className="order-5 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
-              <span aria-hidden="true">/</span>
+              <span aria-hidden="true" className="text-[15px]">/</span>
             </button>
             {commandsOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-[12px] border border-line bg-surface p-2 shadow-overlay">
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
                 <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Acciones</p>
                 <button
                   type="button"
@@ -971,7 +1010,7 @@ export default function ChatView({
                     setCommandsOpen(false);
                     void stopSession();
                   }}
-                  className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
+                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
                 >
                   /stop — detener el turno
                 </button>
@@ -982,21 +1021,21 @@ export default function ChatView({
                     setCommandsOpen(false);
                     setModelMenuOpen(true);
                   }}
-                  className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
+                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
                 >
                   /model — cambiar de modelo
                 </button>
                 <button
                   type="button"
                   onClick={() => void compactSession()}
-                  className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
+                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
                 >
                   /compact — compactar el contexto
                 </button>
                 <button
                   type="button"
                   onClick={() => void reloadSession()}
-                  className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
+                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
                 >
                   /reload — recargar la sesión
                 </button>
@@ -1012,7 +1051,7 @@ export default function ChatView({
                         setDraft((previous) => appendTranscript(previous, `/${command.name}`));
                         setCommandsOpen(false);
                       }}
-                      className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink hover:bg-hover enabled:active:bg-inset"
+                      className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
                     >
                       /{command.name}
                       {command.description ? <span className="text-ink-3"> — {command.description}</span> : null}
@@ -1035,12 +1074,12 @@ export default function ChatView({
                 setFilesPath("");
                 setSourcesOpen((open) => !open);
               }}
-              className="flex size-10 shrink-0 items-center justify-center rounded-control bg-field text-base text-ink-2 transition-colors duration-150 hover:bg-hover-2 enabled:active:bg-inset disabled:opacity-40"
+              className="order-4 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
-              <span aria-hidden="true">@</span>
+              <span aria-hidden="true" className="text-[15px]">@</span>
             </button>
             {sourcesOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-[12px] border border-line bg-surface p-2 shadow-overlay">
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
                 <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Sesiones abiertas</p>
                 {(peerSessions ?? []).length === 0 ? (
                   <p className="px-2 py-1 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
@@ -1053,7 +1092,7 @@ export default function ChatView({
                         setDraft((previous) => appendTranscript(previous, `@${peer.name}`));
                         setSourcesOpen(false);
                       }}
-                      className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink hover:bg-hover enabled:active:bg-inset"
+                      className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
                     >
                       @{peer.name}
                     </button>
@@ -1066,7 +1105,7 @@ export default function ChatView({
                   <button
                     type="button"
                     onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))}
-                    className="block w-full rounded-control px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
+                    className="block h-9 w-full rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
                   >
                     ← arriba
                   </button>
@@ -1080,7 +1119,7 @@ export default function ChatView({
                         key={entry.path}
                         type="button"
                         onClick={() => setFilesPath(entry.path)}
-                        className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink hover:bg-hover enabled:active:bg-inset"
+                        className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
                       >
                         {entry.name}/
                       </button>
@@ -1092,7 +1131,7 @@ export default function ChatView({
                           setDraft((previous) => appendTranscript(previous, `@${entry.path}`));
                           setSourcesOpen(false);
                         }}
-                        className="block w-full truncate rounded-control px-2 py-1.5 text-left text-[13px] text-ink hover:bg-hover enabled:active:bg-inset"
+                        className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
                       >
                         {entry.name}
                       </button>
@@ -1113,7 +1152,7 @@ export default function ChatView({
                   if (isReachable) triggerPreLift();
                 }}
                 onClick={() => setModelMenuOpen((open) => !open)}
-                className="flex h-10 max-w-36 items-center gap-1 rounded-control bg-field px-3 text-[12px] text-ink-2 transition-colors duration-150 hover:bg-hover-2 enabled:active:bg-inset disabled:opacity-40"
+                className="order-3 flex h-7 max-w-36 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40"
               >
                 <span className="truncate">{model ?? "modelo"}</span>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -1121,7 +1160,7 @@ export default function ChatView({
                 </svg>
               </button>
               {modelMenuOpen && (
-                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-64 w-64 overflow-y-auto rounded-[12px] border border-line bg-surface p-1 shadow-overlay">
+                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-64 w-64 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
                   {(models ?? []).map((candidate) => {
                     const isCurrent = candidate.provider === provider && candidate.id === model;
                     return (
@@ -1130,7 +1169,7 @@ export default function ChatView({
                         type="button"
                         disabled={modelState === "switching"}
                         onClick={() => void switchModel(candidate)}
-                        className="flex w-full items-center justify-between gap-2 rounded-control px-3 py-2 text-left text-[13px] text-ink hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
+                        className="flex h-9 w-full items-center justify-between gap-2 rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
                       >
                         <span className="min-w-0">
                           <span className="block truncate">{candidate.name ?? candidate.id}</span>
@@ -1158,7 +1197,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={toggleDictation}
-              className={`flex size-10 shrink-0 items-center justify-center rounded-control transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent text-white" : "bg-field text-ink-2 hover:bg-hover-2"}`}
+              className={`order-6 flex size-7 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"}`}
             >
               <svg
                 width="18"
@@ -1186,7 +1225,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={() => void stopSession()}
-              className="flex size-10 shrink-0 items-center justify-center rounded-control bg-field text-ink-2 transition-colors duration-150 hover:bg-hover-2 enabled:active:bg-inset disabled:opacity-40"
+              className="order-7 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
               <svg
                 width="14"
@@ -1209,7 +1248,11 @@ export default function ChatView({
             onClick={() => {
               if (isReachable) void send();
             }}
-            className="flex size-10 shrink-0 items-center justify-center rounded-control bg-accent text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:opacity-40"
+            className="order-8 flex size-7 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40"
+            style={{
+              background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--line-strong)",
+              color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-2)"
+            }}
           >
             <svg
               width="18"
@@ -1226,8 +1269,35 @@ export default function ChatView({
               <path d="M5 12l7-7 7 7" />
             </svg>
           </button>
+          </div>
         </div>
       </div>
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Imagen adjunta"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setPreviewImage(null)}
+        >
+          <button
+            type="button"
+            aria-label="Cerrar imagen"
+            onClick={() => setPreviewImage(null)}
+            className="absolute right-4 top-4 flex size-10 items-center justify-center rounded-full bg-black/60 text-white"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+          <img
+            src={`data:${previewImage.mediaType};base64,${previewImage.data}`}
+            alt="Imagen adjunta"
+            className="max-h-[90vh] max-w-[95vw] rounded-[8px] object-contain shadow-overlay"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

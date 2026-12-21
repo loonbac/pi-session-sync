@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { resolveSyncConfig } from "../shared/config.js";
 import {
   collectSessionCommands,
@@ -446,9 +447,11 @@ export default function (pi: PiHost): void {
     } catch {
       askWrapper = undefined;
     }
+    const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
+    const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
     state.startSession({
       sessionId,
-      name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
+      name: publishedName && publishedName.toLowerCase() !== "unnamed" ? publishedName : fallbackName,
       cwd: ctx.cwd,
       provider: ctx.model?.provider ?? "unknown",
       model: ctx.model?.id ?? "unknown",
