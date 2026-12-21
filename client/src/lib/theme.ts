@@ -2,19 +2,15 @@ export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "piTheme";
 
-/** Stored preference, else the OS setting; light when neither is available. */
+/** Stored preference, else light (deterministic first paint; the toggle remembers dark). */
 export function initialTheme(): Theme {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === "light" || stored === "dark") return stored;
   } catch {
-    // Sin almacenamiento se sigue con la preferencia del sistema.
+    // Sin almacenamiento se queda en claro.
   }
-  try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  } catch {
-    return "light";
-  }
+  return "light";
 }
 
 /** Apply the theme to the root class, color-scheme and browser chrome color. */
