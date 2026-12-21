@@ -48,7 +48,7 @@ test("the document goes to the network first, so deploys arrive alone", () => {
 test("the served shell renders the light theme it was designed in", () => {
   const html = deployed("index.html");
   assert.doesNotMatch(html, /<html[^>]*class="[^"]*dark/, "el claro va activo, sin clase dark en html");
-  assert.match(html, /<meta\s+name="theme-color"\s+content="#f5f5f7"/, "el suelo frío #f5f5f7 es el color de tema");
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#fcfcfc"/, "el canvas de Roam #fcfcfc es el color de tema");
 });
 
 test("the version is stamped before building, never one behind", () => {

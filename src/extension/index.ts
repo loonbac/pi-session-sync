@@ -1,6 +1,14 @@
 import { resolveSyncConfig } from "../shared/config.js";
-import { SessionState } from "./state.js";
+import {
+  collectSessionCommands,
+  collectSessionModels,
+  SessionState,
+  type CommandLikeView,
+  type ModelLikeView
+} from "./state.js";
 import { publishSession, retireSession } from "./transport.js";
+import { startControlServer, type ControlServer } from "./control-server.js";
+import { createAskTools, type AskToolDefinition } from "./ask-wrapper.js";
 import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
@@ -19,12 +27,37 @@ interface SessionManagerView {
 interface ExtensionContextView {
   cwd: string;
   model?: { provider: string; id: string };
+  scopedModels?: readonly { model: ModelLikeView }[];
+  modelRegistry?: {
+    getAll?: () => readonly ModelLikeView[];
+    find?: (provider: string, modelId: string) => ModelLikeView | undefined;
+  };
   sessionManager: SessionManagerView;
+  abort?: () => void | Promise<void>;
+  compact?: () => void;
+  reload?: () => Promise<void>;
+  getCommands?: () => readonly CommandLikeView[];
+  hasUI?: boolean;
+  mode?: string;
+  ui?: {
+    select?: (title: string, options: string[]) => Promise<string | undefined>;
+    input?: (title: string, placeholder?: string) => Promise<string | undefined>;
+  };
 }
 
 interface PiHost {
+  registerTool?: (tool: AskToolDefinition) => void;
+  getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
+  setModel?: (model: ModelLikeView) => Promise<boolean>;
+  sendUserMessage?: (
+    content: Array<{ type: string; text?: string; data?: string; mediaType?: string }>,
+    options?: { deliverAs?: "steer" | "followUp" }
+  ) => Promise<void> | void;
   on(event: string, handler: (event: unknown, ctx: ExtensionContextView) => unknown): void;
-  events: { on(channel: string, handler: (data: unknown) => void): () => void };
+  events: {
+    on(channel: string, handler: (data: unknown) => void): () => void;
+    emit?: (channel: string, data: unknown) => void;
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -172,8 +205,42 @@ export default function (pi: PiHost): void {
   const state = new SessionState();
   let sessionId = "";
   let lastPublishedKey: string | null = null;
+  let catalogRefreshAttempts = 0;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let promptCount = 0;
+  let controlServer: ControlServer | null = null;
+  let latestCtx: ExtensionContextView | null = null;
+  let pendingPhoneAnswer: ((text: string) => void) | null = null;
+
+  // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
+  // tools de Pi gana la última extensión cargada, así que esto gobierna solo
+  // cuando pi-session-sync carga después; si no, quedan las originales y el
+  // teléfono conserva el borrador como vía de respuesta. Sin registerTool
+  // (hosts viejos) no se registra nada.
+  const askTools = createAskTools({
+        emitBlocked: (toolName, active) => {
+          try {
+            pi.events?.emit?.(
+              toolName === "ask_user_choice"
+                ? "gentle-pi:ask-user-choice:blocked"
+                : "gentle-pi:ask-user-question:blocked",
+              { active }
+            );
+          } catch {}
+        },
+        hasPhoneChannel: () => controlServer !== null,
+        waitForPhoneAnswer: () =>
+          new Promise<string>((resolve) => {
+            pendingPhoneAnswer = resolve;
+          })
+  });
+  // OJO: no registrar acá. Pi rechaza la segunda definición de una tool con
+  // error de conflicto y la extensión que pierde ni siquiera carga: como
+  // gentle-pi carga después que pi-session-sync en el settings real, sus
+  // ask_* fallaban al cargar en toda sesión nueva (verificado en vivo).
+  // El registro ocurre en session_start y solo si no hay definición vigente
+  // (gentle-pi ausente): con gentle-pi presente mandan sus tools intactas.
+  void askTools;
 
   const STREAM_DEBOUNCE_MS = 250;
   const streamQueue: unknown[] = [];
@@ -214,6 +281,27 @@ export default function (pi: PiHost): void {
   };
 
   const publishCurrent = async (options: { force?: boolean } = {}): Promise<void> => {
+    // En algunos hosts getAllTools/scopedModels no están disponibles en el
+    // instante de session_start: se reintentan en los primeros publishes
+    // (tope 20) hasta que el diagnóstico y el catálogo queden resueltos.
+    if (catalogRefreshAttempts < 20) {
+      catalogRefreshAttempts += 1;
+      try {
+        const current = state.view();
+        if (current.askWrapper === undefined) {
+          const effective = pi.getAllTools?.().find((tool) => tool.name === "ask_user_choice");
+          if (effective) {
+            state.update({
+              askWrapper: (effective.sourceInfo?.path ?? "").includes("pi-session-sync")
+            });
+          }
+        }
+        if (current.models === undefined && latestCtx) {
+          const models = collectSessionModels(latestCtx);
+          if (models) state.update({ models });
+        }
+      } catch {}
+    }
     const payload = state.view();
     const key = JSON.stringify(payload);
     if (key === lastPublishedKey && !options.force) return;
@@ -242,6 +330,7 @@ export default function (pi: PiHost): void {
   };
 
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
+    latestCtx = ctx;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -249,6 +338,114 @@ export default function (pi: PiHost): void {
     streamQueue.length = 0;
     accumulatedLiveText = "";
     sessionId = ctx.sessionManager.getSessionId();
+
+    if (controlServer) {
+      controlServer.stop();
+      controlServer = null;
+    }
+    try {
+      controlServer = await startControlServer({
+        sessionId,
+        onCommand: async (command, model, image, answerText) => {
+          if (command === "abort") {
+            if (typeof latestCtx?.abort === "function") {
+              await latestCtx.abort();
+              return true;
+            }
+            return { ok: false, error: "no_abort_handler" };
+          }
+          if (command === "set-model") {
+            if (!model) return { ok: false, error: "invalid_frame" };
+            const ctx = latestCtx;
+            const resolved =
+              ctx?.scopedModels?.find(
+                (entry) => entry.model.provider === model.provider && entry.model.id === model.id
+              )?.model ??
+              ctx?.modelRegistry?.find?.(model.provider, model.id) ??
+              ctx?.modelRegistry?.getAll?.().find(
+                (candidate) => candidate.provider === model.provider && candidate.id === model.id
+              );
+            if (!resolved) return { ok: false, error: "model_not_found" };
+            if (typeof pi.setModel !== "function") {
+              return { ok: false, error: "no_setmodel_handler" };
+            }
+            const applied = await pi.setModel(resolved);
+            if (!applied) return { ok: false, error: "model_unavailable" };
+            state.update({ provider: model.provider, model: model.id });
+            void publishCurrent({ force: true });
+            return true;
+          }
+          if (command === "send-image") {
+            if (!image) return { ok: false, error: "invalid_frame" };
+            if (typeof pi.sendUserMessage !== "function") {
+              return { ok: false, error: "no_send_handler" };
+            }
+            const text =
+              typeof image.text === "string" && image.text.trim().length > 0
+                ? image.text
+                : "Imagen adjunta desde el teléfono";
+            await pi.sendUserMessage(
+              [
+                { type: "text", text },
+                { type: "image", data: image.data, mediaType: image.mediaType }
+              ],
+              { deliverAs: "followUp" }
+            );
+            return true;
+          }
+          if (command === "answer") {
+            if (!answerText) return { ok: false, error: "invalid_frame" };
+            if (typeof pi.events?.emit !== "function") {
+              return { ok: false, error: "no_events_bus" };
+            }
+            // La sesión destinataria es esta misma: quien escuche en el bus
+            // (la tool bloqueada de gentle-pi, cuando exponga el hook de
+            // respuesta externa) resuelve su prompt pendiente con este texto.
+            pi.events.emit("gentle-pi:external-answer", { text: answerText });
+            if (pendingPhoneAnswer) {
+              const resolve = pendingPhoneAnswer;
+              pendingPhoneAnswer = null;
+              resolve(answerText);
+            }
+            return true;
+          }
+          if (command === "compact") {
+            if (typeof latestCtx?.compact !== "function") {
+              return { ok: false, error: "no_compact_handler" };
+            }
+            latestCtx.compact();
+            return true;
+          }
+          if (command === "reload") {
+            if (typeof latestCtx?.reload !== "function") {
+              return { ok: false, error: "no_reload_handler" };
+            }
+            await latestCtx.reload();
+            return true;
+          }
+          return { ok: false, error: "invalid_frame" };
+        }
+      });
+    } catch {
+      // Control server failure must never crash Pi
+    }
+
+    const sessionModels = collectSessionModels(ctx);
+    const sessionCommands = collectSessionCommands(ctx);
+    let askWrapper: boolean | undefined;
+    try {
+      const effectiveNow = () =>
+        pi.getAllTools?.().find((tool) => tool.name === "ask_user_choice");
+      if (!effectiveNow() && typeof pi.registerTool === "function") {
+        for (const tool of askTools) pi.registerTool(tool);
+      }
+      const effective = effectiveNow();
+      if (effective) {
+        askWrapper = (effective.sourceInfo?.path ?? "").includes("pi-session-sync");
+      }
+    } catch {
+      askWrapper = undefined;
+    }
     state.startSession({
       sessionId,
       name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
@@ -257,8 +454,16 @@ export default function (pi: PiHost): void {
       model: ctx.model?.id ?? "unknown",
       startedAt: Math.floor(Date.now() / 1000),
       lastPromptAtMs: Date.now(),
-      approvals: []
+      approvals: [],
+      ...(sessionModels ? { models: sessionModels } : {}),
+      ...(sessionCommands ? { commands: sessionCommands } : {}),
+      ...(askWrapper !== undefined ? { askWrapper } : {}),
+      ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
+    // «starting» describe el arranque, no lo que publica una sesión ya de pie:
+    // si ningún turno arrancó todavía, la sesión está inactiva. Publicado para
+    // siempre, el cliente pinta «arrancando la sesión» sin fin.
+    state.setActivity("idle");
     await publishCurrent();
     startHeartbeat();
   });
@@ -270,7 +475,8 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
-  pi.on("turn_start", () => {
+  pi.on("turn_start", (_event?: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -279,7 +485,8 @@ export default function (pi: PiHost): void {
     accumulatedLiveText = "";
   });
 
-  pi.on("agent_start", async () => {
+  pi.on("agent_start", async (_event?: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     promptCount += 1;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
@@ -305,7 +512,8 @@ export default function (pi: PiHost): void {
     processStreamQueue();
   });
 
-  pi.on("tool_execution_start", async (event: unknown) => {
+  pi.on("tool_execution_start", async (event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     const ev = event as { toolName?: unknown; args?: unknown };
     const toolName = String(ev?.toolName ?? "");
     state.setActivity(toolName === "edit" || toolName === "write" ? "editing" : "tooling");
@@ -349,14 +557,16 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
-  pi.on("tool_execution_end", async (event: unknown) => {
+  pi.on("tool_execution_end", async (event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     pendingToolQuestion = null;
     const isError = Boolean((event as { isError?: unknown }).isError);
     state.setActivity(isError ? "error" : "idle");
     await publishCurrent();
   });
 
-  pi.on("agent_end", async () => {
+  pi.on("agent_end", async (_event?: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -373,6 +583,10 @@ export default function (pi: PiHost): void {
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
+    }
+    if (controlServer) {
+      controlServer.stop();
+      controlServer = null;
     }
     if (!sessionId) return;
     try {

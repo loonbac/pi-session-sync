@@ -14,6 +14,12 @@ export interface SessionRegistryOptions {
 
 export interface SessionRegistry {
   publish(payload: SessionPublish): void;
+  /** True while this session is live, needed to tell 404 from "no channel yet". */
+  has(sessionId: string): boolean;
+  /** The session's own control socket, or null when it never published one. */
+  controlEndpoint(sessionId: string): string | null;
+  /** The session's working directory while live, or null when unknown. */
+  cwdOf(sessionId: string): string | null;
   retire(sessionId: string): void;
   aggregate(): SessionAggregate;
   getLivePartial(sessionId: string): LivePartial | undefined;
@@ -59,6 +65,18 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
       }
       prune();
     },
+    has(sessionId: string): boolean {
+      prune();
+      return live.has(sessionId);
+    },
+    controlEndpoint(sessionId: string): string | null {
+      prune();
+      return live.get(sessionId)?.control?.endpoint ?? null;
+    },
+    cwdOf(sessionId: string): string | null {
+      prune();
+      return live.get(sessionId)?.cwd ?? null;
+    },
     retire(sessionId: string): void {
       live.delete(sessionId);
       livePartials.delete(sessionId);
@@ -101,7 +119,26 @@ interface TranscriptMetadata {
   startedAt: number;
 }
 
+interface MetadataCacheEntry {
+  mtimeMs: number;
+  size: number;
+  metadata: TranscriptMetadata;
+}
+
+// Discovery walks recent transcripts every refresh; the first lines of a file
+// only change when the file does, so cache them by mtime + size.
+const metadataCache = new Map<string, MetadataCacheEntry>();
+
 function readTranscriptMetadata(filePath: string, fallbackSessionId: string, fallbackTimeMs: number): TranscriptMetadata | null {
+  try {
+    const stat = statSync(filePath);
+    const cached = metadataCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.metadata;
+    }
+  } catch {
+    return null;
+  }
   let cwd = "";
   let provider = "";
   let model = "";
@@ -143,7 +180,18 @@ function readTranscriptMetadata(filePath: string, fallbackSessionId: string, fal
 
   if (!hasValidRecord) return null;
   const name = cwd ? projectNameOf(cwd) : fallbackSessionId;
-  return { sessionId: fallbackSessionId, cwd, name, provider, model, startedAt };
+  const metadata = { sessionId: fallbackSessionId, cwd, name, provider, model, startedAt };
+  try {
+    const stat = statSync(filePath);
+    metadataCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, metadata });
+    if (metadataCache.size > 128) {
+      const oldest = metadataCache.keys().next().value;
+      if (oldest !== undefined) metadataCache.delete(oldest);
+    }
+  } catch {
+    // Sin stat no se cachea; la próxima llamada lo reintenta.
+  }
+  return metadata;
 }
 
 export interface DiscoveryOptions {
