@@ -143,6 +143,9 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 47.99rem)").matches : false
+  );
 
   const saveToken = () => {
     const value = tokenDraft.trim();
@@ -158,6 +161,13 @@ function App() {
   };
 
   const visualHeight = useVisualHeight();
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 47.99rem)");
+    const onChange = () => setIsNarrow(media.matches);
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
   const rootStyle = visualHeight ? { height: visualHeight } : undefined;
   const [updateReady, setUpdateReady] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
@@ -453,9 +463,9 @@ function App() {
   const allSessions = groups.flatMap((group) => group.sessions);
   const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
 
-  if (selected) {
+  if (selected && isNarrow) {
     return (
-      <main>
+      <main className="h-dvh">
         {updateReady && <UpdatePill />}
         <ChatView
           sessionId={selected.sessionId}
@@ -586,7 +596,11 @@ function App() {
                       </span>
                     </button>
                     {!collapsed && (
-                      <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />
+                      <TaskRows
+                        rows={group.sessions.map(toRow)}
+                        selectedKey={selectedId}
+                        onToggleRow={(key) => setSelectedId(key)}
+                      />
                     )}
                   </section>
                 );
@@ -598,7 +612,28 @@ function App() {
             <span className="roam-foot-version">v{APP_VERSION}</span>
           </footer>
         </nav>
-        <div className="roam-desktop-main" aria-hidden="true" />
+        <div className="roam-desktop-main">
+          {selected && (
+            <ChatView
+              sessionId={selected.sessionId}
+              name={selected.name}
+              activity={selected.activity}
+              approvals={selected.approvals}
+              token={token}
+              onBack={() => setSelectedId(null)}
+              embedded
+              provider={selected.provider}
+              model={selected.model}
+              models={selected.models}
+              commands={selected.commands}
+              peerSessions={allSessions
+                .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
+                .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
+              source={selected.source}
+              reachable={selected.reachable}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

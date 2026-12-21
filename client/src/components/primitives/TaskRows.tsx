@@ -110,12 +110,14 @@ export default function TaskRows({
   rows = TASK_ROWS,
   labels,
   className,
+  selectedKey,
   onToggleRow,
 }: {
   variant?: string;
   rows?: TaskRow[];
   labels?: Partial<TaskRowsLabels>;
   className?: string;
+  selectedKey?: string | null;
   onToggleRow?: (key: string, open: boolean) => void;
 }) {
   const tick = useTick(TICKS);
@@ -136,7 +138,8 @@ export default function TaskRows({
           key={row.key}
           type="button"
           onClick={() => onToggleRow?.(row.key, true)}
-          className="roam-line roam-session"
+          className={`roam-line roam-session${selectedKey === row.key ? " is-selected" : ""}`}
+          aria-current={selectedKey === row.key ? "page" : undefined}
         >
           <span className="roam-name">{row.label}</span>
           <span className="roam-end">

@@ -114,6 +114,7 @@ export default function ChatView({
   approvals,
   token,
   onBack,
+  embedded = false,
   provider,
   model,
   models,
@@ -128,6 +129,7 @@ export default function ChatView({
   approvals: Array<{ summary: string; questions?: ApprovalQuestion[] }>;
   token: string;
   onBack: () => void;
+  embedded?: boolean;
   provider?: string;
   model?: string;
   models?: Array<{ provider: string; id: string; name?: string }>;
@@ -671,7 +673,7 @@ export default function ChatView({
   return (
     <div
       ref={rootRef}
-      className="mx-auto flex h-dvh w-full max-w-[52rem] flex-col overflow-hidden bg-canvas"
+      className={`mx-auto flex ${embedded ? "h-full" : "h-dvh"} w-full max-w-[52rem] flex-col overflow-hidden bg-canvas`}
     >
       {showDebug && (
         <div className="pointer-events-none fixed bottom-0 left-0 z-[60] bg-black/80 px-2 py-1 font-mono text-[10px] text-white">
@@ -682,7 +684,7 @@ export default function ChatView({
         <button
           type="button"
           onClick={onBack}
-          aria-label="Volver a spaces"
+          aria-label="Volver a sesiones"
           className="flex size-11 items-center justify-center rounded-full text-ink transition-colors duration-100 hover:bg-hover active:bg-inset"
         >
           <svg
