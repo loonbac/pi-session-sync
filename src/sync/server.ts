@@ -208,6 +208,7 @@ function sendBody(
 }
 
 function acceptsGzip(accept: string): boolean {
+  let wildcard = false;
   for (const part of accept.split(",")) {
     const [coding, ...params] = part.trim().toLowerCase().split(";");
     if (coding !== "gzip" && coding !== "*") continue;
@@ -219,9 +220,11 @@ function acceptsGzip(accept: string): boolean {
         if (Number.isFinite(parsed)) quality = parsed;
       }
     }
-    if (quality > 0) return true;
+    // An explicit gzip entry wins over a wildcard, including gzip;q=0.
+    if (coding === "gzip") return quality > 0;
+    if (quality > 0) wildcard = true;
   }
-  return false;
+  return wildcard;
 }
 
 function shouldGzip(req: http.IncomingMessage, accept: string, length: number): boolean {

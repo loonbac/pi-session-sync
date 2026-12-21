@@ -171,7 +171,7 @@ test("gzip;q=0 is honored and the body stays uncompressed", async () => {
     const headers = await new Promise<http.IncomingHttpHeaders>((resolve, reject) => {
       http
         .get(
-          { host: "127.0.0.1", port, path: "/sessions", headers: { ...auth, "Accept-Encoding": "gzip;q=0" } },
+          { host: "127.0.0.1", port, path: "/sessions", headers: { ...auth, "Accept-Encoding": "gzip;q=0, *;q=1" } },
           (res) => {
             res.resume();
             res.on("end", () => resolve(res.headers));
