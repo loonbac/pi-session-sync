@@ -23,6 +23,8 @@ interface ParsedThreadCache {
 // (mtime + size) so an append or rewrite invalidates the entry.
 const threadCache = new Map<string, ParsedThreadCache>();
 const MAX_CACHED_THREADS = 64;
+/** Entries kept per cached transcript: enough for since-cursors and the 200-entry tail. */
+const MAX_CACHED_ENTRIES = 1000;
 
 const DAEMON_PREFIX_PATTERN = /^Session message from pi-sync-daemon(?:\s*\([^)]*\))?:\s*/i;
 
@@ -150,7 +152,7 @@ export function readThreadEntries(
     } catch {
       return null;
     }
-    allEntries = parseThreadEntries(raw);
+    allEntries = parseThreadEntries(raw).slice(-MAX_CACHED_ENTRIES);
     threadCache.set(transcript, { ...stats, entries: allEntries });
     if (threadCache.size > MAX_CACHED_THREADS) {
       const oldest = threadCache.keys().next().value;

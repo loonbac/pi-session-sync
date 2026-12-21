@@ -196,7 +196,6 @@ function App() {
       setAuthError("");
     };
     const connect = async () => {
-      void refresh();
       try {
         const response = await fetch("./events", {
           headers: { Authorization: `Bearer ${token}` },
@@ -207,9 +206,19 @@ function App() {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        const armWatchdog = () => {
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => void controller.abort(), 25_000);
+        };
+        armWatchdog();
         for (;;) {
           const { value, done } = await reader.read();
-          if (done) break;
+          armWatchdog();
+          if (done) {
+            if (idleTimer) clearTimeout(idleTimer);
+            break;
+          }
           buffer += decoder.decode(value, { stream: true });
           let boundary = buffer.indexOf("\n\n");
           while (boundary >= 0) {

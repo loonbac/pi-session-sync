@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 
 /* Roam rail rows: flat, full-width, ghost hover/active fill, no card
- * shadow. A session's status mark is a dot (failed negative, info blue) or
- * three pulsing dots while working, as in apps/roam plugins/sessions. */
+ * shadow. A session's status mark is green when done, red when the sequence
+ * failed, or three pulsing neutral dots while working; the sequence still
+ * advances on the retained tick schedule (pending -> failed -> done). */
 
 const TICKS = [600, 900, 2400, 1400, 2400, 600];
 
