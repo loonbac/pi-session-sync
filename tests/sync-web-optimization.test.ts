@@ -149,3 +149,51 @@ test("transcript cache refreshes when the file grows", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("POST /events is rejected and never opens a stream", async () => {
+  await withServer(async (base) => {
+    const denied = await fetch(`${base}/events`, { method: "POST" });
+    assert.equal(denied.status, 401, "sin token ni siquiera un POST llega al handler SSE");
+    const allowed = await fetch(`${base}/events`, { method: "POST", headers: auth });
+    assert.equal(allowed.status, 405, "con token, /events solo acepta GET");
+    const text = await allowed.text();
+    assert.equal(text.includes("event: sessions"), false, "no filtra el agregado");
+  });
+});
+
+test("gzip;q=0 is honored and the body stays uncompressed", async () => {
+  await withServer(async (base, port) => {
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(session({ sessionId: "q0", name: "x".repeat(700) }))
+    });
+    const headers = await new Promise<http.IncomingHttpHeaders>((resolve, reject) => {
+      http
+        .get(
+          { host: "127.0.0.1", port, path: "/sessions", headers: { ...auth, "Accept-Encoding": "gzip;q=0" } },
+          (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.headers));
+          }
+        )
+        .on("error", reject);
+    });
+    assert.equal(headers["content-encoding"], undefined, "q=0 significa que el cliente rechaza gzip");
+  });
+});
+
+test("the ETag changes when the response body changes", async () => {
+  await withServer(async (base) => {
+    const first = await fetch(`${base}/sessions`, { headers: auth });
+    const etag1 = first.headers.get("etag");
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(session({ sessionId: "etag-2" }))
+    });
+    const second = await fetch(`${base}/sessions`, { headers: { ...auth, "If-None-Match": etag1! } });
+    assert.equal(second.status, 200, "un cuerpo distinto no puede responder 304");
+    assert.notEqual(second.headers.get("etag"), etag1);
+  });
+});

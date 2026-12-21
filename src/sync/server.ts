@@ -170,9 +170,9 @@ function parsePublish(value: unknown): SessionPublish | null {
 }
 
 
-/** Weak ETag over a response body, enough to turn a repeat into a 304. */
-function etagOf(body: string): string {
-  return `"${createHash("sha1").update(body).digest("base64url")}"`;
+/** Weak ETag over the raw response bytes (identity representation), enough for a 304. */
+function etagOf(body: Buffer): string {
+  return `W/"${createHash("sha1").update(body).digest("base64url")}"`;
 }
 
 /**
@@ -189,7 +189,7 @@ function sendBody(
   allowGzip = true
 ): void {
   const buffer = typeof body === "string" ? Buffer.from(body) : body;
-  const etag = etagOf(buffer.toString("utf8"));
+  const etag = etagOf(buffer);
   if (status === 200 && req.headers["if-none-match"] === etag) {
     res.writeHead(304, { etag, "cache-control": headers["cache-control"] ?? "no-cache" }).end();
     return;
@@ -207,8 +207,25 @@ function sendBody(
   res.writeHead(status, responseHeaders).end(out);
 }
 
+function acceptsGzip(accept: string): boolean {
+  for (const part of accept.split(",")) {
+    const [coding, ...params] = part.trim().toLowerCase().split(";");
+    if (coding !== "gzip" && coding !== "*") continue;
+    let quality = 1;
+    for (const param of params) {
+      const [key, value] = param.trim().split("=");
+      if (key === "q") {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) quality = parsed;
+      }
+    }
+    if (quality > 0) return true;
+  }
+  return false;
+}
+
 function shouldGzip(req: http.IncomingMessage, accept: string, length: number): boolean {
-  return req.method === "GET" && length >= 512 && /\bgzip\b/.test(accept);
+  return req.method === "GET" && length >= 512 && acceptsGzip(accept);
 }
 
 function sendJson(
@@ -265,6 +282,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   let lastBroadcastBody = "";
   let broadcastTimer: NodeJS.Timeout | null = null;
   let broadcastScheduled = false;
+  let lastPingAt = 0;
 
   const sessionsBody = (): string => {
     const aggregate = registry.aggregate();
@@ -285,9 +303,16 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const frame = `event: sessions\ndata: ${body}\n\n`;
     for (const client of eventClients) {
       try {
-        client.write(frame);
+        // A stalled phone must not grow Node's writable buffer without bound:
+        // if the kernel cannot take the frame (or the queue is already large),
+        // drop the client; it reconnects and gets a fresh snapshot.
+        if (client.writableLength > 1_048_576 || !client.write(frame)) {
+          eventClients.delete(client);
+          client.destroy();
+        }
       } catch {
         eventClients.delete(client);
+        client.destroy();
       }
     }
   };
@@ -308,9 +333,25 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         if (broadcastTimer) clearInterval(broadcastTimer);
         broadcastTimer = null;
         lastBroadcastBody = "";
+        lastPingAt = 0;
         return;
       }
       broadcastSessions();
+      const now = Date.now();
+      if (now - lastPingAt >= 10_000) {
+        lastPingAt = now;
+        for (const client of eventClients) {
+          try {
+            if (!client.write(": ping\n\n")) {
+              eventClients.delete(client);
+              client.destroy();
+            }
+          } catch {
+            eventClients.delete(client);
+            client.destroy();
+          }
+        }
+      }
     }, 1000);
     broadcastTimer.unref?.();
   };
@@ -327,7 +368,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // whether it would need auth: without a shell it is a 404 either way.
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/events")) ||
+      path === "/events" ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -361,6 +403,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     }
 
     if (path === "/events") {
+      if (req.method !== "GET") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
       res.writeHead(200, {
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
@@ -369,8 +415,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       });
       res.write("retry: 3000\n\n");
       eventClients.add(res);
-      lastBroadcastBody = sessionsBody();
-      res.write(`event: sessions\ndata: ${lastBroadcastBody}\n\n`);
+      // Only the new client gets this snapshot; the shared deduplication
+      // watermark stays untouched so the next timer still broadcasts changes
+      // to clients that were already connected.
+      res.write(`event: sessions\ndata: ${sessionsBody()}\n\n`);
       ensureBroadcastTimer();
       const cleanup = (): void => {
         eventClients.delete(res);

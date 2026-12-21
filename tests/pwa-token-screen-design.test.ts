@@ -40,7 +40,7 @@ const INJECT = `
       panelExists: Boolean(panel),
       ground: getComputedStyle(document.body).backgroundColor,
       panelRadius: panel ? number(surface(panel).borderTopLeftRadius) : null,
-      panelShadowLayers: panel ? (surface(panel).boxShadow.match(/rgba?\\(/g) || []).length : 0,
+      panelShadowLayers: panel ? (surface(panel).boxShadow.match(/rgba?\\([^)]*\\)/g) || []).filter((c) => { const a = c.match(/rgba\\([^)]*,\\s*([0-9.]+)\\)/); return !a || Number(a[1]) > 0; }).length : 0,
       panelBorderTop: panel ? number(surface(panel).borderTopWidth) : null,
       sectionLabelOutsidePanel:
         Boolean(label && panel) && !panel.contains(label) &&
@@ -115,7 +115,7 @@ test("la pantalla es un panel de sección: etiqueta arriba y filas con hairline"
 test("radio, sombra y ancho salen de la escala de Elanor", async () => {
   const m = await measure();
   assert.equal(m.panelRadius, 12, `el radio del panel es el tier large de Elanor (se midió ${m.panelRadius})`);
-  assert.ok(m.panelShadowLayers <= 1, "la sombra es única y suave, no una pila de capas");
+  assert.ok(m.panelShadowLayers <= 1, `la sombra es una sola capa visible, no la pila Apple; capas visibles medidas: ${m.panelShadowLayers}`);
   assert.ok((m.containerWidth ?? 0) <= 832, `la columna de lectura no pasa de 832px (se midió ${m.containerWidth})`);
 });
 
