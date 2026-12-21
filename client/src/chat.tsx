@@ -865,8 +865,9 @@ export default function ChatView({
   return (
     <div
       ref={rootRef}
-      className={`mx-auto flex ${embedded ? "h-full max-w-none" : "h-dvh max-w-[52rem]"} w-full flex-col overflow-hidden bg-canvas`}
+      className={`mx-auto flex ${embedded ? "h-full max-w-none" : "h-dvh max-w-[52rem]"} w-full flex-col overflow-hidden bg-canvas md:flex-row`}
     >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {showDebug && (
         <div className="pointer-events-none fixed bottom-0 left-0 z-[60] bg-black/80 px-2 py-1 font-mono text-[10px] text-white">
           {debugInfo}
@@ -938,7 +939,7 @@ export default function ChatView({
         </div>
       )}
       {todos.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6">
+        <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6 md:hidden">
           <div className="mx-auto w-full max-w-[48rem]">
             <TodoTasks tasks={todos} />
           </div>
@@ -1422,6 +1423,14 @@ export default function ChatView({
           </div>
         </div>
       </div>
+      </div>
+      {todos.length > 0 && (
+        <aside className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <TodoTasks tasks={todos} />
+          </div>
+        </aside>
+      )}
       {previewImage && (
         <div
           role="dialog"
