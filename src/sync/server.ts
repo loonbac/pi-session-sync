@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readThreadEntries } from "./thread.js";
+import { readThreadEntries, readTodoState } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
 import type { SessionRegistry } from "./registry.js";
 import { discoverSessions } from "./registry.js";
@@ -576,7 +576,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           } as unknown as (typeof entries)[number]);
         }
       }
-      sendJson(req, res, 200, JSON.stringify({ entries }), { "cache-control": "no-cache" });
+      const todos = readTodoState(sessionsDir, sessionId);
+      sendJson(req, res, 200, JSON.stringify({ entries, todos }), { "cache-control": "no-cache" });
       return;
     }
 

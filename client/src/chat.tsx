@@ -7,6 +7,7 @@ import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-tex
 import WorkIndicator from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
+import TodoTasks, { type TodoTask } from "./components/TodoTasks";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ApprovalConfirm from "./components/primitives/ApprovalConfirm";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
@@ -61,15 +62,15 @@ export interface ChatEntry {
   tools?: Array<{ id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean; images?: Array<{ mediaType: string; data: string }> }>;
 }
 
-async function fetchThread(token: string, sessionId: string, since?: string): Promise<ChatEntry[]> {
+async function fetchThread(token: string, sessionId: string, since?: string): Promise<{ entries: ChatEntry[]; todos: TodoTask[] }> {
   const params = new URLSearchParams({ sessionId });
   if (since) params.set("since", since);
   const response = await fetch(`./thread?${params.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!response.ok) throw new Error(`http ${response.status}`);
-  const body = (await response.json()) as { entries?: ChatEntry[] };
-  return body.entries ?? [];
+  const body = (await response.json()) as { entries?: ChatEntry[]; todos?: TodoTask[] };
+  return { entries: body.entries ?? [], todos: body.todos ?? [] };
 }
 
 /** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
@@ -250,6 +251,7 @@ export default function ChatView({
   reachable?: boolean;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [todos, setTodos] = useState<TodoTask[]>([]);
   const [echoes, setEchoes] = useState<LocalEcho[]>([]);
   const [partialEntry, setPartialEntry] = useState<ChatEntry | null>(null);
   const [isDocVisible, setIsDocVisible] = useState(() =>
@@ -339,7 +341,8 @@ export default function ChatView({
       try {
         const fresh = await fetchThread(token, sessionId, initial ? undefined : cursor.current);
         if (!mountedRef.current) return;
-        const { partial, committed, nextCursor } = partitionThreadEntries(fresh);
+        setTodos(fresh.todos);
+        const { partial, committed, nextCursor } = partitionThreadEntries(fresh.entries);
         if (nextCursor) {
           cursor.current = nextCursor;
         }
@@ -365,6 +368,7 @@ export default function ChatView({
 
   useEffect(() => {
     setEntries([]);
+    setTodos([]);
     setEchoes([]);
     setPartialEntry(null);
     setError("");
@@ -931,6 +935,13 @@ export default function ChatView({
               {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {primaryApproval.summary}
             </p>
           )}
+        </div>
+      )}
+      {todos.length > 0 && (
+        <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6">
+          <div className="mx-auto w-full max-w-[48rem]">
+            <TodoTasks tasks={todos} />
+          </div>
         </div>
       )}
       <div
