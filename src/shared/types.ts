@@ -59,6 +59,8 @@ export interface SessionApproval {
   kind: string;
   /** One line for the phone screen, written by the session that asks. */
   summary: string;
+  /** Detail body for confirm prompts (the exact command or question text). */
+  message?: string;
   /** When it was asked, in milliseconds. */
   askedAt: number;
   /** Structured questions payload when captured from the tool. */

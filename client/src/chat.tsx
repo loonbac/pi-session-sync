@@ -8,6 +8,7 @@ import WorkIndicator from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
+import ApprovalConfirm from "./components/primitives/ApprovalConfirm";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
@@ -236,7 +237,7 @@ export default function ChatView({
   sessionId: string;
   name: string;
   activity: string;
-  approvals: Array<{ summary: string; questions?: ApprovalQuestion[] }>;
+  approvals: Array<{ id?: string; kind?: string; summary: string; message?: string; questions?: ApprovalQuestion[] }>;
   token: string;
   onBack: () => void;
   embedded?: boolean;
@@ -270,6 +271,8 @@ export default function ChatView({
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
   const [dictating, setDictating] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ mediaType: string; data: string } | null>(null);
+  const [confirmSending, setConfirmSending] = useState(false);
+  const [confirmResult, setConfirmResult] = useState<"granted" | "denied" | null>(null);
   const recognitionRef = useRef<DictationRecognition | null>(null);
   // El botón de dictar solo existe si el navegador reconoce voz (T2): sin
   // SpeechRecognition el control no se monta en vez de quedar muerto.
@@ -288,6 +291,29 @@ export default function ChatView({
   const [debugInfo, setDebugInfo] = useState("");
   const { keyboardHeight, isKeyboardVisible, triggerPreLift } = useKeyboardHeight();
   useScrollLock(isKeyboardVisible);
+
+  useEffect(() => {
+    setConfirmResult(null);
+    setConfirmSending(false);
+  }, [approvals[0]?.id]);
+
+  const answerConfirm = async (granted: boolean) => {
+    if (confirmSending || confirmResult) return;
+    setConfirmSending(true);
+    try {
+      const response = await fetch("./answer", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, text: granted ? "Yes" : "No" })
+      });
+      if (!response.ok) throw new Error(`answer ${response.status}`);
+      setConfirmResult(granted ? "granted" : "denied");
+    } catch {
+      setCommandNotice("no se pudo responder el permiso (esa sesión no tiene canal de control abierto)");
+    } finally {
+      setConfirmSending(false);
+    }
+  };
 
   const pollInterval = getPollIntervalMs({
     visible: isDocVisible,
@@ -873,10 +899,20 @@ export default function ChatView({
       )}
 
       {approvals.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-surface px-3 py-2.5 sm:px-8" role="status">
-          {approvals[0].questions && approvals[0].questions.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[12px] text-ink-3">
+        <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6" role="status">
+          {approvals[0].kind === "confirm" ? (
+            <div className="mx-auto w-full max-w-[48rem]">
+              <ApprovalConfirm
+                title={approvals[0].summary}
+                message={approvals[0].message ?? ""}
+                sending={confirmSending}
+                result={confirmResult}
+                onAnswer={(granted) => void answerConfirm(granted)}
+              />
+            </div>
+          ) : approvals[0].questions && approvals[0].questions.length > 0 ? (
+            <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2">
+              <div className="flex items-center justify-between text-[12.5px] text-ink-3">
                 <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
                 <span className="truncate pl-2 text-ink-3">{approvals[0].summary}</span>
               </div>
@@ -888,7 +924,7 @@ export default function ChatView({
               />
             </div>
           ) : (
-            <p className="text-[12.5px] text-ink">
+            <p className="mx-auto w-full max-w-[48rem] text-[13.5px] text-ink">
               {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {approvals[0].summary}
             </p>
           )}

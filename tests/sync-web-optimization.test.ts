@@ -266,3 +266,27 @@ test("assistant tool calls keep their arguments and attach tool results", () => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("approval confirm messages and questions survive publish and aggregate", async () => {
+  await withServer(async (base) => {
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(
+        session({
+          sessionId: "confirm-1",
+          approvals: [
+            { id: "confirm:1", kind: "confirm", summary: "Allow delivery action?", message: "rm -rf /tmp/x", askedAt: 1 },
+            { id: "q:1", kind: "choice", summary: "Pick", askedAt: 2, questions: [{ q: "Pick", type: "radio", options: ["A", "B"] }] }
+          ]
+        })
+      )
+    });
+    const body = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ approvals: Array<{ message?: string; questions?: Array<{ options: string[] }> }> }>;
+    };
+    const approval = body.sessions.find((s) => s.sessionId === "confirm-1")?.approvals ?? [];
+    assert.equal(approval[0].message, "rm -rf /tmp/x");
+    assert.deepEqual(approval[1].questions?.[0].options, ["A", "B"]);
+  });
+});

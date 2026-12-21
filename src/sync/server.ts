@@ -155,7 +155,19 @@ function parsePublish(value: unknown): SessionPublish | null {
       id: String(approval.id ?? ""),
       kind: String(approval.kind ?? ""),
       summary: String(approval.summary ?? ""),
-      askedAt: typeof approval.askedAt === "number" ? approval.askedAt : 0
+      ...(typeof approval.message === "string" ? { message: approval.message } : {}),
+      askedAt: typeof approval.askedAt === "number" ? approval.askedAt : 0,
+      ...(Array.isArray(approval.questions)
+        ? {
+            questions: approval.questions.filter(isRecord).map((question) => ({
+              q: String(question.q ?? ""),
+              type: question.type === "check" ? "check" : "radio",
+              options: Array.isArray(question.options)
+                ? question.options.map((option) => String(option))
+                : []
+            }))
+          }
+        : {})
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;

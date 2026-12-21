@@ -41,6 +41,11 @@ interface ExtensionContextView {
   hasUI?: boolean;
   mode?: string;
   ui?: {
+    confirm?: (
+      title: string,
+      message?: string,
+      options?: { timeout?: number; signal?: AbortSignal; blockedKind?: string }
+    ) => Promise<boolean>;
     select?: (title: string, options: string[]) => Promise<string | undefined>;
     input?: (title: string, placeholder?: string) => Promise<string | undefined>;
   };
@@ -212,6 +217,9 @@ export default function (pi: PiHost): void {
   let controlServer: ControlServer | null = null;
   let latestCtx: ExtensionContextView | null = null;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
+  let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
+  let confirmCount = 0;
+  const patchedUi = new WeakSet<object>();
 
   // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
   // tools de Pi gana la última extensión cargada, así que esto gobierna solo
@@ -330,8 +338,55 @@ export default function (pi: PiHost): void {
     heartbeatTimer = null;
   };
 
+  /**
+   * Bridge ctx.ui.confirm to the phone: Pi shares one UI context across
+   * extensions, so wrapping confirm lets prompts from other extensions
+   * (pi-night-shift's delivery guard, etc.) be answered from the web while
+   * the terminal prompt stays available. Whichever answers first wins.
+   */
+  const installConfirmBridge = (ctx: ExtensionContextView | null): void => {
+    const ui = ctx?.ui;
+    if (!ui || typeof ui.confirm !== "function" || patchedUi.has(ui)) return;
+    patchedUi.add(ui);
+    const original = ui.confirm.bind(ui);
+    ui.confirm = async (title, message, options) => {
+      if (!controlServer) return original(title, message, options);
+      const id = `confirm:${++confirmCount}`;
+      const current = state.view().approvals.filter((approval) => approval.kind !== "confirm");
+      current.push({
+        id,
+        kind: "confirm",
+        summary: title,
+        ...(typeof message === "string" ? { message } : {}),
+        askedAt: Date.now()
+      });
+      state.setApprovals(current);
+      void publishCurrent({ force: true });
+
+      const abort = new AbortController();
+      const fromWeb = new Promise<boolean>((resolve) => {
+        pendingConfirm = { id, resolve };
+      });
+      const fromTerminal = original(title, message, { ...(options ?? {}), signal: abort.signal })
+        .then((value) => Boolean(value))
+        .catch(() => false);
+      let granted = false;
+      try {
+        granted = await Promise.race([fromWeb, fromTerminal]);
+      } catch {
+        granted = false;
+      }
+      if (!granted) abort.abort();
+      if (pendingConfirm?.id === id) pendingConfirm = null;
+      state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
+      void publishCurrent({ force: true });
+      return granted;
+    };
+  };
+
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
     latestCtx = ctx;
+    installConfirmBridge(ctx);
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -396,6 +451,14 @@ export default function (pi: PiHost): void {
           }
           if (command === "answer") {
             if (!answerText) return { ok: false, error: "invalid_frame" };
+            if (pendingConfirm) {
+              const normalized = answerText.trim().toLowerCase();
+              const granted = ["yes", "y", "si", "sí", "allow", "approve", "aprobar", "permitir"].includes(normalized);
+              const pending = pendingConfirm;
+              pendingConfirm = null;
+              pending.resolve(granted);
+              return true;
+            }
             if (typeof pi.events?.emit !== "function") {
               return { ok: false, error: "no_events_bus" };
             }
@@ -516,7 +579,10 @@ export default function (pi: PiHost): void {
   });
 
   pi.on("tool_execution_start", async (event: unknown, ctx?: ExtensionContextView) => {
-    if (ctx) latestCtx = ctx;
+    if (ctx) {
+      latestCtx = ctx;
+      installConfirmBridge(ctx);
+    }
     const ev = event as { toolName?: unknown; args?: unknown };
     const toolName = String(ev?.toolName ?? "");
     state.setActivity(toolName === "edit" || toolName === "write" ? "editing" : "tooling");
