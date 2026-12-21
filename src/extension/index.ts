@@ -53,6 +53,7 @@ interface ExtensionContextView {
 
 interface PiHost {
   registerTool?: (tool: AskToolDefinition) => void;
+  getCommands?: () => readonly CommandLikeView[];
   getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
   sendUserMessage?: (
@@ -495,7 +496,12 @@ export default function (pi: PiHost): void {
     }
 
     const sessionModels = collectSessionModels(ctx);
-    const sessionCommands = collectSessionCommands(ctx);
+    const sessionCommands = collectSessionCommands({
+      getCommands: () =>
+        typeof ctx.getCommands === "function"
+          ? ctx.getCommands()
+          : pi.getCommands?.() ?? []
+    });
     let askWrapper: boolean | undefined;
     try {
       const effectiveNow = () =>
