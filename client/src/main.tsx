@@ -22,6 +22,7 @@ interface SessionApproval {
   id: string;
   kind: string;
   summary: string;
+  message?: string;
   askedAt: number;
   questions?: ApprovalQuestion[];
 }
