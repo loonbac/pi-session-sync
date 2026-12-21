@@ -197,3 +197,31 @@ test("the ETag changes when the response body changes", async () => {
     assert.notEqual(second.headers.get("etag"), etag1);
   });
 });
+
+test("user images travel as attachments and the [Image#N] tag is stripped", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-thread-image-"));
+  try {
+    const project = path.join(dir, "proj");
+    fs.mkdirSync(project, { recursive: true });
+    const file = path.join(project, "2026-01-01T00-00-00_s2.jsonl");
+    const line = JSON.stringify({
+      type: "message",
+      id: "m1",
+      timestamp: "2026-01-01T00:00:01Z",
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "[Image#3] mira esto" },
+          { type: "image", data: "QUJD", mimeType: "image/png" }
+        ]
+      }
+    });
+    fs.writeFileSync(file, `${line}\n`);
+    const entries = readThreadEntries(dir, "s2");
+    assert.equal(entries?.length, 1);
+    assert.equal(entries?.[0].text, "mira esto");
+    assert.deepEqual(entries?.[0].images, [{ mediaType: "image/png", data: "QUJD" }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

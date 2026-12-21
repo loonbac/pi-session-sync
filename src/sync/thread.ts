@@ -1,12 +1,18 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+export interface ThreadImage {
+  mediaType: string;
+  data: string;
+}
+
 export interface ThreadEntry {
   id: string;
   timestamp: string;
   role: "user" | "assistant" | "note";
   text: string;
   thinking?: string;
+  images?: ThreadImage[];
 }
 
 /** How many trailing entries a single /thread answer carries at most. */
@@ -57,6 +63,28 @@ function blockText(content: unknown, blockType: string): string {
     }
   }
   return parts.join("");
+}
+
+function blockImages(content: unknown): ThreadImage[] {
+  if (!Array.isArray(content)) return [];
+  const images: ThreadImage[] = [];
+  for (const block of content) {
+    if (!isRecord(block) || block.type !== "image") continue;
+    const source = isRecord(block.source) ? block.source : block;
+    const mediaType =
+      typeof source.mimeType === "string"
+        ? source.mimeType
+        : typeof source.media_type === "string"
+        ? source.media_type
+        : "";
+    const data = typeof source.data === "string" ? source.data : "";
+    if (mediaType && data) images.push({ mediaType, data });
+  }
+  return images;
+}
+
+function stripImageTags(text: string): string {
+  return text.replace(/\[Image#\d+\]\s*/g, "").trim();
 }
 
 function extractToolQuestionText(content: unknown): string {
@@ -183,17 +211,19 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
       if (role !== "user" && role !== "assistant") continue;
       const id = typeof entry.id === "string" ? entry.id : `${entries.length}`;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
-      let text = blockText(message.content, "text");
+      let text = stripImageTags(blockText(message.content, "text"));
       const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
+      const images = blockImages(message.content);
       if (role === "assistant") {
         const qText = extractToolQuestionText(message.content);
         if (qText) {
           text = text ? `${text}\n\n${qText}` : qText;
         }
       }
-      if (!text && !thinking) continue;
+      if (!text && !thinking && images.length === 0) continue;
       const threadEntry: ThreadEntry = { id, timestamp, role, text };
       if (thinking) threadEntry.thinking = thinking;
+      if (images.length > 0) threadEntry.images = images;
       entries.push(threadEntry);
     } else if (entry.type === "custom_message") {
       const rawText = typeof entry.content === "string" ? entry.content : "";
