@@ -220,6 +220,7 @@ export default function (pi: PiHost): void {
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
   let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
   let confirmCount = 0;
+  let confirmBridgeTimer: ReturnType<typeof setInterval> | null = null;
   const patchedUi = new WeakSet<object>();
 
   // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
@@ -388,6 +389,14 @@ export default function (pi: PiHost): void {
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
     latestCtx = ctx;
     installConfirmBridge(ctx);
+    if (!confirmBridgeTimer) {
+      // Pi can replace the shared UI context after session_start (bindings
+      // refresh); keep the confirm bridge on whichever object ctx.ui returns.
+      confirmBridgeTimer = setInterval(() => {
+        if (latestCtx) installConfirmBridge(latestCtx);
+      }, 250);
+      confirmBridgeTimer.unref?.();
+    }
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -584,6 +593,14 @@ export default function (pi: PiHost): void {
     processStreamQueue();
   });
 
+  pi.on("tool_call", async (_event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) {
+      latestCtx = ctx;
+      installConfirmBridge(ctx);
+    }
+    return undefined;
+  });
+
   pi.on("tool_execution_start", async (event: unknown, ctx?: ExtensionContextView) => {
     if (ctx) {
       latestCtx = ctx;
@@ -655,6 +672,10 @@ export default function (pi: PiHost): void {
 
   pi.on("session_shutdown", async () => {
     stopHeartbeat();
+    if (confirmBridgeTimer) {
+      clearInterval(confirmBridgeTimer);
+      confirmBridgeTimer = null;
+    }
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
