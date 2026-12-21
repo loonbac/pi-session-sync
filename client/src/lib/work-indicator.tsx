@@ -68,7 +68,7 @@ export default function WorkIndicator({ label, variant = "Drive" }: { label: str
         ))}
       </span>
       <span
-        className="bg-clip-text text-[14px] font-medium text-transparent"
+        className="bg-clip-text text-[15px] font-medium text-transparent"
         style={{
           backgroundImage: "linear-gradient(90deg, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%)",
           backgroundSize: "200% 100%",
@@ -77,7 +77,7 @@ export default function WorkIndicator({ label, variant = "Drive" }: { label: str
       >
         {label}
       </span>
-      <span className="font-mono text-[13px] text-ink-3 tabular-nums">{elapsed}</span>
+      <span className="font-mono text-[14px] text-ink-3 tabular-nums">{elapsed}</span>
     </div>
   );
 }

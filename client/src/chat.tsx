@@ -6,6 +6,7 @@ import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
+import ToolChips, { type ToolStep } from "./components/ToolChips";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
@@ -34,7 +35,7 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
   return (
     <div
       className={
-        (small ? "text-[13px] leading-[1.4] " : "text-[15px] leading-[1.55] ") +
+        (small ? "text-[14px] leading-[1.45] " : "text-[17px] leading-[1.6] ") +
         "min-w-0 max-w-full [overflow-wrap:anywhere] " +
         "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 " +
         "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
@@ -56,6 +57,7 @@ export interface ChatEntry {
   partial?: boolean;
   images?: Array<{ mediaType: string; data: string }>;
   command?: { label?: string; status?: string; exitCode?: number; outputPath?: string; command?: string };
+  tools?: Array<{ id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean }>;
 }
 
 async function fetchThread(token: string, sessionId: string, since?: string): Promise<ChatEntry[]> {
@@ -120,11 +122,13 @@ function groupAssistantEntries(entries: ChatEntry[]): ChatEntry[] {
       const thinking = [last.thinking, entry.thinking].filter(Boolean).join("\n\n");
       const text = [last.text, entry.text].filter((part) => part && part.trim().length > 0).join("\n\n");
       const images = [...(last.images ?? []), ...(entry.images ?? [])];
+      const tools = [...(last.tools ?? []), ...(entry.tools ?? [])];
       grouped[grouped.length - 1] = {
         ...last,
         thinking: thinking || undefined,
         text,
         ...(images.length > 0 ? { images } : {}),
+        ...(tools.length > 0 ? { tools } : {}),
         partial: false
       };
     } else {
@@ -132,6 +136,78 @@ function groupAssistantEntries(entries: ChatEntry[]): ChatEntry[] {
     }
   }
   return grouped;
+}
+
+function baseName(path: string): string {
+  const clean = path.replace(/\/+$/, "");
+  return clean.split("/").pop() || clean;
+}
+
+function toolToStep(tool: { id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean }): ToolStep {
+  const args = tool.arguments ?? {};
+  const command = typeof args.command === "string" ? args.command : undefined;
+  const filePath =
+    typeof args.path === "string"
+      ? args.path
+      : typeof args.file_path === "string"
+      ? args.file_path
+      : typeof args.filePath === "string"
+      ? args.filePath
+      : "";
+  let icon = "run";
+  let label = tool.name;
+  let chip = tool.name;
+  let mono = true;
+  let detailMono = true;
+
+  if (tool.name === "bash" || command) {
+    icon = "run";
+    label = "Ejecutar";
+    chip = (command ?? tool.name).split("\n")[0].slice(0, 90);
+  } else if (tool.name === "edit" || tool.name === "write") {
+    icon = "write";
+    label = tool.name === "write" ? "Escribir" : "Editar";
+    chip = baseName(filePath) || tool.name;
+  } else if (tool.name === "read") {
+    icon = "read";
+    label = "Leer";
+    chip = baseName(filePath) || "archivo";
+    detailMono = false;
+  } else if (tool.name === "fetch_content") {
+    icon = "read";
+    label = "Leer web";
+    chip = typeof args.url === "string" ? args.url.replace(/^https?:\/\//, "").slice(0, 90) : "url";
+    detailMono = false;
+  } else if (tool.name === "web_search") {
+    icon = "read";
+    label = "Buscar web";
+    const queries = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === "string") : [];
+    chip = (queries[0] ?? "búsqueda").slice(0, 90);
+    detailMono = false;
+  } else if (tool.name.startsWith("ask_user")) {
+    icon = "think";
+    label = "Preguntar";
+    chip = typeof args.question === "string" ? args.question.slice(0, 90) : tool.name;
+    detailMono = false;
+  } else {
+    const firstValue = Object.values(args).find((value) => typeof value === "string");
+    chip = typeof firstValue === "string" ? firstValue.slice(0, 90) : tool.name;
+  }
+
+  const output = tool.output ?? "";
+  const detail: ToolStep["detail"] = output
+    ? output
+        .split("\n")
+        .filter((line) => line.trim().length > 0)
+        .slice(0, 16)
+        .map((line) => ({
+          text: line.length > 200 ? `${line.slice(0, 200)}…` : line,
+          ...(line.startsWith("+") ? { tone: "add" as const } : line.startsWith("-") ? { tone: "del" as const } : {})
+        }))
+    : tool.isError
+    ? [{ text: "la herramienta falló" }]
+    : [];
+  return { icon, label, chip, mono, detailMono, detail };
 }
 
 /**
@@ -203,6 +279,7 @@ export default function ChatView({
   );
   const cursor = useRef<string | undefined>(undefined);
   const msgsRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -337,6 +414,22 @@ export default function ChatView({
     return () => {
       el.removeEventListener("scroll", onScroll);
     };
+  }, []);
+
+  // Expanding a Pensamiento (or any other row) changes the content height
+  // without changing the entries array: keep the view pinned to the bottom
+  // while the reader was already at the bottom.
+  useEffect(() => {
+    const el = msgsRef.current;
+    const content = contentRef.current;
+    if (!el || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
   }, []);
 
   // The padded end must be consumed by scrolling the port itself: scrolling
@@ -803,9 +896,10 @@ export default function ChatView({
       )}
       <div
         ref={msgsRef}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
+        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
+        <div ref={contentRef} className="flex flex-col gap-3">
         {error !== "" && (
           <p role="status" className="text-center text-[12px] text-ink-3">
             {error}
@@ -814,7 +908,7 @@ export default function ChatView({
         {renderedEntries.map((entry) =>
           entry.role === "user" ? (
             <div key={entry.id} className="flex min-w-0 justify-end pl-12">
-              <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[15px] text-ink">
+              <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
                 {entry.images && entry.images.length > 0 && (
                   <div className="mb-1.5 flex flex-row flex-wrap gap-1.5">
                     {entry.images.map((image, index) => (
@@ -840,7 +934,7 @@ export default function ChatView({
           ) : entry.role === "command" ? (
             <div key={entry.id} className="flex min-w-0 max-w-full justify-start">
               <div className="min-w-0 max-w-full rounded-[12px] border border-line bg-surface px-4 py-2.5 shadow-card">
-                <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink-3">
+                <div className="flex items-center gap-2 text-[13.5px] font-medium text-ink-3">
                   <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-field font-mono text-[10px] text-ink-2" aria-hidden="true">&gt;_</span>
                   <span className="truncate">{entry.command?.label || "Comando"}</span>
                   {entry.command?.status && (
@@ -850,7 +944,7 @@ export default function ChatView({
                     </span>
                   )}
                 </div>
-                <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[13px] leading-[1.55] text-ink-2">{entry.text}</pre>
+                <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[14px] leading-[1.55] text-ink-2">{entry.text}</pre>
               </div>
             </div>
           ) : entry.role === "note" ? (
@@ -870,6 +964,9 @@ export default function ChatView({
                   done="Pensamiento"
                   settled={!entry.partial}
                 />
+              )}
+              {entry.tools && entry.tools.length > 0 && (
+                <ToolChips steps={entry.tools.map(toolToStep)} />
               )}
               {entry.text && entry.text.trim().length > 0 && (
                 <div className="min-w-0 max-w-full py-0 text-ink">
@@ -892,12 +989,13 @@ export default function ChatView({
         )}
         {echoes.map((echo) => (
           <div key={echo.id} className="flex min-w-0 justify-end pl-12">
-            <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[15px] text-ink">
+            <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
               <MarkdownText text={echo.text} />
             </div>
           </div>
         ))}
         {isWorking && <WorkIndicator label={working} />}
+        </div>
       </div>
 
       <div
@@ -910,29 +1008,29 @@ export default function ChatView({
         }}
       >
         {!isReachable && (
-          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
             {disabledReason}
           </p>
         )}
         {(stopState === "stopped" || stopState === "failed") && (
-          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
             {stopState === "stopped" && "detenido — le pedí a la sesión que pare"}
             {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
         {(modelState === "switched" || modelState === "failed") && (
-          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
             {modelState === "switched" && "modelo cambiado en esta sesión"}
             {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
         {commandNotice !== null && (
-          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[14px] text-ink-3">
             {commandNotice}
           </p>
         )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
-          <p className="px-1 pb-1 text-[13px] text-ink-3">
+          <p className="px-1 pb-1 text-[14px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
             {sendState.kind === "closed" && "esa sesión ya no está abierta"}
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
@@ -960,7 +1058,7 @@ export default function ChatView({
                 if (isReachable) void send();
               }
             }}
-            className="order-2 max-h-32 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-[16px] leading-[1.5] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[15px]"
+            className="order-2 max-h-32 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-[16px] leading-[1.5] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[16px]"
           />
           <input
             ref={fileInputRef}
@@ -1154,7 +1252,7 @@ export default function ChatView({
                   if (isReachable) triggerPreLift();
                 }}
                 onClick={() => setModelMenuOpen((open) => !open)}
-                className="order-3 flex h-8 max-w-40 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-[13px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40"
+                className="order-3 flex h-8 max-w-40 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-[14px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40"
               >
                 <span className="truncate">{model ?? "modelo"}</span>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
