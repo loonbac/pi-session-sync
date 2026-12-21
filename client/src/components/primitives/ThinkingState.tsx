@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { renderMarkdown } from "../../lib/markdown";
 
 /* ─────────────────────────────────────────────────────────
  * THINKING — expandable agent trace, four variants
@@ -244,9 +245,16 @@ export default function ThinkingState({
                     <span className="size-3 shrink-0 rounded-full border-[1.5px] border-line-strong border-t-ink-2" style={{ animation: "spin 700ms linear infinite" }} />
                   )
                 )}
-                <span className={`min-w-0 ${variant === "Reasoning" ? "whitespace-normal leading-relaxed text-ink-2" : "truncate font-medium text-ink"} text-[14.5px] ${variant === "Search" ? "animated-underline" : ""}`}>
-                  {row.primary}
-                </span>
+                {variant === "Reasoning" ? (
+                  <div
+                    className="min-w-0 flex-1 text-[15px] leading-[1.65] text-ink-2 [overflow-wrap:anywhere] [&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_pre]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:rounded-[6px] [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[13px] [&_code]:rounded-[4px] [&_code]:bg-field [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-2 [&_a]:text-accent [&_a]:underline [&_strong]:font-semibold [&_strong]:text-ink"
+                    dangerouslySetInnerHTML={{ __html: renderMarkdown(row.primary) }}
+                  />
+                ) : (
+                  <span className={`min-w-0 truncate font-medium text-ink text-[14.5px] ${variant === "Search" ? "animated-underline" : ""}`}>
+                    {row.primary}
+                  </span>
+                )}
                 {row.secondary && (
                   <span className={`shrink-0 text-[13.5px] text-ink-3 ${row.mono ? "font-mono" : ""}`}>
                     {row.secondary}
@@ -260,7 +268,7 @@ export default function ThinkingState({
                 )}
                 </>
               );
-              const rowClass = "flex min-h-7 w-full items-center gap-2 rounded-[6px] px-1.5 py-0.5 text-left";
+              const rowClass = `flex min-h-7 w-full ${variant === "Reasoning" ? "items-start" : "items-center"} gap-2 rounded-[6px] px-1.5 py-0.5 text-left`;
               const animation = { animation: `fade-up 320ms cubic-bezier(0.23,1,0.32,1) ${i * 120}ms both` };
 
               if (variant === "Search") {
