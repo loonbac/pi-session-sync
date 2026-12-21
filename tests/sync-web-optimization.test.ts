@@ -322,3 +322,25 @@ test("the latest todo snapshot is read from the transcript", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("published commands and models survive the daemon aggregate", async () => {
+  await withServer(async (base) => {
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(
+        session({
+          sessionId: "cmds-1",
+          models: [{ provider: "p", id: "m", name: "Modelo" }],
+          commands: [{ name: "compact", description: "Compactar", source: "extension" }]
+        })
+      )
+    });
+    const body = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ commands?: Array<{ name: string }>; models?: Array<{ id: string }> }>;
+    };
+    const found = body.sessions.find((s) => s.sessionId === "cmds-1");
+    assert.equal(found?.commands?.[0].name, "compact");
+    assert.equal(found?.models?.[0].id, "m");
+  });
+});
