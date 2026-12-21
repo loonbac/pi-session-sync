@@ -34,7 +34,7 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
   return (
     <div
       className={
-        (small ? "text-[12px] leading-[1.33] " : "text-[14px] leading-[1.5] ") +
+        (small ? "text-[13px] leading-[1.4] " : "text-[15px] leading-[1.55] ") +
         "min-w-0 max-w-full [overflow-wrap:anywhere] " +
         "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 " +
         "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
@@ -772,8 +772,8 @@ export default function ChatView({
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[14px] font-medium text-ink">{name || sessionId}</h2>
-          {headerNote !== "" && <p className="text-[12px] text-ink-3">{headerNote}</p>}
+          <h2 className="truncate text-[16px] font-medium text-ink">{name || sessionId}</h2>
+          {headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>}
         </div>
         {!embedded && <ThemeToggle />}
       </header>
@@ -814,7 +814,7 @@ export default function ChatView({
         {renderedEntries.map((entry) =>
           entry.role === "user" ? (
             <div key={entry.id} className="flex min-w-0 justify-end pl-12">
-              <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[12px] bg-field px-3.5 py-2 text-ink">
+              <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[15px] text-ink">
                 {entry.images && entry.images.length > 0 && (
                   <div className="mb-1.5 flex flex-row flex-wrap gap-1.5">
                     {entry.images.map((image, index) => (
@@ -839,8 +839,8 @@ export default function ChatView({
             </div>
           ) : entry.role === "command" ? (
             <div key={entry.id} className="flex min-w-0 max-w-full justify-start">
-              <div className="min-w-0 max-w-full rounded-[10px] border border-line bg-surface px-3 py-2 shadow-card">
-                <div className="flex items-center gap-2 text-[11px] font-medium text-ink-3">
+              <div className="min-w-0 max-w-full rounded-[12px] border border-line bg-surface px-4 py-2.5 shadow-card">
+                <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink-3">
                   <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-field font-mono text-[10px] text-ink-2" aria-hidden="true">&gt;_</span>
                   <span className="truncate">{entry.command?.label || "Comando"}</span>
                   {entry.command?.status && (
@@ -850,7 +850,7 @@ export default function ChatView({
                     </span>
                   )}
                 </div>
-                <pre className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.5] text-ink-2">{entry.text}</pre>
+                <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[13px] leading-[1.55] text-ink-2">{entry.text}</pre>
               </div>
             </div>
           ) : entry.role === "note" ? (
@@ -892,7 +892,7 @@ export default function ChatView({
         )}
         {echoes.map((echo) => (
           <div key={echo.id} className="flex min-w-0 justify-end pl-12">
-            <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[12px] bg-field px-3.5 py-2 text-ink">
+            <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[15px] text-ink">
               <MarkdownText text={echo.text} />
             </div>
           </div>
@@ -910,36 +910,36 @@ export default function ChatView({
         }}
       >
         {!isReachable && (
-          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
             {disabledReason}
           </p>
         )}
         {(stopState === "stopped" || stopState === "failed") && (
-          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
             {stopState === "stopped" && "detenido — le pedí a la sesión que pare"}
             {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
         {(modelState === "switched" || modelState === "failed") && (
-          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
             {modelState === "switched" && "modelo cambiado en esta sesión"}
             {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
           </p>
         )}
         {commandNotice !== null && (
-          <p role="status" className="px-1 pb-1 text-[12px] text-ink-3">
+          <p role="status" className="px-1 pb-1 text-[13px] text-ink-3">
             {commandNotice}
           </p>
         )}
         {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
-          <p className="px-1 pb-1 text-[12px] text-ink-3">
+          <p className="px-1 pb-1 text-[13px] text-ink-3">
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
             {sendState.kind === "closed" && "esa sesión ya no está abierta"}
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
         )}
-        <div className="relative isolate flex flex-col gap-1.5 overflow-hidden rounded-[14px] border border-line bg-surface p-1.5 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
-          <div className="flex items-end gap-1">
+        <div className="relative isolate flex flex-col gap-2 overflow-hidden rounded-[16px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong">
+          <div className="flex items-end gap-1.5">
           <textarea
             ref={draftRef}
             value={draft}
@@ -960,7 +960,7 @@ export default function ChatView({
                 if (isReachable) void send();
               }
             }}
-            className="order-2 max-h-28 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1 py-[5px] text-[16px] leading-[18px] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[13px]"
+            className="order-2 max-h-32 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-[16px] leading-[1.5] text-ink outline-none placeholder:text-ink-3 disabled:opacity-50 sm:text-[15px]"
           />
           <input
             ref={fileInputRef}
@@ -982,7 +982,7 @@ export default function ChatView({
               if (isReachable) triggerPreLift();
             }}
             onClick={() => fileInputRef.current?.click()}
-            className="order-1 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+            className="order-1 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
@@ -998,12 +998,12 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={() => setCommandsOpen((open) => !open)}
-              className="order-5 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+              className="order-5 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
               <span aria-hidden="true" className="text-[15px]">/</span>
             </button>
             {commandsOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-96 w-80 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
                 <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Acciones</p>
                 <button
                   type="button"
@@ -1012,7 +1012,7 @@ export default function ChatView({
                     setCommandsOpen(false);
                     void stopSession();
                   }}
-                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
+                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
                 >
                   /stop — detener el turno
                 </button>
@@ -1023,21 +1023,21 @@ export default function ChatView({
                     setCommandsOpen(false);
                     setModelMenuOpen(true);
                   }}
-                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
+                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
                 >
                   /model — cambiar de modelo
                 </button>
                 <button
                   type="button"
                   onClick={() => void compactSession()}
-                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
+                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
                 >
                   /compact — compactar el contexto
                 </button>
                 <button
                   type="button"
                   onClick={() => void reloadSession()}
-                  className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
+                  className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
                 >
                   /reload — recargar la sesión
                 </button>
@@ -1053,7 +1053,7 @@ export default function ChatView({
                         setDraft((previous) => appendTranscript(previous, `/${command.name}`));
                         setCommandsOpen(false);
                       }}
-                      className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
+                      className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
                     >
                       /{command.name}
                       {command.description ? <span className="text-ink-3"> — {command.description}</span> : null}
@@ -1076,12 +1076,12 @@ export default function ChatView({
                 setFilesPath("");
                 setSourcesOpen((open) => !open);
               }}
-              className="order-4 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+              className="order-4 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
               <span aria-hidden="true" className="text-[15px]">@</span>
             </button>
             {sourcesOpen && (
-              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-80 w-72 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
+              <div className="absolute right-0 bottom-full z-10 mb-2 max-h-96 w-80 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
                 <p className="px-2 pt-1 text-[11px] font-medium tracking-wide text-ink-3 uppercase">Sesiones abiertas</p>
                 {(peerSessions ?? []).length === 0 ? (
                   <p className="px-2 py-1 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
@@ -1094,7 +1094,7 @@ export default function ChatView({
                         setDraft((previous) => appendTranscript(previous, `@${peer.name}`));
                         setSourcesOpen(false);
                       }}
-                      className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
+                      className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
                     >
                       @{peer.name}
                     </button>
@@ -1107,7 +1107,7 @@ export default function ChatView({
                   <button
                     type="button"
                     onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))}
-                    className="block h-9 w-full rounded-[6px] px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
+                    className="block h-10 w-full rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover enabled:active:bg-inset"
                   >
                     ← arriba
                   </button>
@@ -1121,7 +1121,7 @@ export default function ChatView({
                         key={entry.path}
                         type="button"
                         onClick={() => setFilesPath(entry.path)}
-                        className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
+                        className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
                       >
                         {entry.name}/
                       </button>
@@ -1133,7 +1133,7 @@ export default function ChatView({
                           setDraft((previous) => appendTranscript(previous, `@${entry.path}`));
                           setSourcesOpen(false);
                         }}
-                        className="block h-9 w-full truncate rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset"
+                        className="block h-10 w-full truncate rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset"
                       >
                         {entry.name}
                       </button>
@@ -1154,7 +1154,7 @@ export default function ChatView({
                   if (isReachable) triggerPreLift();
                 }}
                 onClick={() => setModelMenuOpen((open) => !open)}
-                className="order-3 flex h-7 max-w-36 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40"
+                className="order-3 flex h-8 max-w-40 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-[13px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40"
               >
                 <span className="truncate">{model ?? "modelo"}</span>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -1162,7 +1162,7 @@ export default function ChatView({
                 </svg>
               </button>
               {modelMenuOpen && (
-                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-64 w-64 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
+                <div className="absolute right-0 bottom-full z-10 mb-2 max-h-72 w-72 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised">
                   {(models ?? []).map((candidate) => {
                     const isCurrent = candidate.provider === provider && candidate.id === model;
                     return (
@@ -1171,7 +1171,7 @@ export default function ChatView({
                         type="button"
                         disabled={modelState === "switching"}
                         onClick={() => void switchModel(candidate)}
-                        className="flex h-9 w-full items-center justify-between gap-2 rounded-[6px] px-2 text-left text-[12.5px] text-ink hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
+                        className="flex h-10 w-full items-center justify-between gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover enabled:active:bg-inset disabled:opacity-40"
                       >
                         <span className="min-w-0">
                           <span className="block truncate">{candidate.name ?? candidate.id}</span>
@@ -1199,7 +1199,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={toggleDictation}
-              className={`order-6 flex size-7 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"}`}
+              className={`order-6 flex size-8 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"}`}
             >
               <svg
                 width="18"
@@ -1227,7 +1227,7 @@ export default function ChatView({
                 if (isReachable) triggerPreLift();
               }}
               onClick={() => void stopSession()}
-              className="order-7 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
+              className="order-7 flex size-8 shrink-0 items-center justify-center rounded-[8px] text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink enabled:active:bg-inset disabled:opacity-40"
             >
               <svg
                 width="14"
@@ -1250,7 +1250,7 @@ export default function ChatView({
             onClick={() => {
               if (isReachable) void send();
             }}
-            className="order-8 flex size-7 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40"
+            className="order-8 flex size-8 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 enabled:active:bg-inset disabled:opacity-40"
             style={{
               background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--line-strong)",
               color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-2)"

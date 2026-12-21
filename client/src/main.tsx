@@ -408,20 +408,20 @@ function App() {
         <main className="roam-auth">
           <h1
             data-probe="title"
-            className="mt-5 text-[clamp(20px,3.4vw,26px)] font-semibold leading-[1.25] text-ink"
+            className="mt-5 text-[clamp(24px,3.6vw,32px)] font-semibold leading-[1.25] text-ink"
           >
             Tus sesiones
           </h1>
-          <p data-probe="lede" className="mt-2 max-w-[52ch] text-[15px] leading-[1.6] text-ink-2">
+          <p data-probe="lede" className="mt-2 max-w-[52ch] text-[16px] leading-[1.6] text-ink-2">
             Esta app habla con tus sesiones de Pi. Pega el token del dispositivo una vez y queda guardado aquí.
           </p>
 
-          <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[12px] font-medium text-ink-2">
+          <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[13px] font-medium text-ink-2">
             Acceso
           </p>
           <div data-probe="panel" className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-card">
             <div data-probe="row" className="p-4 focus-within:bg-hover">
-              <label htmlFor="tokenbox" className="block text-[14px] font-medium text-ink">
+              <label htmlFor="tokenbox" className="block text-[15px] font-medium text-ink">
                 Token del dispositivo
               </label>
               <input
@@ -445,7 +445,7 @@ function App() {
               <p
                 data-probe="row"
                 role="alert"
-                className="border-t border-line px-4 py-3 text-[13.5px] leading-[1.5] text-red"
+                className="border-t border-line px-4 py-3 text-[14px] leading-[1.5] text-red"
               >
                 {authError}
               </p>
@@ -457,14 +457,14 @@ function App() {
                 type="button"
                 onClick={saveToken}
                 disabled={tokenDraft.trim().length === 0}
-                className="flex h-11 w-full items-center justify-center rounded-control bg-accent text-[14px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
+                className="flex h-12 w-full items-center justify-center rounded-control bg-accent text-[15px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
               >
                 Guardar
               </button>
             </div>
           </div>
 
-          <p className="mt-3 px-1 text-[12.5px] leading-[1.6] text-ink-3">
+          <p className="mt-3 px-1 text-[14px] leading-[1.6] text-ink-3">
             Queda en este teléfono; no se pide de nuevo.
           </p>
         </main>
@@ -555,7 +555,7 @@ function App() {
             </label>
           </div>
           {error !== "" && (
-            <p role="status" className="px-3.5 pt-2 text-[12px] text-ink-2">
+            <p role="status" className="px-3.5 pt-2 text-[13px] text-ink-2">
               {error}
             </p>
           )}
@@ -628,9 +628,9 @@ function App() {
           <header className="roam-main-topbar">
             {selected ? (
               <div className="min-w-0 flex-1">
-                <h2 className="truncate text-[14px] font-medium text-ink">{sessionLabel(selected)}</h2>
+                <h2 className="truncate text-[16px] font-medium text-ink">{sessionLabel(selected)}</h2>
                 {headerState(selected.activity, selected.source, selected.reachable) !== "" && (
-                  <p className="truncate text-[12px] text-ink-3">
+                  <p className="truncate text-[13px] text-ink-3">
                     {headerState(selected.activity, selected.source, selected.reachable)}
                   </p>
                 )}
