@@ -291,6 +291,7 @@ export default function ChatView({
   const rootRef = useRef<HTMLDivElement>(null);
   const composerAnchorRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLButtonElement>(null);
+  const selectedModelRef = useRef<HTMLButtonElement>(null);
   const [modelMenuPos, setModelMenuPos] = useState<{ left: number; bottom: number; maxHeight: number }>({ left: 8, bottom: 0, maxHeight: 320 });
   const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
@@ -847,6 +848,17 @@ export default function ChatView({
     });
   }, [modelMenuOpen, model, provider]);
 
+  useLayoutEffect(() => {
+    if (!modelMenuOpen) return;
+    const item = selectedModelRef.current;
+    const menu = item?.parentElement;
+    if (!item || !menu) return;
+    const top = item.offsetTop;
+    const bottom = top + item.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
+  }, [modelMenuOpen, model, provider]);
+
   useEffect(() => {
     if (!modelMenuOpen && !plusOpen && !commandsOpen && !sourcesOpen) return;
     const close = (event: PointerEvent) => {
@@ -1234,6 +1246,7 @@ export default function ChatView({
                 return (
                   <button
                     key={`${candidate.provider}/${candidate.id}`}
+                    ref={isCurrent ? selectedModelRef : undefined}
                     type="button"
                     disabled={modelState === "switching"}
                     onClick={() => void switchModel(candidate)}
