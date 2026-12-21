@@ -814,7 +814,7 @@ export default function ChatView({
         {renderedEntries.map((entry) =>
           entry.role === "user" ? (
             <div key={entry.id} className="flex min-w-0 justify-end pl-12">
-              <div className="min-w-0 max-w-full rounded-[12px] bg-field px-3.5 py-2 text-ink">
+              <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[12px] bg-field px-3.5 py-2 text-ink">
                 {entry.images && entry.images.length > 0 && (
                   <div className="mb-1.5 flex flex-row flex-wrap gap-1.5">
                     {entry.images.map((image, index) => (
@@ -892,7 +892,7 @@ export default function ChatView({
         )}
         {echoes.map((echo) => (
           <div key={echo.id} className="flex min-w-0 justify-end pl-12">
-            <div className="min-w-0 max-w-full rounded-[12px] bg-field px-3.5 py-2 text-ink">
+            <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[12px] bg-field px-3.5 py-2 text-ink">
               <MarkdownText text={echo.text} />
             </div>
           </div>
