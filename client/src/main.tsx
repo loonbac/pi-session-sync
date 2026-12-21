@@ -336,7 +336,14 @@ function App() {
     // and every 15 minutes. When it takes control, reload only while hidden;
     // in use, offer one-tap Actualizar instead of yanking the screen.
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      let hadController = Boolean(navigator.serviceWorker.controller);
       const onControllerChange = () => {
+        // First install claims the page and fires controllerchange; that is not
+        // a new version, so it must not show the update pill.
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
         if (document.visibilityState === "hidden") window.location.reload();
         else setUpdateReady(true);
       };
