@@ -9,7 +9,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
-import { readThreadEntries } from "../src/sync/thread.js";
+import { readThreadEntries, readTodoState } from "../src/sync/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const auth = { Authorization: `Bearer ${TOKEN}` };
@@ -289,4 +289,36 @@ test("approval confirm messages and questions survive publish and aggregate", as
     assert.equal(approval[0].message, "rm -rf /tmp/x");
     assert.deepEqual(approval[1].questions?.[0].options, ["A", "B"]);
   });
+});
+
+
+test("the latest todo snapshot is read from the transcript", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-todo-"));
+  try {
+    const project = path.join(dir, "proj");
+    fs.mkdirSync(project, { recursive: true });
+    const file = path.join(project, "2026-01-01T00-00-00_s4.jsonl");
+    const todoLine = (tasks: unknown[]) =>
+      JSON.stringify({
+        type: "message",
+        id: `t-${Math.random()}`,
+        timestamp: "2026-01-01T00:00:01Z",
+        message: { role: "toolResult", toolName: "todo", content: [], details: { gentleTodo: { tasks, nextId: 9, updatedTurn: 1 } } }
+      });
+    fs.writeFileSync(
+      file,
+      `${todoLine([{ id: 1, title: "Vieja", status: "pending" }])}\n${todoLine([
+        { id: 1, title: "Primera", status: "done" },
+        { id: 2, title: "En curso", status: "in_progress", note: "escribiendo" },
+        { id: 3, title: "Bloqueada", status: "blocked", note: "espera" }
+      ])}\n`
+    );
+    const tasks = readTodoState(dir, "s4");
+    assert.equal(tasks.length, 3);
+    assert.equal(tasks[0].status, "done");
+    assert.equal(tasks[1].note, "escribiendo");
+    assert.equal(tasks[2].title, "Bloqueada");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

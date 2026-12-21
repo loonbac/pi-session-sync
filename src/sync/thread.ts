@@ -23,6 +23,13 @@ export interface ThreadTool {
   images?: ThreadImage[];
 }
 
+export interface ThreadTodo {
+  id: number;
+  title: string;
+  status: "pending" | "in_progress" | "blocked" | "done" | "dropped" | string;
+  note?: string;
+}
+
 export interface ThreadEntry {
   id: string;
   timestamp: string;
@@ -335,4 +342,57 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
     }
   }
   return entries;
+}
+
+
+/**
+ * The latest todo list kept by the agent: the last successful `todo` tool
+ * result on the transcript carries the full snapshot under details.gentleTodo
+ * (the old rpiv-todo shape uses details.tasks + nextId).
+ */
+export function readTodoState(sessionsDir: string, sessionId: string): ThreadTodo[] {
+  const transcript = findTranscript(sessionsDir, sessionId);
+  if (!transcript) return [];
+  let raw: string;
+  try {
+    raw = readFileSync(transcript, "utf8");
+  } catch {
+    return [];
+  }
+  let tasks: ThreadTodo[] = [];
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+    const message = entry.message;
+    if (message.role !== "toolResult" || message.toolName !== "todo" || message.isError === true) continue;
+    const details = isRecord(message.details) ? message.details : undefined;
+    if (!details) continue;
+    const snapshot = isRecord(details.gentleTodo) ? details.gentleTodo : undefined;
+    const source = snapshot && Array.isArray(snapshot.tasks) ? snapshot.tasks : Array.isArray(details.tasks) ? details.tasks : null;
+    if (!source) continue;
+    const parsed: ThreadTodo[] = [];
+    for (const item of source) {
+      if (!isRecord(item)) continue;
+      const id = typeof item.id === "number" ? item.id : parsed.length + 1;
+      const title = typeof item.title === "string" ? item.title : typeof item.subject === "string" ? item.subject : "";
+      if (!title) continue;
+      const status = typeof item.status === "string" ? item.status : "pending";
+      if (status === "deleted") continue;
+      parsed.push({
+        id,
+        title,
+        status,
+        ...(typeof item.note === "string" && item.note.length > 0 ? { note: item.note } : {})
+      });
+    }
+    tasks = parsed;
+  }
+  return tasks;
 }
