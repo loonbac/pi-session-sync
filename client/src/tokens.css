@@ -18,52 +18,49 @@
  * ────────────────────────────────────────────────────────── */
 
 /* ──────────────────────────────────────────────────────────
- * Apple Liquid Glass — design tokens
- * Un suelo gris-blanco FRÍO, paneles blancos, hairlines, escalas de tinta
- * en grises y color solo como acento. Fuente: la skill
- * `.agents/skills/apple-liquid-glass/` (design-system.md + tokens.css).
- * Nada de crema/beige, nada de color decorativo: ver anti-slop list.
+ * Pi Roam — design tokens
+ * Portado del lenguaje visual de Pi Roam (github.com/earendil-works/pi,
+ * apps/roam, MIT) y de los tokens semánticos de Elanor
+ * (@earendil-works/design-tokens@0.2.3, pi). Suelo casi blanco, superficies
+ * planas, hairlines, tinta neutra, un solo azul de acento y radios pequeños.
  * ────────────────────────────────────────────────────────── */
 
 :root {
-  /* surfaces — el suelo es uno solo: #f5f5f7 (cool). Los paneles son blancos. */
-  --page: #f5f5f7;
-  --canvas: #f5f5f7;
-  --surface: #ffffff;
-  --inset: #f0f0f2;
-  --hover: #fbfbfd;
-  --hover-2: #e8e8ed;
+  /* surfaces — Elanor pi: canvas graphite-10, surface graphite-20, fills graphite-60/100 */
+  --page: #fcfcfc;
+  --canvas: #fcfcfc;
+  --surface: #f9f9f9;
+  --inset: #eeeeee;
+  --hover: rgba(0, 0, 0, 0.08);
+  --hover-2: #e3e3e3;
 
-  /* ink ramp — grises; la jerarquía la llevan peso + tamaño, no el color.
-   * ink-2 es cuerpo largo, ink-3 metadata y también placeholder (a diferencia
-   * del #aeaeb2 que nombra la skill: medido sobre el gris del campo da 1.81:1
-   * y era ilegible, así que el nivel queda documentado pero sin uso). */
-  --ink: #1d1d1f;
-  --ink-2: #424245;
-  --ink-3: #6e6e73;
-  --ink-4: #aeaeb2;
-  --faint: #d2d2d7;
+  /* ink ramp — Elanor pi: primary black, secondary graphite-600, tertiary graphite-500 */
+  --ink: #000000;
+  --ink-2: #606060;
+  --ink-3: #777777;
+  --ink-4: #aaaaaa;
+  --faint: #cbcbcb;
 
-  /* borders — el hairline es la única línea sobre contenido plano */
-  --line: rgba(0, 0, 0, 0.07);
-  --line-strong: rgba(0, 0, 0, 0.16);
-  --line-soft: rgba(0, 0, 0, 0.04);
+  /* borders — Elanor pi: border-secondary graphite-100, border-primary graphite-500 */
+  --line: #e3e3e3;
+  --line-strong: #777777;
+  --line-soft: #f0f0f0;
   --grid-line: color-mix(in srgb, var(--line) 78%, transparent);
-  --field: #e8e8ed;
+  --field: #eeeeee;
   --stripe: transparent;
-  --stripe-bg: #f5f5f7;
+  --stripe-bg: #fcfcfc;
 
-  /* accent — UN azul. Acción, enlace y foco; nada más se colorea. */
-  --accent: #0071e3;
-  --accent-ink: #0066cc;
+  /* accent — cerulian-blue 600/640/680 de Elanor pi */
+  --accent: oklch(48.15% 0.075 231.49);
+  --accent-ink: oklch(41.07% 0.0571 231.49);
   --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
 
-  /* semantic — live y heat de la skill; el rojo de error es el del sistema Apple */
-  --green: #30d158;
+  /* semantic — turquoise-green, coral-red y cream-yellow 600 de Elanor pi */
+  --green: oklch(48.15% 0.0826 158.68);
   --green-tint: color-mix(in srgb, var(--green) 12%, transparent);
-  --orange: #ff6b00;
+  --orange: oklch(48.15% 0.0971 82.36);
   --orange-tint: color-mix(in srgb, var(--orange) 10%, transparent);
-  --red: #ff3b30;
+  --red: oklch(48.15% 0.1571 25);
   --red-tint: color-mix(in srgb, var(--red) 10%, transparent);
 
   /* chart overlays — neutral system colors with enough contrast on either theme */
@@ -72,64 +69,58 @@
   --tooltip-muted: oklch(0.731 0.008 260.731);
   --tooltip-border: oklch(0.356 0.007 264.474);
 
-  /* shadows — dos capas siempre (contacto + difusión), nunca una sola dura */
+  /* shadows — Elanor pi usa sombras únicas y suaves, nunca dobles capas */
   --shadow-hairline: 0 0 0 1px var(--line);
-  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
-  --shadow-raised: 0 1px 3px rgba(0, 0, 0, 0.05), 0 14px 40px rgba(0, 0, 0, 0.05);
-  --shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.1), 0 30px 80px rgba(0, 0, 0, 0.24);
+  --shadow-btn: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.08);
+  --shadow-overlay: 2px 2px 8px rgb(0 0 0 / 0.15);
   --shadow-inset-field: none;
 }
 
 .dark {
-  --page: oklch(0.209 0.004 264.477);
-  --canvas: oklch(0.231 0.004 264.487);
-  --surface: oklch(0.26 0.006 271.191);
-  --inset: oklch(0.243 0.004 264.492);
-  --hover: oklch(0.289 0.006 271.22);
-  --hover-2: oklch(0.318 0.007 274.747);
+  --page: oklch(22.27% 0 0);
+  --canvas: oklch(22.27% 0 0);
+  --surface: oklch(20.1% 0 0);
+  --inset: oklch(24.34% 0 0);
+  --hover: oklch(97.31% 0 0 / 0.08);
+  --hover-2: oklch(97.31% 0 0 / 0.14);
 
-  --ink: oklch(0.964 0.002 247.839);
-  --ink-2: oklch(0.731 0.008 260.731);
-  --ink-3: oklch(0.541 0.01 264.484);
+  --ink: #ffffff;
+  --ink-2: oklch(74.2% 0 0);
+  --ink-3: oklch(56.88% 0 0);
+  --ink-4: oklch(65.56% 0 0);
+  --faint: oklch(48.15% 0 0);
 
-  --line: oklch(0.308 0.006 258.354);
-  --line-strong: oklch(0.356 0.007 264.474);
-  --line-soft: oklch(0.278 0.006 258.354);
-  --field: oklch(0.293 0.006 271.223);
+  --line: oklch(39.29% 0 0);
+  --line-strong: oklch(65.56% 0 0);
+  --line-soft: oklch(30.15% 0 0);
+  --field: oklch(28.26% 0 0);
   --stripe: oklch(1 0 0 / 0.055);
-  --stripe-bg: oklch(0.226 0.004 264.485);
+  --stripe-bg: oklch(24.34% 0 0);
 
-  --accent: oklch(0.68 0.173 253.301);
-  --accent-ink: oklch(0.788 0.113 248.33);
-  --accent-tint: oklch(0.68 0.173 253.301 / 0.16);
+  --accent: oklch(65.56% 0.0959 231.49);
+  --accent-ink: oklch(74.2% 0.077 231.49);
+  --accent-tint: oklch(65.56% 0.0959 231.49 / 0.16);
 
-  --green: oklch(0.705 0.154 153.814);
-  --green-tint: oklch(0.705 0.154 153.814 / 0.14);
-  --orange: oklch(0.746 0.156 55.642);
-  --orange-tint: oklch(0.746 0.156 55.642 / 0.14);
-  --red: oklch(0.666 0.18 21.433);
-  --red-tint: oklch(0.666 0.18 21.433 / 0.14);
+  --green: oklch(65.56% 0.1101 158.68);
+  --green-tint: oklch(65.56% 0.1101 158.68 / 0.14);
+  --orange: oklch(65.56% 0.1325 82.36);
+  --orange-tint: oklch(65.56% 0.1325 82.36 / 0.14);
+  --red: oklch(65.56% 0.1795 25);
+  --red-tint: oklch(65.56% 0.1795 25 / 0.14);
 
-  --tooltip-bg: oklch(0.182 0.004 264.459);
-  --tooltip-fg: oklch(0.964 0.002 247.839);
-  --tooltip-muted: oklch(0.731 0.008 260.731);
-  --tooltip-border: oklch(0.308 0.006 258.354);
+  --tooltip-bg: oklch(18.2% 0 0);
+  --tooltip-fg: oklch(96.4% 0 0);
+  --tooltip-muted: oklch(74.2% 0 0);
+  --tooltip-border: oklch(39.29% 0 0);
 
   --shadow-hairline: 0 0 0 1px var(--line);
-  /* Elevation rings go to a subtle *light* hairline in dark mode: the ring
-   * paints over the surface behind the element, so a low-alpha white edge
-   * dissolves into the shadow as one continuous stroke (per smooth-shadow-ring),
-   * graduated by how far the surface floats. */
-  --shadow-btn: 0 0 0 1px oklch(1 0 0 / 0.1), 0 1px 2px oklch(0 0 0 / 0.3);
-  --shadow-card:
-    0 0 0 1px oklch(1 0 0 / 0.11), 0 1px 2px oklch(0 0 0 / 0.2),
-    0 2px 6px oklch(0 0 0 / 0.2);
-  --shadow-raised:
-    0 0 0 1px oklch(1 0 0 / 0.13), 0 2px 10px oklch(0 0 0 / 0.22);
-  --shadow-overlay:
-    0 0 0 1px oklch(1 0 0 / 0.15), 0 8px 28px oklch(0 0 0 / 0.34);
-  --shadow-inset-field: inset 0 1px 2px oklch(0 0 0 / 0.4);
+  --shadow-btn: 0 1px 2px oklch(0 0 0 / 0.3);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.25);
+  --shadow-raised: 0 2px 8px oklch(0 0 0 / 0.35);
+  --shadow-overlay: 2px 2px 8px oklch(0 0 0 / 0.5);
+  --shadow-inset-field: none;
 }
 
 @theme inline {
@@ -166,20 +157,18 @@
   --shadow-raised: var(--shadow-raised);
   --shadow-overlay: var(--shadow-overlay);
 
-  /* type — la cara del sistema (SF / PingFang). Nunca una webfont de marca. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  /* type — Niphra Sans de Pi Roam con sus fallbacks públicos */
+  --font-sans: "Niphra Sans", "Helvetica Neue", "Arial", sans-serif;
+  --font-mono: "Niphra Mono", "SFMono-Regular", ui-monospace, "Menlo", "Monaco", "Consolas", monospace;
 
-  /* radii — tiers nombrados de design-system.md; nada entre medio.
-   * `control` es el nombre que ya usan los consumidores: cae en el tier 12. */
-  --radius-chip: 6px;
-  --radius-control: 12px;
-  --radius-thumb: 12px;
-  --radius-sheet: 16px;
-  --radius-card: 18px;
-  --radius-window: 22px;
-  --radius-hero: 26px;
+  /* radii — escala de Elanor pi: small 3, medium 6, large 12, full 100rem */
+  --radius-chip: 3px;
+  --radius-control: 6px;
+  --radius-thumb: 6px;
+  --radius-sheet: 12px;
+  --radius-card: 12px;
+  --radius-window: 12px;
+  --radius-hero: 12px;
 
   /* easing — curvas con muelle; las built-in son muy débiles */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);

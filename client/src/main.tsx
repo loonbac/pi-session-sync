@@ -175,9 +175,70 @@ function App() {
 
   useEffect(() => {
     if (!token) return;
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(timer);
+    const controller = new AbortController();
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let fallbackTimer: ReturnType<typeof setInterval> | undefined;
+
+    const stopFallback = () => {
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer);
+        fallbackTimer = undefined;
+      }
+    };
+    const startFallback = () => {
+      if (fallbackTimer) return;
+      void refresh();
+      fallbackTimer = setInterval(() => void refresh(), 5000);
+    };
+    const applyAggregate = (aggregate: Aggregate) => {
+      setGroups(groupByProject(aggregate.sessions || []));
+      setError("");
+      setAuthError("");
+    };
+    const connect = async () => {
+      void refresh();
+      try {
+        const response = await fetch("./events", {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
+        });
+        if (!response.ok || !response.body) throw new Error("events");
+        stopFallback();
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const frame = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const dataLine = frame.split("\n").find((line) => line.startsWith("data:"));
+            if (dataLine) {
+              try {
+                applyAggregate(JSON.parse(dataLine.slice(5).trim()) as Aggregate);
+              } catch {
+                // Un frame incompleto no rompe el stream; el siguiente lo corrige.
+              }
+            }
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+      } catch {
+        // Red caída o abort: se cae al polling y se reintenta el stream.
+      }
+      if (controller.signal.aborted) return;
+      startFallback();
+      retryTimer = setTimeout(() => void connect(), 3000);
+    };
+    void connect();
+    return () => {
+      controller.abort();
+      if (retryTimer) clearTimeout(retryTimer);
+      stopFallback();
+    };
   }, [token, refresh]);
 
   useEffect(() => {
@@ -279,12 +340,12 @@ function App() {
     // de la app (12px) para alinearse con la lista de sesiones.
     return (
       <main
-        className="mx-auto w-full max-w-[720px] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8"
+        className="mx-auto w-full max-w-[52rem] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8 sm:px-8"
         style={rootStyle}
       >
         <h1
           data-probe="title"
-          className="mt-5 text-[clamp(20px,3.4vw,26px)] font-bold leading-[1.25] tracking-[-0.02em] text-ink"
+          className="mt-5 text-[clamp(20px,3.4vw,26px)] font-semibold leading-[1.25] text-ink"
         >
           Tus sesiones
         </h1>
@@ -295,9 +356,9 @@ function App() {
         <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[12.5px] font-medium text-ink-3">
           Acceso
         </p>
-        <div data-probe="panel" className="overflow-hidden rounded-window bg-surface shadow-raised">
+        <div data-probe="panel" className="overflow-hidden rounded-window border border-line bg-surface shadow-card">
           <div data-probe="row" className="p-4 focus-within:bg-hover">
-            <label htmlFor="tokenbox" className="block text-[15px] font-medium tracking-[-0.01em] text-ink">
+            <label htmlFor="tokenbox" className="block text-[14px] font-medium text-ink">
               Token del dispositivo
             </label>
             <input
@@ -333,7 +394,7 @@ function App() {
               type="button"
               onClick={saveToken}
               disabled={tokenDraft.trim().length === 0}
-              className="flex h-11 w-full items-center justify-center rounded-full bg-accent text-[15px] font-semibold text-white shadow-btn transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3 disabled:shadow-none"
+              className="flex h-11 w-full items-center justify-center rounded-control bg-accent text-[14px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
             >
               Guardar
             </button>
@@ -377,13 +438,13 @@ function App() {
 
   return (
     <main
-      className="mx-auto flex h-dvh w-full max-w-[720px] flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
+      className="mx-auto flex h-dvh w-full max-w-[52rem] flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
       style={rootStyle}
     >
       {updateReady && <UpdatePill />}
       {error !== "" && <p role="status">{error}</p>}
       {groups.length === 0 ? (
-        <div className="mx-3 rounded-window bg-surface p-4 shadow-raised">
+        <div className="mx-4 rounded-window border border-line bg-surface p-4 shadow-card">
           <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Sin sesiones publicando</h2>
           <p className="mt-1 text-[12px] leading-[1.4] text-ink-2">
             Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
@@ -392,8 +453,8 @@ function App() {
         </div>
       ) : (
         groups.map((group) => (
-          <section key={group.name} className="px-3 pb-3 pt-1">
-            <h2 className="px-3.5 pb-1.5 pt-2 text-[12px] font-semibold uppercase tracking-wider text-ink-3">
+          <section key={group.name} className="pb-1 pt-1">
+            <h2 className="px-4 pb-1.5 pt-2 text-[12px] font-medium uppercase tracking-wider text-ink-3 sm:px-8">
               {group.name}
             </h2>
             <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />

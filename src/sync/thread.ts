@@ -12,6 +12,18 @@ export interface ThreadEntry {
 /** How many trailing entries a single /thread answer carries at most. */
 const MAX_ENTRIES = 200;
 
+interface ParsedThreadCache {
+  mtimeMs: number;
+  size: number;
+  entries: ThreadEntry[];
+}
+
+// Transcripts are append-only JSONL and can be large: re-parsing the whole file
+// on every 2s poll is the daemon's main CPU cost. Keyed by file identity
+// (mtime + size) so an append or rewrite invalidates the entry.
+const threadCache = new Map<string, ParsedThreadCache>();
+const MAX_CACHED_THREADS = 64;
+
 const DAEMON_PREFIX_PATTERN = /^Session message from pi-sync-daemon(?:\s*\([^)]*\))?:\s*/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -120,12 +132,38 @@ export function readThreadEntries(
 ): ThreadEntry[] | null {
   const transcript = findTranscript(sessionsDir, sessionId);
   if (!transcript) return null;
-  let raw: string;
+  let stats: { mtimeMs: number; size: number };
   try {
-    raw = readFileSync(transcript, "utf8");
+    const stat = statSync(transcript);
+    stats = { mtimeMs: stat.mtimeMs, size: stat.size };
   } catch {
     return null;
   }
+  let allEntries: ThreadEntry[];
+  const cached = threadCache.get(transcript);
+  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+    allEntries = cached.entries;
+  } else {
+    let raw: string;
+    try {
+      raw = readFileSync(transcript, "utf8");
+    } catch {
+      return null;
+    }
+    allEntries = parseThreadEntries(raw);
+    threadCache.set(transcript, { ...stats, entries: allEntries });
+    if (threadCache.size > MAX_CACHED_THREADS) {
+      const oldest = threadCache.keys().next().value;
+      if (oldest !== undefined) threadCache.delete(oldest);
+    }
+  }
+  const entries = since
+    ? allEntries.filter((entry) => entry.timestamp > since)
+    : allEntries;
+  return entries.slice(-MAX_ENTRIES);
+}
+
+function parseThreadEntries(raw: string): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
@@ -143,7 +181,6 @@ export function readThreadEntries(
       if (role !== "user" && role !== "assistant") continue;
       const id = typeof entry.id === "string" ? entry.id : `${entries.length}`;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
-      if (since && timestamp <= since) continue;
       let text = blockText(message.content, "text");
       const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
       if (role === "assistant") {
@@ -163,7 +200,6 @@ export function readThreadEntries(
       if (!isTransport && entry.display !== true) continue;
       if (entry.display === false) continue;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
-      if (since && timestamp <= since) continue;
       if (isTransport) {
         const cleanText = rawText.replace(DAEMON_PREFIX_PATTERN, "");
         if (!cleanText) continue;
@@ -183,5 +219,5 @@ export function readThreadEntries(
       }
     }
   }
-  return entries.slice(-MAX_ENTRIES);
+  return entries;
 }

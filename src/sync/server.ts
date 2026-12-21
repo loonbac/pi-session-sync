@@ -1,5 +1,6 @@
 import http from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -168,6 +169,58 @@ function parsePublish(value: unknown): SessionPublish | null {
   return clean;
 }
 
+
+/** Weak ETag over a response body, enough to turn a repeat into a 304. */
+function etagOf(body: string): string {
+  return `"${createHash("sha1").update(body).digest("base64url")}"`;
+}
+
+/**
+ * Send a body with conditional GET (ETag/If-None-Match), gzip when the client
+ * accepts it, and Vary: Accept-Encoding. Bodies below 512 bytes skip gzip.
+ */
+function sendBody(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  status: number,
+  contentType: string,
+  body: string | Buffer,
+  headers: Record<string, string> = {},
+  allowGzip = true
+): void {
+  const buffer = typeof body === "string" ? Buffer.from(body) : body;
+  const etag = etagOf(buffer.toString("utf8"));
+  if (status === 200 && req.headers["if-none-match"] === etag) {
+    res.writeHead(304, { etag, "cache-control": headers["cache-control"] ?? "no-cache" }).end();
+    return;
+  }
+  const accept = String(req.headers["accept-encoding"] ?? "");
+  const wantsGzip = allowGzip && shouldGzip(req, accept, buffer.length);
+  const out = wantsGzip ? gzipSync(buffer) : buffer;
+  const responseHeaders: Record<string, string> = {
+    "content-type": contentType,
+    etag,
+    vary: "Accept-Encoding",
+    ...headers,
+    ...(wantsGzip ? { "content-encoding": "gzip", "content-length": String(out.length) } : {})
+  };
+  res.writeHead(status, responseHeaders).end(out);
+}
+
+function shouldGzip(req: http.IncomingMessage, accept: string, length: number): boolean {
+  return req.method === "GET" && length >= 512 && /\bgzip\b/.test(accept);
+}
+
+function sendJson(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  status: number,
+  body: string,
+  headers: Record<string, string> = {}
+): void {
+  sendBody(req, res, status, "application/json", body, headers);
+}
+
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -206,6 +259,62 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const discoveryWindow =
     options.discoveryWindowMs ?? resolveSyncConfig().discoveryWindowMs;
 
+  // SSE clients: the aggregate is computed once per change and pushed to every
+  // open stream, so the PWA no longer polls /sessions every 5 seconds.
+  const eventClients = new Set<http.ServerResponse>();
+  let lastBroadcastBody = "";
+  let broadcastTimer: NodeJS.Timeout | null = null;
+  let broadcastScheduled = false;
+
+  const sessionsBody = (): string => {
+    const aggregate = registry.aggregate();
+    const sessions = discoverSessions(aggregate.sessions, {
+      presenceDir: effectivePresenceDir,
+      sessionsDir: effectiveSessionsDir,
+      discoveryWindowMs: discoveryWindow,
+      now: options.now
+    });
+    return JSON.stringify({ sessions, subagents: subagentCount() });
+  };
+
+  const broadcastSessions = (force = false): void => {
+    if (eventClients.size === 0) return;
+    const body = sessionsBody();
+    if (!force && body === lastBroadcastBody) return;
+    lastBroadcastBody = body;
+    const frame = `event: sessions\ndata: ${body}\n\n`;
+    for (const client of eventClients) {
+      try {
+        client.write(frame);
+      } catch {
+        eventClients.delete(client);
+      }
+    }
+  };
+
+  const scheduleBroadcast = (): void => {
+    if (broadcastScheduled || eventClients.size === 0) return;
+    broadcastScheduled = true;
+    setImmediate(() => {
+      broadcastScheduled = false;
+      broadcastSessions(true);
+    });
+  };
+
+  const ensureBroadcastTimer = (): void => {
+    if (broadcastTimer) return;
+    broadcastTimer = setInterval(() => {
+      if (eventClients.size === 0) {
+        if (broadcastTimer) clearInterval(broadcastTimer);
+        broadcastTimer = null;
+        lastBroadcastBody = "";
+        return;
+      }
+      broadcastSessions();
+    }, 1000);
+    broadcastTimer.unref?.();
+  };
+
   return http.createServer((req, res) => {
     if (req.method === "GET" && req.url === "/health") {
       res.writeHead(204).end();
@@ -218,7 +327,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // whether it would need auth: without a shell it is a 404 either way.
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/events")) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -235,7 +344,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           const data = readFileSync(file);
           const extension = file.split(".").pop() ?? "";
           const contentType = STATIC_CONTENT_TYPES[extension] ?? "application/octet-stream";
-          res.writeHead(200, { "content-type": contentType }).end(data);
+          const hashedAsset = /\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(file);
+          sendBody(req, res, 200, contentType, data, {
+            "cache-control": hashedAsset ? "public, max-age=31536000, immutable" : "no-cache"
+          });
           return;
         } catch {
           // A missing file is a 404 below, not a 500: the shell is static.
@@ -248,16 +360,28 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
-    if (path === "/sessions") {
-      const aggregate = registry.aggregate();
-      const sessions = discoverSessions(aggregate.sessions, {
-        presenceDir: effectivePresenceDir,
-        sessionsDir: effectiveSessionsDir,
-        discoveryWindowMs: discoveryWindow,
-        now: options.now
+    if (path === "/events") {
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+        "x-accel-buffering": "no"
       });
-      const body = JSON.stringify({ sessions, subagents: subagentCount() });
-      res.writeHead(200, { "content-type": "application/json" }).end(body);
+      res.write("retry: 3000\n\n");
+      eventClients.add(res);
+      lastBroadcastBody = sessionsBody();
+      res.write(`event: sessions\ndata: ${lastBroadcastBody}\n\n`);
+      ensureBroadcastTimer();
+      const cleanup = (): void => {
+        eventClients.delete(res);
+      };
+      req.on("close", cleanup);
+      req.on("error", cleanup);
+      return;
+    }
+
+    if (path === "/sessions") {
+      sendJson(req, res, 200, sessionsBody(), { "cache-control": "no-cache" });
       return;
     }
 
@@ -389,7 +513,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           } as unknown as (typeof entries)[number]);
         }
       }
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ entries }));
+      sendJson(req, res, 200, JSON.stringify({ entries }), { "cache-control": "no-cache" });
       return;
     }
 
@@ -409,6 +533,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             return;
           }
           registry.publish(payload);
+          scheduleBroadcast();
           res.writeHead(204).end();
         },
         () => {
@@ -433,6 +558,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             return;
           }
           registry.retire(value.sessionId);
+          scheduleBroadcast();
           res.writeHead(204).end();
         },
         () => {
