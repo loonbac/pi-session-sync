@@ -80,9 +80,11 @@ test("the app looks for updates and offers one-tap reload", () => {
   assert.match(main, /Actualizar|reload/, "y actualizar es un toque, no un ritual");
 });
 
-test("the app shows its own version so staleness is one glance away", () => {
+test("the sidebar footer holds only the theme toggle", () => {
   const main = source("main.tsx");
-  assert.match(main, /APP_VERSION|appVersion/, "la versión sale en pantalla");
+  const footer = main.slice(main.indexOf('<footer className="roam-foot">'), main.indexOf("</footer>"));
+  assert.match(footer, /ThemeToggle/, "el pie del rail solo lleva el botón de tema");
+  assert.doesNotMatch(footer, /APP_VERSION|roam-foot-version|roam-foot-mark/, "sin marca ni versión en el pie");
 });
 
 test("live sessions render as Task Rows grouped by project", () => {
