@@ -273,7 +273,7 @@ test("la extensión entrega la imagen con sendUserMessage (texto primero; defaul
     assert.deepEqual(sent[0], [
       [
         { type: "text", text: "mirá esto" },
-        { type: "image", data: "QUJD", mediaType: "image/jpeg" }
+        { type: "image", data: "QUJD", mimeType: "image/jpeg" }
       ],
       { deliverAs: "followUp" }
     ]);
@@ -300,4 +300,13 @@ test("el cliente adjunta desde el selector de imagen, achica con canvas y pide .
   assert.match(chat, /accept="image\/\*"/);
   assert.match(chat, /planImageResize\(/);
   assert.match(chat, /fetch\("\.\/image"/);
+});
+
+test("el composer acepta imágenes pegadas desde el portapapeles", () => {
+  const chat = readFileSync("client/src/chat.tsx", "utf8");
+  assert.match(chat, /onPaste=/);
+  assert.match(chat, /clipboardData/);
+  assert.match(chat, /item\.kind === "file"/);
+  assert.match(chat, /pendingImage/);
+  assert.match(chat, /Quitar imagen adjunta/);
 });

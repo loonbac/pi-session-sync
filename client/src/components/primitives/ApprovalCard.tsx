@@ -193,13 +193,11 @@ export default function ApprovalCard({
     measured.current = true;
     sync(withAnim);
     setReady(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qi, answers, custom, open, sent]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => sync(measured.current));
     return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qi]);
 
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
@@ -258,7 +256,7 @@ export default function ApprovalCard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-control bg-surface px-3 py-2 text-[12.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover"
+        className="rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover"
       >
         Abrir la pregunta
       </button>
@@ -268,14 +266,14 @@ export default function ApprovalCard({
   if (sent) {
     return (
       <div className="flex w-full max-w-80 items-center gap-3" style={{ animation: "pop-in 260ms cubic-bezier(0.23,1,0.32,1) both" }}>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-tint py-1 pr-2.5 pl-1 text-[12.5px] font-medium text-green">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-tint py-1 pr-2.5 pl-1 text-[14.5px] font-medium text-green">
           <span className="flex size-4.5 items-center justify-center rounded-full bg-green text-white">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
           </span>
           {t.sentMessage}
         </span>
         {resettable && (
-          <button type="button" onClick={reset} className="text-[12px] font-medium text-ink-3 transition-colors duration-150 hover:text-ink">
+          <button type="button" onClick={reset} className="text-[14px] font-medium text-ink-3 transition-colors duration-150 hover:text-ink">
             Empezar de nuevo
           </button>
         )}
@@ -329,7 +327,7 @@ export default function ApprovalCard({
                     aria-hidden={active ? undefined : true}
                     style={questionStyle}
                   >
-                    <div className="pr-7 text-[14px] font-medium text-ink">{question.q}</div>
+                    <div className="pr-7 text-[16px] font-medium text-ink">{question.q}</div>
                     <GlideMenu className="mt-2.5 flex flex-col gap-1" highlightClassName="inset-x-0 rounded-control bg-hover">
                       {question.options.map((option, i) => {
                         const on = picked.includes(i);
@@ -354,7 +352,7 @@ export default function ApprovalCard({
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
                               )}
                             </span>
-                            <span className={`text-[13px] leading-none transition-colors duration-200 ${on ? "text-ink" : "text-ink-2"}`}>
+                            <span className={`text-[15px] leading-none transition-colors duration-200 ${on ? "text-ink" : "text-ink-2"}`}>
                               {option}
                             </span>
                           </button>
@@ -377,7 +375,7 @@ export default function ApprovalCard({
                           }}
                           placeholder={t.customPlaceholder}
                           aria-label="Respuesta propia"
-                          className="min-w-0 flex-1 bg-transparent pl-1.5 text-[13px] text-ink outline-none placeholder:text-ink-3"
+                          className="min-w-0 flex-1 bg-transparent pl-1.5 text-[15px] text-ink outline-none placeholder:text-ink-3"
                         />
                       </label>
                     </GlideMenu>
@@ -400,7 +398,7 @@ export default function ApprovalCard({
             >
               <Ico size={14} path={<path d="M18 15l-6-6-6 6" />} />
             </button>
-            <span className="inline-flex items-center text-[12px] font-medium tabular-nums text-ink-3" style={{ letterSpacing: "-0.1px", lineHeight: 1 }}>
+            <span className="inline-flex items-center text-[14px] font-medium tabular-nums text-ink-3" style={{ letterSpacing: "-0.1px", lineHeight: 1 }}>
               <RollingDigits value={`${qi + 1} / ${questions.length}`} />
             </span>
             <button

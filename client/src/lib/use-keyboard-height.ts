@@ -6,20 +6,43 @@ import { useEffect, useRef, useState } from "react";
 // whitelist. Wired to our in-flow composer (the lift is consumed as a
 // translateY, not a fixed bar).
 
-// Only commits a height when iOS reports the same value for STABILITY_MS:
-// transient mid-transition readings (text ↔ emoji, mid-frame artifacts)
-// never land, only the value iOS finally settles on.
-const STABILITY_MS = 80;
+export type KeyboardState =
+  | { kind: "idle" }
+  | { kind: "open"; height: number; savedHeight: number }
+  | { kind: "closed"; savedHeight: number };
+
+export type KeyboardEvent =
+  | { type: "settled_open"; height: number }
+  | { type: "closed" }
+  | { type: "orientation_reset" };
+
+export function transitionKeyboardState(state: KeyboardState, event: KeyboardEvent): KeyboardState {
+  switch (event.type) {
+    case "settled_open":
+      return { kind: "open", height: event.height, savedHeight: event.height };
+    case "closed":
+      switch (state.kind) {
+        case "idle":
+          return state;
+        case "open":
+          return { kind: "closed", savedHeight: state.savedHeight };
+        case "closed":
+          return state;
+      }
+    case "orientation_reset":
+      return INITIAL_KEYBOARD_STATE;
+  }
+}
 
 export function useKeyboardHeight() {
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const [state, setState] = useState<KeyboardState>(INITIAL_KEYBOARD_STATE);
+  const stateRef = useRef<KeyboardState>(INITIAL_KEYBOARD_STATE);
 
-  // Mirrors in refs so triggerPreLift sees fresh values from an onMouseDown
-  // handler without re-creating the function each render.
-  const savedHeight = useRef(0);
-  const hasOpenedOnce = useRef(false);
-  const isVisibleRef = useRef(false);
+  const commit = (event: KeyboardEvent) => {
+    const next = transitionKeyboardState(stateRef.current, event);
+    stateRef.current = next;
+    setState(next);
+  };
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -38,9 +61,7 @@ export function useKeyboardHeight() {
           clearTimeout(stabilityTimer);
           stabilityTimer = null;
         }
-        setKeyboardHeight(0);
-        setIsKeyboardVisible(false);
-        isVisibleRef.current = false;
+        commit({ type: "closed" });
         return;
       }
 
@@ -48,11 +69,7 @@ export function useKeyboardHeight() {
       pendingValue = calculatedHeight;
       if (stabilityTimer) clearTimeout(stabilityTimer);
       stabilityTimer = setTimeout(() => {
-        savedHeight.current = pendingValue;
-        hasOpenedOnce.current = true;
-        isVisibleRef.current = true;
-        setKeyboardHeight(pendingValue);
-        setIsKeyboardVisible(true);
+        commit({ type: "settled_open", height: pendingValue });
       }, STABILITY_MS);
     };
 
@@ -64,11 +81,7 @@ export function useKeyboardHeight() {
         stabilityTimer = null;
       }
       pendingValue = 0;
-      savedHeight.current = 0;
-      hasOpenedOnce.current = false;
-      isVisibleRef.current = false;
-      setKeyboardHeight(0);
-      setIsKeyboardVisible(false);
+      commit({ type: "orientation_reset" });
       setTimeout(() => {
         baselineHeight = window.innerHeight;
       }, 200);
@@ -89,10 +102,21 @@ export function useKeyboardHeight() {
   // keyboard is currently open — otherwise a tap with no keyboard behind
   // it would lift the bar for nothing.
   const triggerPreLift = () => {
-    if (hasOpenedOnce.current && savedHeight.current > 0 && isVisibleRef.current) {
-      setKeyboardHeight(savedHeight.current);
+    const current = stateRef.current;
+    if (current.kind === "open" && current.savedHeight > 0) {
+      setState({ kind: "open", height: current.savedHeight, savedHeight: current.savedHeight });
     }
   };
 
-  return { keyboardHeight, isKeyboardVisible, triggerPreLift };
+  return {
+    keyboardHeight: state.kind === "open" ? state.height : 0,
+    isKeyboardVisible: state.kind === "open",
+    triggerPreLift,
+  };
 }
+
+// Only commits a height when iOS reports the same value for STABILITY_MS:
+// transient mid-transition readings (text ↔ emoji, mid-frame artifacts)
+// never land, only the value iOS finally settles on.
+const STABILITY_MS = 80;
+const INITIAL_KEYBOARD_STATE: KeyboardState = { kind: "idle" };

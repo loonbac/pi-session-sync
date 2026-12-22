@@ -20,6 +20,8 @@ export interface SessionRegistry {
   controlEndpoint(sessionId: string): string | null;
   /** The session's working directory while live, or null when unknown. */
   cwdOf(sessionId: string): string | null;
+  /** Drop expired sessions and their live partials. */
+  prune(): void;
   retire(sessionId: string): void;
   aggregate(): SessionAggregate;
   getLivePartial(sessionId: string): LivePartial | undefined;
@@ -43,11 +45,21 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
   const live = new Map<string, SessionSnapshot>();
   const livePartials = new Map<string, LivePartial>();
 
+  function isLive(session: SessionSnapshot, cutoff: number): boolean {
+    return sessionTtlMs <= 0 || session.lastSeen > cutoff;
+  }
+
+  function getLiveSession(sessionId: string): SessionSnapshot | undefined {
+    const session = live.get(sessionId);
+    if (!session) return undefined;
+    return isLive(session, now() - sessionTtlMs) ? session : undefined;
+  }
+
   function prune(): void {
     if (sessionTtlMs <= 0) return;
     const cutoff = now() - sessionTtlMs;
     for (const [key, session] of live) {
-      if (session.lastSeen <= cutoff) {
+      if (!isLive(session, cutoff)) {
         live.delete(key);
         livePartials.delete(key);
       }
@@ -66,25 +78,24 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
       prune();
     },
     has(sessionId: string): boolean {
-      prune();
-      return live.has(sessionId);
+      return getLiveSession(sessionId) !== undefined;
     },
     controlEndpoint(sessionId: string): string | null {
-      prune();
-      return live.get(sessionId)?.control?.endpoint ?? null;
+      return getLiveSession(sessionId)?.control?.endpoint ?? null;
     },
     cwdOf(sessionId: string): string | null {
-      prune();
-      return live.get(sessionId)?.cwd ?? null;
+      return getLiveSession(sessionId)?.cwd ?? null;
     },
+    prune,
     retire(sessionId: string): void {
       live.delete(sessionId);
       livePartials.delete(sessionId);
       prune();
     },
     aggregate(): SessionAggregate {
-      prune();
-      return { sessions: [...live.values()], subagents: subagentCount() };
+      const cutoff = now() - sessionTtlMs;
+      const sessions = [...live.values()].filter((session) => isLive(session, cutoff));
+      return { sessions, subagents: subagentCount() };
     },
     getLivePartial(sessionId: string): LivePartial | undefined {
       return livePartials.get(sessionId);
@@ -102,7 +113,9 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
 const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const DEFAULT_DISCOVERY_WINDOW_MS = 1_800_000; // 30 minutes
 
-function projectNameOf(cwd: string): string {
+// Separate from pwa/group.js's projectNameOf (outside tsconfig rootDir "src";
+// discovery returns "" for empty cwd instead of the UI label "sin proyecto").
+function deriveDiscoveryProjectName(cwd: string): string {
   if (!cwd) return "";
   if (cwd === "/") return "/";
   const trimmed = cwd.endsWith("/") ? cwd.slice(0, -1) : cwd;
@@ -179,7 +192,7 @@ function readTranscriptMetadata(filePath: string, fallbackSessionId: string, fal
   }
 
   if (!hasValidRecord) return null;
-  const name = cwd ? projectNameOf(cwd) : fallbackSessionId;
+  const name = cwd ? deriveDiscoveryProjectName(cwd) : fallbackSessionId;
   const metadata = { sessionId: fallbackSessionId, cwd, name, provider, model, startedAt };
   try {
     const stat = statSync(filePath);

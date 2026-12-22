@@ -96,9 +96,21 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
   }
 
   const token = randomBytes(16).toString("hex");
-  // Bounded socket path to stay well within Unix 108-byte sockaddr_un limit
-  const prefix = sessionId.slice(0, 32).replace(/[^a-zA-Z0-9_-]/g, "_");
-  const endpoint = path.join(baseDir, `${prefix}-${token}.sock`);
+  // Bounded socket path to stay well within Unix 108-byte sockaddr_un limit.
+  // A long TMPDIR (session scratch dirs) would push the path over the limit,
+  // so fall back to the short /tmp root when needed.
+  const prefix = sessionId.slice(0, 24).replace(/[^a-zA-Z0-9_-]/g, "_");
+  let endpoint = path.join(baseDir, `${prefix}-${token}.sock`);
+  if (endpoint.length > 100) {
+    const shortDir = path.join("/tmp", `pi-sync-control-${uid}`);
+    try {
+      fs.mkdirSync(shortDir, { recursive: true, mode: 0o700 });
+      fs.chmodSync(shortDir, 0o700);
+    } catch {
+      // Si no se puede crear, se intenta el endpoint largo igual y fallará limpio.
+    }
+    endpoint = path.join(shortDir, `${prefix}-${token}.sock`);
+  }
 
   try {
     if (fs.existsSync(endpoint)) {
