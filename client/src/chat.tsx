@@ -7,9 +7,9 @@ import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-tex
 import WorkIndicator from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
-import TodoTasks, { type TodoTask } from "./components/TodoTasks";
+import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTasks";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
-import ApprovalConfirm from "./components/primitives/ApprovalConfirm";
+import ApprovalConfirm, { canRespondToConfirm, type ApprovalConfirmState } from "./components/primitives/ApprovalConfirm";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
@@ -69,8 +69,15 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!response.ok) throw new Error(`http ${response.status}`);
-  const body = (await response.json()) as { entries?: ChatEntry[]; todos?: TodoTask[] };
-  return { entries: body.entries ?? [], todos: body.todos ?? [] };
+  const body = (await response.json()) as {
+    entries?: ChatEntry[];
+    todos?: Array<{ id: number; title: string; status: string; note?: string }>;
+  };
+  const todos: TodoTask[] = (body.todos ?? []).map((todo) => ({
+    ...todo,
+    status: parseTodoStatus(todo.status)
+  }));
+  return { entries: body.entries ?? [], todos };
 }
 
 /** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
@@ -275,8 +282,7 @@ export default function ChatView({
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
   const [dictating, setDictating] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ mediaType: string; data: string } | null>(null);
-  const [confirmSending, setConfirmSending] = useState(false);
-  const [confirmResult, setConfirmResult] = useState<"granted" | "denied" | null>(null);
+  const [confirmState, setConfirmState] = useState<ApprovalConfirmState>({ kind: "idle" });
   const recognitionRef = useRef<DictationRecognition | null>(null);
   // El botón de dictar solo existe si el navegador reconoce voz (T2): sin
   // SpeechRecognition el control no se monta en vez de quedar muerto.
@@ -304,13 +310,12 @@ export default function ChatView({
   const primaryApproval = confirmApproval ?? approvals[0];
 
   useEffect(() => {
-    setConfirmResult(null);
-    setConfirmSending(false);
+    setConfirmState({ kind: "idle" });
   }, [primaryApproval?.id]);
 
   const answerConfirm = async (granted: boolean) => {
-    if (confirmSending || confirmResult) return;
-    setConfirmSending(true);
+    if (!canRespondToConfirm(confirmState)) return;
+    setConfirmState({ kind: "sending" });
     try {
       const response = await fetch("./answer", {
         method: "POST",
@@ -318,11 +323,10 @@ export default function ChatView({
         body: JSON.stringify({ sessionId, text: granted ? "Yes" : "No" })
       });
       if (!response.ok) throw new Error(`answer ${response.status}`);
-      setConfirmResult(granted ? "granted" : "denied");
+      setConfirmState({ kind: "resolved", decision: granted ? "granted" : "denied" });
     } catch {
       setCommandNotice("no se pudo responder el permiso (esa sesión no tiene canal de control abierto)");
-    } finally {
-      setConfirmSending(false);
+      setConfirmState({ kind: "idle" });
     }
   };
 
@@ -1089,8 +1093,7 @@ export default function ChatView({
               <ApprovalConfirm
                 title={primaryApproval.summary}
                 message={primaryApproval.message ?? ""}
-                sending={confirmSending}
-                result={confirmResult}
+                state={confirmState}
                 onAnswer={(granted) => void answerConfirm(granted)}
               />
             </div>

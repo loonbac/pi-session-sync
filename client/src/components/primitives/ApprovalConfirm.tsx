@@ -24,24 +24,42 @@ function TerminalTile() {
   );
 }
 
+export type ApprovalConfirmState =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "resolved"; decision: "granted" | "denied" };
+
+export function canRespondToConfirm(state: ApprovalConfirmState): boolean {
+  return state.kind === "idle";
+}
+
+export function confirmStatusText(state: ApprovalConfirmState): string {
+  switch (state.kind) {
+    case "idle":
+      return "Esperando tu respuesta";
+    case "sending":
+      return "Enviando respuesta…";
+    case "resolved":
+      return state.decision === "granted" ? "Permiso concedido" : "Permiso rechazado";
+  }
+}
+
 export default function ApprovalConfirm({
   title,
   message,
-  sending = false,
-  result,
+  state = { kind: "idle" },
   onAnswer,
 }: {
   title: string;
   message: string;
-  sending?: boolean;
-  result?: "granted" | "denied" | null;
+  state?: ApprovalConfirmState;
   onAnswer: (granted: boolean) => void;
 }) {
-  if (result) {
+  if (state.kind === "resolved") {
     return (
       <div className="mx-auto flex h-10 w-full max-w-[520px] items-center justify-center gap-2 px-2 text-[13px] text-ink-3" aria-live="polite">
         <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-hover-2 text-ink-2">
-          {result === "granted" ? (
+          {state.decision === "granted" ? (
             <Check />
           ) : (
             <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" aria-hidden="true">
@@ -50,11 +68,13 @@ export default function ApprovalConfirm({
           )}
         </span>
         <span className="min-w-0 truncate">
-          {result === "granted" ? "Permiso concedido" : "Permiso rechazado"} · {title}
+          {confirmStatusText(state)} · {title}
         </span>
       </div>
     );
   }
+
+  const sending = state.kind === "sending";
 
   return (
     <div className="mx-auto flex w-full max-w-[520px] flex-col">
@@ -77,7 +97,7 @@ export default function ApprovalConfirm({
         <div className="flex min-h-[52px] items-center justify-between gap-3 border-t border-line px-3.5 py-2">
           <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-3" aria-live="polite">
             <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-            <span className="truncate">{sending ? "Enviando respuesta…" : "Esperando tu respuesta"}</span>
+            <span className="truncate">{confirmStatusText(state)}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
