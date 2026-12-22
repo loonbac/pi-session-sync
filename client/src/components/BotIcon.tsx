@@ -9,19 +9,23 @@ export type BotIconState = "idle" | "working" | "attention" | "error";
 
 export default function BotIcon({
   state = "idle",
+  color,
   size = 18,
   className = "",
 }: {
   state?: BotIconState;
+  color?: string;
   size?: number;
   className?: string;
 }) {
   const headFill =
-    state === "attention"
+    color ??
+    (state === "attention"
       ? "var(--accent)"
       : state === "error"
       ? "var(--red)"
-      : "var(--ink)";
+      : "var(--ink)");
+  const eyeFill = color ? "#ffffff" : "var(--canvas)";
 
   const eyeAnimation =
     state === "working"
@@ -59,26 +63,26 @@ export default function BotIcon({
           <>
             <path
               d="M7.6 10.6l2.8 1.5"
-              stroke="var(--canvas)"
+              stroke={eyeFill}
               strokeWidth="2.1"
               strokeLinecap="round"
             />
             <path
               d="M16.4 10.6l-2.8 1.5"
-              stroke="var(--canvas)"
+              stroke={eyeFill}
               strokeWidth="2.1"
               strokeLinecap="round"
             />
           </>
         ) : state === "attention" ? (
           <>
-            <ellipse cx="8.9" cy="11.2" rx="1.6" ry="2.6" fill="var(--canvas)" />
-            <ellipse cx="15.1" cy="11.2" rx="1.6" ry="2.6" fill="var(--canvas)" />
+            <ellipse cx="8.9" cy="11.2" rx="1.6" ry="2.6" fill={eyeFill} />
+            <ellipse cx="15.1" cy="11.2" rx="1.6" ry="2.6" fill={eyeFill} />
           </>
         ) : (
           <>
-            <rect x="7.5" y="9.4" width="2.8" height="4.4" rx="1.4" fill="var(--canvas)" />
-            <rect x="13.7" y="9.4" width="2.8" height="4.4" rx="1.4" fill="var(--canvas)" />
+            <rect x="7.5" y="9.4" width="2.8" height="4.4" rx="1.4" fill={eyeFill} />
+            <rect x="13.7" y="9.4" width="2.8" height="4.4" rx="1.4" fill={eyeFill} />
           </>
         )}
       </g>
