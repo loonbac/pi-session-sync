@@ -976,9 +976,9 @@ export default function ChatView({
       )}
 
       {todos.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6 md:hidden">
+        <div className="max-h-[40vh] shrink-0 overflow-y-auto border-b border-line bg-canvas px-3 py-1.5 sm:px-6 md:hidden">
           <div className="mx-auto w-full max-w-[48rem]">
-            <TodoTasks tasks={todos} />
+            <TodoTasks tasks={todos} defaultOpen={false} />
           </div>
         </div>
       )}
