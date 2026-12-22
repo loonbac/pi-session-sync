@@ -211,6 +211,7 @@
 .roam-line.roam-session .roam-lead {
   width: 28px;
   height: 28px;
+  overflow: visible;
 }
 
 .roam-lead,

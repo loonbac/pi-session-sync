@@ -44,14 +44,15 @@ export default function BotIcon({
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
-      className={`shrink-0 transition-transform duration-150 ${className}`}
-      style={headAnimation ? { animation: headAnimation } : undefined}
+      className={`shrink-0 max-w-none transition-transform duration-150 ${className}`}
+      style={{
+        width: size,
+        height: size,
+        ...(headAnimation ? { animation: headAnimation } : {}),
+      }}
     >
-      {/* Rounded bot head silhouette */}
-      <path
-        d="M12 3.2c5.4 0 8.8 2.85 8.8 8.35 0 5.5-3.4 9.25-8.8 9.25s-8.8-3.75-8.8-9.25C3.2 6.05 6.6 3.2 12 3.2Z"
-        fill={headFill}
-      />
+      {/* True circular bot head with padding inside viewBox so edges never clip */}
+      <circle cx="12" cy="12" r="10" fill={headFill} />
       {/* Expressive eyes adapted to the session state */}
       <g
         style={{

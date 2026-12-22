@@ -19,6 +19,7 @@ test("BotIcon is an original theme-aware SVG supporting all session states", () 
   assert.match(icon, /var\(--canvas\)/, "usa el token de lienzo para los ojos");
   assert.match(icon, /aria-hidden="true"/, "es decorativo junto al nombre");
   assert.match(icon, /size = 26/, "tamaño legible para la lista de sesiones");
+  assert.match(icon, /<circle cx="12" cy="12" r="10"/, "cabeza circular sin cortes en los bordes");
   for (const state of ["idle", "working", "attention", "error"]) {
     assert.match(icon, new RegExp(`"${state}"`), `soporta estado ${state}`);
   }
