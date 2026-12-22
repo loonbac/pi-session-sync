@@ -15,21 +15,30 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
   - Deploy del shell: `npm run deploy` dentro de `client/` (estampa `client/src/version.ts` por conteo de commits y copia `client/dist` a `pwa/`)
   - **Compilar y probar siempre en `nixos-laptop`** (`loonbac@100.81.168.104` por Tailscale; regla global): sincronizar el repo ahí, correr build/tests ahí, y traer de vuelta solo el shell desplegado (`pwa/`) y `client/src/version.ts` si cambió la estampa. Nunca compilar en esta PC.
 - **Checks:** sin linter ni CI en el repo (no hay `.github/` ni `ci/`). Las reglas viven en la suite `node:test` de `tests/`: unitarias y de marcadores estructurales sobre el cliente, más sondas que levantan la app real (Chromium vía `tests/helpers/app-probe.ts`). `tsconfig.json` raíz y `client/tsconfig.json` con `strict: true`.
-- **CI local:** no hay `ci/ci-local` en este repo (ver sección 7, paso 2). La verificación corre en `nixos-laptop` por la regla global de compilar/probar siempre ahí; no hay CI remoto configurado.
+- **CI local:** no hay `ci/` ni `.github/` configurados todavía en este repo; la sección 9 documenta el flujo objetivo de atestación firmada cuando se adopte. Mientras tanto, la verificación corre en `nixos-laptop` por la regla global de compilar/probar siempre ahí; no hay CI remoto configurado.
 - **Módulos:** (la estructura vigente no sigue la convención `src/modules/` de la sección 1: no reorganizar por la plantilla sin un cambio propio que lo decida)
 
   | Ruta | Responsabilidad | API pública |
   | :--- | :--- | :--- |
-  | `src/extension/` | Extensión de Pi: publica el estado de la sesión, canal de control propio (p. ej. `abort`) y captura de preguntas de tools | Entrada declarada en `pi.extensions` de `package.json` |
-  | `src/sync/` | Daemon: registro y descubrimiento de sesiones, servidor HTTP (`/sessions`, `/thread`, `/send`, `/abort`, …), lectura de transcripts y forward a la sesión | Binario `pi-session-sync-helper` + rutas HTTP del daemon |
-  | `src/shared/` | Tipos y configuración compartidos entre extensión y daemon | Exports de `src/shared/types.ts` y `src/shared/config.ts` |
-  | `src/cli/`, `src/helper/` | Arranque del helper/daemon | `dist/cli/run-helper.js` (campo `bin` / `main` de `package.json`) |
-  | `client/src/` | PWA en React: lista de sesiones (`main.tsx`), chat y composer (`chat.tsx`) | Shell estático que el daemon sirve desde `pwa/` |
-  | `client/src/lib/` | Helpers puros y hooks compartidos (`streaming`, `dictation`, `prefetch`, `echo`, teclado/visual viewport, …) | Export principal de cada archivo, espejado por tests en `tests/pwa-*.test.ts` |
-  | `client/src/components/primitives/` | Primitivas de UI (`ApprovalCard`, `ThinkingState`, …) | Export del componente |
-  | `tests/` | Suite completa: unitarias del daemon/extensión y sondas de la PWA real | `npm test` |
+  | `src/extension/` | Extensión de Pi (`index.ts`, `state.ts`, `transport.ts`, `control-server.ts`, `ask-wrapper.ts`): publica estado de sesión, expone socket de control y envuelve `ask_user_choice`/`ask_user_question` | Entrada `default` de `src/extension/index.ts` (`pi.extensions` en `package.json`), `extractTextDelta`, `SessionState`, `startControlServer`, `createAskTools` |
+  | `src/sync/server.ts` | Servidor HTTP del daemon: auth por token, SSE (`/events`), sesiones (`/sessions`), hilos (`/thread`), archivos (`/files`), comandos (`/publish`, `/retire`, `/send`, `/abort`, `/model`, `/compact`, `/reload`, `/image`, `/answer`), `/health` y estáticos PWA | `createSyncServer`, `SyncServerOptions` |
+  | `src/sync/registry.ts` | Registro en memoria de sesiones publicadas con TTL y descubrimiento de sesiones adjuntas/transcripts en disco | `createSessionRegistry`, `discoverSessions`, `SessionRegistry`, `SessionRegistryOptions`, `DiscoveryOptions` |
+  | `src/sync/thread.ts` | Búsqueda y lectura de transcripts JSONL de Pi (entradas, tools, imágenes y todos) | `findTranscript`, `readThreadEntries`, `readTodoState` y tipos `Thread*` |
+  | `src/sync/forward.ts` | Lectura de registros de presencia y reenvío por socket Unix de mensajes y frames de control a una sesión Pi | `forwardMessage`, `forwardControl`, `defaultPresenceDirectory`, `readLivePresenceRecord`, `findLivePresenceRecord`, `listLivePresenceRecords`, `ForwardError`, `ControlError` |
+  | `src/sync/subagents.ts` | Conteo de subagentes activos a partir de los registros de tareas en disco | `defaultSubagentTasksDirectory`, `liveSubagentCount` |
+  | `src/shared/` | Tipos del protocolo (`types.ts`) y resolución de configuración (`config.ts`) compartidos entre extensión, daemon y helper | `resolveSyncConfig`, `SyncConfig`, `SessionPublish`, `SessionSnapshot`, `SessionAggregate`, `ControlCommand`, `ControlRequestFrame`, `ControlResponseFrame`, `SessionApproval`, `LivePartial` |
+  | `src/helper/` | Composición y arranque del daemon local (`index.ts`): registro, subagentes, `pwa/` y servidor HTTP | `createSyncDaemon`, `SyncDaemonOptions`, `RunningDaemon` (`main: dist/helper/index.js`) |
+  | `src/cli/` | Punto de entrada CLI del daemon (`run-helper.ts`) con manejo de `SIGINT`/`SIGTERM` | Binario `pi-session-sync-helper` (`dist/cli/run-helper.js` en `bin` de `package.json`) |
+  | `client/src/` | PWA en React: arranque y lista de sesiones (`main.tsx`), chat y composer (`chat.tsx`), versión (`version.ts`) | Shell estático servido desde `pwa/` |
+  | `client/src/*.css` | Estilos de la PWA: tokens/Tailwind (`tokens.css`), skin Roam (`roam.css`), animaciones (`motion.css`) y contención de scroll (`scroll.css`) | Hojas importadas desde `main.tsx` y `chat.tsx` |
+  | `client/src/lib/` | Helpers puros y hooks compartidos (`attachment`, `dictation`, `echo`, `markdown`, `pinned-scroll`, `prefetch`, `streaming`, `streaming-text`, `theme`, `use-keyboard-height`, `use-scroll-lock`, `use-visual-height`, `utils`, `work-indicator`) | Exports de cada archivo, cubiertos por tests en `tests/pwa-*.test.ts` |
+  | `client/src/components/` | Componentes de dominio (`ThemeToggle.tsx`, `TodoTasks.tsx`, `ToolChips.tsx`) | Export `default` de cada componente y tipos (`TodoTask`, `ToolStep`, `ToolDetailLine`) |
+  | `client/src/components/atoms/` | Átomos de UI reutilizables (`Button.tsx`) | `Button`, `buttonVariants`, `ButtonVariant` |
+  | `client/src/components/primitives/` | Primitivas de UI (`ApprovalCard.tsx`, `ApprovalConfirm.tsx`, `GlideMenu.tsx`, `TaskRows.tsx`, `ThinkingState.tsx`) | Export `default`, `toggleAnswer` y tipos (`ApprovalQuestion`, `TaskRow`, `ThinkingRow`) |
+  | `pwa/group.js` | Agrupación pura y sin DOM de sesiones por proyecto (`cwd`), compartida entre cliente y tests | `projectNameOf`, `groupByProject`, `sortGroupsByOpenTime`, `joinSpacesWithSessions` |
+  | `tests/` | Suite completa (`node:test`): unitarias de daemon/extensión/cliente y sondas de la PWA real | `npm test` |
 
-- **No editar a mano:** `pwa/` (salida de `cd client && npm run deploy`; el shell ya no se versiona), `client/dist/` y `dist/` (salida de build), `client/src/version.ts` (lo estampa `client/scripts/stamp-version.mjs` en cada deploy, por conteo de commits) y `pwa/sw.js` (lo genera `client/scripts/deploy.mjs`).
+- **No editar a mano:** los artefactos generados en `pwa/` (`pwa/index.html`, `pwa/assets/`, `pwa/sw.js`, manifest e iconos; salida de `cd client && npm run deploy` ignorada en `.gitignore`), `client/dist/` y `dist/` (salidas de build). Excepciones: `pwa/group.js` **sí** es fuente escrita a mano, está exceptuado en `.gitignore` y `client/scripts/deploy.mjs` lo conserva intacto; `client/src/version.ts` lo sobrescribe `client/scripts/stamp-version.mjs` en cada deploy (por conteo de commits) y actualmente está versionado en git.
 
 Si el mapa está incompleto o es incorrecto, corregirlo en el mismo cambio que lo descubre.
 
