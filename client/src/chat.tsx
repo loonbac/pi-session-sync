@@ -259,6 +259,7 @@ export default function ChatView({
   );
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
+  const [pendingImage, setPendingImage] = useState<{ preview: string; mediaType: string; data: string } | null>(null);
   const [sendState, setSendState] = useState<
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
@@ -633,8 +634,37 @@ export default function ChatView({
   const send = async () => {
     if (!isReachable) return;
     const text = draft.trim();
-    if (!text) return;
+    const image = pendingImage;
+    if (!text && !image) return;
     stopDictation();
+    if (image) {
+      setDraft("");
+      setPendingImage(null);
+      setSendState({ kind: "sending" });
+      try {
+        const response = await fetch("./image", {
+          method: "POST",
+          headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            sessionId,
+            mediaType: image.mediaType,
+            data: image.data,
+            ...(text ? { text } : {})
+          })
+        });
+        if (response.ok) {
+          setSendState({ kind: "sent" });
+          setCommandNotice(text ? "imagen enviada con tu mensaje" : "imagen enviada — llega como turno nuevo");
+        } else if (response.status === 404) {
+          setSendState({ kind: "closed" });
+        } else {
+          setSendState({ kind: "failed", status: `http ${response.status}` });
+        }
+      } catch {
+        setSendState({ kind: "failed", status: "sin conexión" });
+      }
+      return;
+    }
     setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
     setDraft("");
     setSendState({ kind: "sending" });
@@ -773,22 +803,10 @@ export default function ChatView({
         setCommandNotice("la imagen es demasiado grande aun achicada");
         return;
       }
-      const caption = draft.trim();
-      const response = await fetch("./image", {
-        method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          sessionId,
-          mediaType: "image/jpeg",
-          data,
-          ...(caption ? { text: caption } : {})
-        })
-      });
-      if (!response.ok) throw new Error(`image ${response.status}`);
-      setCommandNotice(caption ? "imagen enviada con tu mensaje" : "imagen enviada — llega como turno nuevo");
-      if (caption) setDraft("");
+      setPendingImage({ preview: dataUrl, mediaType: "image/jpeg", data });
+      setCommandNotice("imagen adjunta — se enviará con tu mensaje");
     } catch {
-      setCommandNotice("no se pudo enviar la imagen (esa sesión no tiene canal de control abierto)");
+      setCommandNotice("no se pudo leer la imagen");
     } finally {
       bitmap?.close();
     }
@@ -1272,10 +1290,10 @@ export default function ChatView({
                 .filter((file): file is File => Boolean(file));
               if (files.length === 0) return;
               event.preventDefault();
-              for (const file of files) void handleImageFile(file);
+              void handleImageFile(files[0] ?? null);
             }}
             className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${
-              draft.includes("\n") || draft.length > 80 ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
+              draft.includes("\n") || draft.length > 80 || Boolean(pendingImage) ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
             }`}
           >
             <input
@@ -1290,6 +1308,26 @@ export default function ChatView({
                 event.target.value = "";
               }}
             />
+            {pendingImage && (
+              <div className="flex items-center gap-2 px-1 pb-0.5">
+                <div className="relative shrink-0">
+                  <img
+                    src={pendingImage.preview}
+                    alt="Imagen adjunta"
+                    className="size-14 rounded-[10px] object-cover ring-1 ring-line"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Quitar imagen adjunta"
+                    onClick={() => setPendingImage(null)}
+                    className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-surface shadow-card"
+                  >
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <span className="min-w-0 truncate text-[12px] text-ink-3">Imagen adjunta</span>
+              </div>
+            )}
             <div
               className={`grid items-end gap-x-1 gap-y-1.5 ${
                 draft.includes("\n") || draft.length > 80
@@ -1383,13 +1421,13 @@ export default function ChatView({
               <button
                 type="button"
                 aria-label="Enviar"
-                disabled={!isReachable || draft.trim().length === 0 || sendState.kind === "sending"}
+                disabled={!isReachable || (draft.trim().length === 0 && !pendingImage) || sendState.kind === "sending"}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
                 className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] ${draft.includes("\n") || draft.length > 80 ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
                 style={{
-                  background: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--ink)" : "var(--field)",
-                  color: isReachable && draft.trim().length > 0 && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-3)"
+                  background: isReachable && (draft.trim().length > 0 || Boolean(pendingImage)) && sendState.kind !== "sending" ? "var(--ink)" : "var(--field)",
+                  color: isReachable && (draft.trim().length > 0 || Boolean(pendingImage)) && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-3)"
                 }}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
