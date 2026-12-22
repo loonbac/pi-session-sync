@@ -69,6 +69,24 @@ test("the composer grows with the text up to a cap, then scrolls inside", () => 
   assert.match(chat, /max-h|maxHeight|112/, "con tope, no infinito");
 });
 
+test("the composer expands from wrapped height before paint instead of draft.length > 80", () => {
+  const chat = source("chat.tsx");
+  assert.doesNotMatch(chat, /draft\.length\s*>\s*80/, "no usa umbral fijo de 80 caracteres que deja texto envuelto en píldora");
+  assert.match(
+    chat,
+    /const composerExpanded = draft\.includes\("\\n"\) \|\| composerWrapped \|\| Boolean\(pendingImage\);/,
+    "un solo estado derivado gobierna borde, grid y controles del composer"
+  );
+  assert.match(
+    chat,
+    /useLayoutEffect\(\(\) => \{[\s\S]*scrollHeight > COMPOSER_SINGLE_LINE_MAX_PX[\s\S]*setComposerWrapped\(true\)/,
+    "expande por scrollHeight real antes del pintado"
+  );
+  assert.match(chat, /if \(draft\.length === 0\) \{\s*setComposerWrapped\(false\);/, "vuelve a píldora solo al vaciar el borrador");
+  assert.match(chat, /composerExpanded \? "gap-2\.5 rounded-\[24px\] p-3\.5" : "gap-1\.5 rounded-full p-1\.5"/, "el radio cambia junto con el layout apilado");
+  assert.match(chat, /composerExpanded \? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"/, "el textarea pasa a fila completa al expandirse");
+});
+
 test("inputs are 16px so iOS never focus-zooms and breaks the layout", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /text-\[16px\]/, "el campo no dispara el zoom de iOS");
