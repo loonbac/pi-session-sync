@@ -83,6 +83,12 @@ test("the composer expands from wrapped height before paint instead of draft.len
     "expande por scrollHeight real antes del pintado"
   );
   assert.match(chat, /if \(draft\.length === 0\) \{\s*setComposerWrapped\(false\);/, "vuelve a píldora solo al vaciar el borrador");
+  assert.match(chat, /grid items-center gap-x-1 gap-y-1\.5/, "los controles de la barra quedan centrados verticalmente");
+  assert.match(
+    chat,
+    /draft\.length === 0 && !composerExpanded \? "overflow-hidden whitespace-nowrap text-ellipsis" : ""/,
+    "el placeholder vacío no se envuelve en dos líneas ni estira la píldora"
+  );
   assert.match(chat, /composerExpanded \? "gap-2\.5 rounded-\[24px\] p-3\.5" : "gap-1\.5 rounded-full p-1\.5"/, "el radio cambia junto con el layout apilado");
   assert.match(chat, /composerExpanded \? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"/, "el textarea pasa a fila completa al expandirse");
 });
