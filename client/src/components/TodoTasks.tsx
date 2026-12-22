@@ -7,23 +7,51 @@ import { useState } from "react";
  * with the task's note and state. Updates live as the transcript's todo
  * snapshot changes. */
 
+export type TodoStatus = "pending" | "in_progress" | "blocked" | "done" | "dropped";
+
 export interface TodoTask {
   id: number;
   title: string;
-  status: string;
+  status: TodoStatus;
   note?: string;
 }
 
-const CheckIcon = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
-const XIcon = (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" aria-hidden="true">
-    <path d="M18 6L6 18M6 6l12 12" />
-  </svg>
-);
+export function parseTodoStatus(raw: string): TodoStatus {
+  if (raw === "done" || raw === "in_progress" || raw === "blocked" || raw === "dropped" || raw === "pending") {
+    return raw;
+  }
+  return "pending";
+}
+
+export function todoStatusLabel(status: TodoStatus): string {
+  switch (status) {
+    case "done":
+      return "Hecha";
+    case "in_progress":
+      return "En curso";
+    case "blocked":
+      return "Bloqueada";
+    case "dropped":
+      return "Descartada";
+    case "pending":
+      return "Pendiente";
+  }
+}
+
+function CheckIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 6L9 17l-5-5" />
+    </svg>
+  );
+}
+function XIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M18 6L6 18M6 6l12 12" />
+    </svg>
+  );
+}
 
 function SpinnerRing({ active, children }: { active?: boolean; children?: React.ReactNode }) {
   const size = 24;
@@ -54,21 +82,6 @@ function Badge({ tone, children }: { tone: "red" | "green" | "muted"; children: 
   );
 }
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case "done":
-      return "Hecha";
-    case "in_progress":
-      return "En curso";
-    case "blocked":
-      return "Bloqueada";
-    case "dropped":
-      return "Descartada";
-    default:
-      return "Pendiente";
-  }
-}
-
 export default function TodoTasks({ tasks }: { tasks: TodoTask[] }) {
   const [open, setOpen] = useState(true);
   const [openRows, setOpenRows] = useState<Record<number, boolean>>({});
@@ -77,11 +90,18 @@ export default function TodoTasks({ tasks }: { tasks: TodoTask[] }) {
   const openCount = tasks.filter((task) => task.status !== "done" && task.status !== "dropped").length;
 
   const badgeFor = (task: TodoTask, index: number) => {
-    if (task.status === "done") return <Badge tone="green">{CheckIcon}</Badge>;
-    if (task.status === "in_progress") return <SpinnerRing active>{index + 1}</SpinnerRing>;
-    if (task.status === "blocked") return <Badge tone="red">{XIcon}</Badge>;
-    if (task.status === "dropped") return <Badge tone="muted">{XIcon}</Badge>;
-    return <SpinnerRing>{index + 1}</SpinnerRing>;
+    switch (task.status) {
+      case "done":
+        return <Badge tone="green"><CheckIcon /></Badge>;
+      case "in_progress":
+        return <SpinnerRing active>{index + 1}</SpinnerRing>;
+      case "blocked":
+        return <Badge tone="red"><XIcon /></Badge>;
+      case "dropped":
+        return <Badge tone="muted"><XIcon /></Badge>;
+      case "pending":
+        return <SpinnerRing>{index + 1}</SpinnerRing>;
+    }
   };
 
   return (
@@ -105,7 +125,7 @@ export default function TodoTasks({ tasks }: { tasks: TodoTask[] }) {
         <div className="flex w-full flex-col gap-2">
           {tasks.map((task, index) => {
             const expanded = Boolean(openRows[task.id]);
-            const detailText = task.note ? `${statusLabel(task.status)} · ${task.note}` : statusLabel(task.status);
+            const detailText = task.note ? `${todoStatusLabel(task.status)} · ${task.note}` : todoStatusLabel(task.status);
             return (
               <div
                 key={task.id}
@@ -120,7 +140,7 @@ export default function TodoTasks({ tasks }: { tasks: TodoTask[] }) {
                 >
                   <span className="flex size-6 shrink-0 items-center justify-center">{badgeFor(task, index)}</span>
                   <span className={`min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink ${task.status === "done" ? "line-through opacity-60" : ""}`}>{task.title}</span>
-                  <span className="shrink-0 text-[12px] text-ink-2 tabular-nums">{statusLabel(task.status)}</span>
+                  <span className="shrink-0 text-[12px] text-ink-2 tabular-nums">{todoStatusLabel(task.status)}</span>
                   <span aria-hidden="true" className="-ml-1 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300" style={{ transform: expanded ? "rotate(180deg)" : "rotate(0deg)" }}>
                       <path d="M6 9l6 6 6-6" />
