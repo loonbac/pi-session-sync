@@ -10,6 +10,7 @@ import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
+import SubagentsPanel, { type SubagentSummary } from "./components/SubagentsPanel";
 import {
   diffSessionNotifications,
   readNotificationsState,
@@ -100,11 +101,25 @@ function toRow(session: SessionSnapshot): TaskRow {
       : undefined;
 
   const isUnknown = session.activity === "unknown";
+  const isOpen = source !== "transcript";
+  const botState: TaskRow["botState"] = !isOpen
+    ? undefined
+    : session.approvals.length > 0
+    ? "attention"
+    : session.activity === "error"
+    ? "error"
+    : session.activity === "thinking" ||
+      session.activity === "tooling" ||
+      session.activity === "editing" ||
+      session.activity === "starting"
+    ? "working"
+    : "idle";
 
   return {
     key: session.sessionId,
     label: sessionLabel(session),
     amount: timeAgo(session.startedAt) || stateLabel,
+    ...(botState ? { botState } : {}),
     status:
       session.approvals.length > 0
         ? "attention"
@@ -150,6 +165,11 @@ function UpdatePill() {
 function App() {
   const [token, setToken] = useState(readToken);
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
+  const [subagentCount, setSubagentCount] = useState(0);
+  const [subagents, setSubagents] = useState<SubagentSummary[]>([]);
+  const [subagentsOpen, setSubagentsOpen] = useState(false);
+  const [subagentsLoading, setSubagentsLoading] = useState(false);
+  const [subagentsError, setSubagentsError] = useState("");
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
@@ -219,12 +239,38 @@ function App() {
       }
       const aggregate = (await response.json()) as Aggregate;
       setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
+      setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
       setError("");
       setAuthError("");
     } catch {
       setError("sin conexión — revisa VPN y token");
     }
   }, [token]);
+
+  const fetchSubagents = useCallback(async () => {
+    if (!token) return;
+    setSubagentsLoading(true);
+    try {
+      const response = await fetch("./subagents?limit=40", {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) throw new Error(`http ${response.status}`);
+      const payload = (await response.json()) as { subagents?: SubagentSummary[] };
+      setSubagents(Array.isArray(payload.subagents) ? payload.subagents : []);
+      setSubagentsError("");
+    } catch {
+      setSubagentsError("no se pudieron cargar los subagentes");
+    } finally {
+      setSubagentsLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (!token || !subagentsOpen) return;
+    void fetchSubagents();
+    const timer = setInterval(() => void fetchSubagents(), 4000);
+    return () => clearInterval(timer);
+  }, [token, subagentsOpen, subagentCount, fetchSubagents]);
 
   useEffect(() => {
     if (!token) return;
@@ -247,6 +293,7 @@ function App() {
     };
     const applyAggregate = (aggregate: Aggregate) => {
       setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
+      setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
       setError("");
       setAuthError("");
     };
@@ -556,7 +603,25 @@ function App() {
             .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
           source={selected.source}
           reachable={selected.reachable}
+          subagentsCount={subagentCount}
+          onToggleSubagents={() => setSubagentsOpen((open) => !open)}
         />
+        {subagentsOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
+            onClick={() => setSubagentsOpen(false)}
+          >
+            <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+              <SubagentsPanel
+                subagents={subagents}
+                loading={subagentsLoading}
+                error={subagentsError}
+                onRefresh={() => void fetchSubagents()}
+                onClose={() => setSubagentsOpen(false)}
+              />
+            </div>
+          </div>
+        )}
       </main>
     );
   }
@@ -598,6 +663,28 @@ function App() {
                 </svg>
               </span>
               <span className="roam-name">Actualizar</span>
+            </button>
+            <button
+              type="button"
+              className="roam-line has-lead"
+              aria-expanded={subagentsOpen}
+              onClick={() => setSubagentsOpen((open) => !open)}
+            >
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+              </span>
+              <span className="roam-name">Subagentes</span>
+              {subagentCount > 0 && (
+                <span className="roam-end">
+                  <span className="roam-dot roam-dot-info" aria-hidden="true" />
+                  <span className="roam-end-text">{subagentCount}</span>
+                </span>
+              )}
             </button>
             <label className="roam-search">
               <span className="roam-lead" aria-hidden="true">
@@ -686,7 +773,7 @@ function App() {
             </div>
           </footer>
         </nav>
-        <div className="roam-desktop-main">
+        <div className="roam-desktop-main relative">
           <header className="roam-main-topbar">
             {selected ? (
               <div className="min-w-0 flex-1">
@@ -700,7 +787,31 @@ function App() {
             ) : (
               <div className="min-w-0 flex-1" />
             )}
+            <button
+              type="button"
+              aria-expanded={subagentsOpen}
+              onClick={() => setSubagentsOpen((open) => !open)}
+              className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[13px] text-ink transition-colors duration-100 hover:bg-hover"
+            >
+              <span>Subagentes</span>
+              {subagentCount > 0 && (
+                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-accent-tint px-1.5 text-[11px] font-medium tabular-nums text-accent-ink">
+                  {subagentCount}
+                </span>
+              )}
+            </button>
           </header>
+          {subagentsOpen && (
+            <div className="absolute right-4 top-[72px] z-40 w-[min(24rem,calc(100%-2rem))]">
+              <SubagentsPanel
+                subagents={subagents}
+                loading={subagentsLoading}
+                error={subagentsError}
+                onRefresh={() => void fetchSubagents()}
+                onClose={() => setSubagentsOpen(false)}
+              />
+            </div>
+          )}
           {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
           {selected && (
             <ChatView
@@ -724,6 +835,22 @@ function App() {
           )}
         </div>
       </div>
+      {isNarrow && subagentsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
+          onClick={() => setSubagentsOpen(false)}
+        >
+          <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+            <SubagentsPanel
+              subagents={subagents}
+              loading={subagentsLoading}
+              error={subagentsError}
+              onRefresh={() => void fetchSubagents()}
+              onClose={() => setSubagentsOpen(false)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
