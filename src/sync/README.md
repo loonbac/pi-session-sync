@@ -9,6 +9,8 @@ Núcleo del daemon local: mantiene el registro de sesiones, descubre sesiones en
 - `thread.ts`: `findTranscript`, `readThreadEntries`, `readTodoState` y tipos `Thread*`.
 - `forward.ts`: `forwardMessage`, `forwardControl`, `defaultPresenceDirectory`, `readLivePresenceRecord`, `findLivePresenceRecord`, `listLivePresenceRecords`, `ForwardError`, `ControlError`.
 - `subagents.ts`: `defaultSubagentTasksDirectory`, `liveSubagentCount`.
+- `web-push.ts`: `createWebPushService`, `createPushSubscriptionStore`, `loadOrCreateVapidKeys`, `generateVapidKeys`, `createVapidAuthHeader`, `encryptWebPushPayload`, `validatePushSubscription`, `sendWebPushNotification`.
+- `notify-diff.ts`: `createSessionNotifier`.
 
 ## Imports permitidos
 - Biblioteca estándar de Node (`node:*`), `../shared/config.js`, `../shared/types.js` y módulos hermanos de `src/sync/`.

@@ -9,6 +9,8 @@ import type { SessionPublish } from "../shared/types.js";
 import { discoverSessions, type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { resolveSyncConfig } from "../shared/config.js";
+import { createSessionNotifier } from "./notify-diff.js";
+import { validatePushSubscription, type WebPushService } from "./web-push.js";
 
 export interface SyncServerOptions {
   registry: SessionRegistry;
@@ -36,6 +38,8 @@ export interface SyncServerOptions {
   discoveryWindowMs?: number;
   /** Custom clock for discovery testing. */
   now?: () => number;
+  /** Optional Web Push service for closed-app / locked-screen notifications. */
+  webPush?: WebPushService;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -299,7 +303,8 @@ function readBody(req: http.IncomingMessage): Promise<string> {
  * local process invent sessions.
  */
 export function createSyncServer(options: SyncServerOptions): http.Server {
-  const { registry, token } = options;
+  const { registry, token, webPush } = options;
+  const notifier = webPush ? createSessionNotifier({ send: (payload) => webPush.notify(payload) }) : null;
   const subagentCount = options.subagentCount ?? (() => 0);
 
   const inTestRunner = Boolean(process.env.NODE_TEST_CONTEXT);
@@ -407,8 +412,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
       path === "/events" ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/push/public-key")) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/push/subscribe" || path === "/push/unsubscribe"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice("Bearer ".length)
@@ -468,6 +473,72 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
 
     if (path === "/sessions") {
       sendJson(req, res, 200, sessionsBody(), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/push/public-key") {
+      if (!webPush) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_not_configured" }));
+        return;
+      }
+      sendJson(req, res, 200, JSON.stringify({ publicKey: webPush.publicKey }), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/push/subscribe") {
+      if (!webPush) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_not_configured" }));
+        return;
+      }
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_json" }));
+            return;
+          }
+          const valid = validatePushSubscription(value);
+          if (!valid) {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_subscription" }));
+            return;
+          }
+          webPush.store.upsert(valid);
+          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, count: webPush.store.list().length }));
+        },
+        () => {
+          res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "bad_body" }));
+        }
+      );
+      return;
+    }
+
+    if (path === "/push/unsubscribe") {
+      if (!webPush) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_not_configured" }));
+        return;
+      }
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_json" }));
+            return;
+          }
+          if (!isRecord(value) || typeof value.endpoint !== "string" || !value.endpoint.trim()) {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_endpoint" }));
+            return;
+          }
+          webPush.store.remove(value.endpoint.trim());
+          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+        },
+        () => {
+          res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "bad_body" }));
+        }
+      );
       return;
     }
 
@@ -620,6 +691,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             return;
           }
           registry.publish(payload);
+          notifier?.onPublish(payload);
           scheduleBroadcast();
           res.writeHead(204).end();
         },
@@ -645,6 +717,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             return;
           }
           registry.retire(value.sessionId);
+          notifier?.onRetire(value.sessionId);
           scheduleBroadcast();
           res.writeHead(204).end();
         },

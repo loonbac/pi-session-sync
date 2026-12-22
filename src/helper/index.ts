@@ -3,9 +3,10 @@ import type { AddressInfo } from "node:net";
 import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
 import { createSyncServer } from "../sync/server.js";
+import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { defaultSubagentTasksDirectory, liveSubagentCount } from "../sync/subagents.js";
 import { existsSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface SyncDaemonOptions {
@@ -19,6 +20,8 @@ export interface SyncDaemonOptions {
    * unset, the daemon is API-only.
    */
   pwaDir?: string;
+  /** Optional Web Push service override (used by tests); defaults to `config.stateDir`. */
+  webPush?: WebPushService;
 }
 
 /**
@@ -62,10 +65,18 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         throw new Error("pi-session-sync: refusing to serve without a device token (PI_SYNC_TOKEN)");
       }
       const pwaDir = (options.pwaDir ?? process.env.PI_SYNC_PWA_DIR?.trim()) || defaultPwaDir();
+      const webPush =
+        options.webPush ??
+        createWebPushService({
+          vapidFilePath: join(config.stateDir, "vapid.json"),
+          subscriptionsFilePath: join(config.stateDir, "push-subscriptions.json"),
+          subject: config.vapidSubject
+        });
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
         subagentCount,
+        webPush,
         ...(pwaDir ? { assetsDir: pwaDir } : {})
       });
       await new Promise<void>((resolve, reject) => {

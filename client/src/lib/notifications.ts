@@ -1,9 +1,11 @@
 /**
- * Local (browser + Service Worker) notification logic for live Pi sessions.
+ * Browser + Service Worker + Web Push (VAPID) notification logic for Pi sessions.
  *
- * Phase 1 of notifications: alerts while the PWA is open or in the background,
- * with zero backend dependencies or VAPID keys. Real Web Push (closed app /
- * locked screen on iOS 16.4+) is planned as Phase 2.
+ * Phase 1 uses local `showNotification` while the PWA is open or in background.
+ * Phase 2 upgrades granted clients to real Web Push (`PushManager`) so alerts
+ * arrive even when the PWA is closed or the screen is locked (iOS 16.4+).
+ * When a PushManager subscription is active, local dispatch is skipped to
+ * prevent duplicate alerts (iOS requires every push event to call showNotification).
  */
 
 export type NotificationKind = "approval" | "done" | "error";
@@ -37,6 +39,7 @@ export interface SessionNotificationEvent {
 }
 
 const STORAGE_KEY = "pi-sync-notifications";
+const PUSH_ACTIVE_KEY = "pi-sync-push-active";
 
 export function isWorkingActivity(activity: string): boolean {
   return activity === "thinking" || activity === "tooling" || activity === "editing";
@@ -122,6 +125,18 @@ export function resolveNotificationsState(
   }
 }
 
+export function urlBase64ToUint8Array(base64Url: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64Url.length % 4)) % 4);
+  const base64 = (base64Url + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const buffer = new ArrayBuffer(raw.length);
+  const output = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i += 1) {
+    output[i] = raw.charCodeAt(i);
+  }
+  return output;
+}
+
 function readStoredPref(): string | null {
   try {
     return localStorage.getItem(STORAGE_KEY);
@@ -135,6 +150,22 @@ export function saveNotificationsPref(enabled: boolean): void {
     localStorage.setItem(STORAGE_KEY, enabled ? "on" : "off");
   } catch {
     // Storage may be unavailable in restricted contexts.
+  }
+}
+
+function setPushActiveFlag(active: boolean): void {
+  try {
+    localStorage.setItem(PUSH_ACTIVE_KEY, active ? "1" : "0");
+  } catch {
+    // Storage may be unavailable in restricted contexts.
+  }
+}
+
+export function isPushSubscriptionActive(): boolean {
+  try {
+    return localStorage.getItem(PUSH_ACTIVE_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -156,6 +187,95 @@ export async function requestNotificationsPermission(): Promise<NotificationsSta
     return next;
   } catch {
     return readNotificationsState();
+  }
+}
+
+export async function syncPushSubscription(token: string): Promise<boolean> {
+  if (
+    !token ||
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !("PushManager" in window)
+  ) {
+    setPushActiveFlag(false);
+    return false;
+  }
+
+  try {
+    const keyRes = await fetch("./push/public-key", {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!keyRes.ok) {
+      setPushActiveFlag(false);
+      return false;
+    }
+    const keyPayload = (await keyRes.json()) as { publicKey?: string };
+    if (!keyPayload.publicKey || typeof keyPayload.publicKey !== "string") {
+      setPushActiveFlag(false);
+      return false;
+    }
+
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration.pushManager) {
+      setPushActiveFlag(false);
+      return false;
+    }
+
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyPayload.publicKey)
+      });
+    }
+
+    const subJson = subscription.toJSON();
+    if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+      setPushActiveFlag(false);
+      return false;
+    }
+
+    const saveRes = await fetch("./push/subscribe", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        endpoint: subJson.endpoint,
+        keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth }
+      })
+    });
+    const ok = saveRes.ok;
+    setPushActiveFlag(ok);
+    return ok;
+  } catch {
+    setPushActiveFlag(false);
+    return false;
+  }
+}
+
+export async function unsubscribePush(token: string): Promise<void> {
+  setPushActiveFlag(false);
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    if (!subscription) return;
+    const endpoint = subscription.endpoint;
+    await subscription.unsubscribe().catch(() => {});
+    if (token && endpoint) {
+      await fetch("./push/unsubscribe", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ endpoint })
+      }).catch(() => {});
+    }
+  } catch {
+    // Ignore errors while tearing down subscription.
   }
 }
 

@@ -3,6 +3,8 @@ import {
   readNotificationsState,
   requestNotificationsPermission,
   saveNotificationsPref,
+  syncPushSubscription,
+  unsubscribePush,
   type NotificationsState
 } from "../lib/notifications";
 
@@ -21,8 +23,8 @@ function labelFor(state: NotificationsState): string {
   }
 }
 
-/** Roam-style icon control: opts into browser + SW session notifications. */
-export default function NotificationToggle() {
+/** Roam-style icon control: opts into browser + SW + Web Push session notifications. */
+export default function NotificationToggle({ token = "" }: { token?: string }) {
   const [state, setState] = useState<NotificationsState>("default");
 
   useEffect(() => {
@@ -40,14 +42,17 @@ export default function NotificationToggle() {
       case "enabled":
         saveNotificationsPref(false);
         setState("disabled");
+        void unsubscribePush(token);
         return;
       case "disabled":
         saveNotificationsPref(true);
         setState("enabled");
+        void syncPushSubscription(token);
         return;
       case "default": {
         const next = await requestNotificationsPermission();
         setState(next);
+        if (next === "enabled") void syncPushSubscription(token);
         return;
       }
       case "denied":
