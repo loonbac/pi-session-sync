@@ -123,14 +123,16 @@ test("the deploy script bypasses every GET API route in server.ts, including /ev
 
   assert.ok(getRoutes.has("/events"), "server.ts expone GET /events");
   assert.ok(getRoutes.has("/files"), "server.ts expone GET /files");
+  assert.ok(getRoutes.has("/subagents"), "server.ts expone GET /subagents");
   for (const route of getRoutes) {
     assert.ok(apiPaths.includes(route), `API_PATHS incluye la ruta GET ${route}`);
   }
-  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v10"/, "WORKER_VERSION subido para renovar caché");
+  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v11"/, "WORKER_VERSION subido para renovar caché");
 
   const sw = deployed("sw.js");
   assert.match(sw, /"\/events"/, "sw.js desplegado excluye /events del caché");
   assert.match(sw, /"\/files"/, "sw.js desplegado excluye /files del caché");
+  assert.match(sw, /"\/subagents"/, "sw.js desplegado excluye /subagents del caché");
   assert.match(sw, /"\/push\/public-key"/, "sw.js desplegado excluye /push/public-key del caché");
   assert.match(sw, /addEventListener\("push"/, "sw.js maneja eventos Web Push");
   assert.match(sw, /notificationclick/, "sw.js maneja clics en notificaciones");

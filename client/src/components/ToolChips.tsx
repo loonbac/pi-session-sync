@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import CodeBlock from "./CodeBlock";
+import type { ToolCodeBlock } from "../lib/code-diff";
 
 /* Compact agent run: tool calls as rows with inline chips that expand to
  * show what the tool actually did. Adapted from the ToolChips design to our
@@ -22,6 +24,7 @@ export type ToolStep = {
   detailMono: boolean;
   detail: ToolDetailLine[];
   images?: Array<{ mediaType: string; data: string }>;
+  codeBlock?: ToolCodeBlock;
 };
 
 export default function ToolChips({
@@ -109,15 +112,24 @@ export default function ToolChips({
                             ))}
                           </div>
                         )}
-                        {row.detail.length === 0 && (!row.images || row.images.length === 0) ? (
-                          <span className="text-[14px] leading-[1.6] text-ink-3">sin salida</span>
-                        ) : (
-                          row.detail.map((line, i) => (
+                        {row.codeBlock && (
+                          <div className="my-1">
+                            <CodeBlock {...row.codeBlock} />
+                          </div>
+                        )}
+                        {(() => {
+                          const visibleDetail = row.codeBlock
+                            ? row.detail.filter((line) => !/^Successfully (replaced|wrote)\b/i.test(line.text.trim()))
+                            : row.detail;
+                          if (visibleDetail.length === 0 && !row.codeBlock && (!row.images || row.images.length === 0)) {
+                            return <span className="text-[14px] leading-[1.6] text-ink-3">sin salida</span>;
+                          }
+                          return visibleDetail.map((line, i) => (
                             <span key={i} className={`truncate text-[14px] leading-[1.6] ${row.detailMono ? "font-mono" : ""} ${line.tone === "add" ? "text-green" : line.tone === "del" ? "text-red" : "text-ink-2"}`}>
                               {line.text}
                             </span>
-                          ))
-                        )}
+                          ));
+                        })()}
                       </div>
                     </div>
                   </div>

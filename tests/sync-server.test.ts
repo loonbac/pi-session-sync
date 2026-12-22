@@ -18,7 +18,17 @@ async function withServer(
   const server: Server = createSyncServer({
     registry,
     token: TOKEN,
-    subagentCount: () => 2
+    subagentCount: () => 2,
+    listSubagents: (opts) => {
+      const sample = [
+        { id: "sub-1", agent: "gentle-ai-explore", label: "map", status: "running" as const, parentSessionId: "s1" },
+        { id: "sub-2", agent: "gentle-ai-worker", label: "edit", status: "completed" as const, parentSessionId: "s2" }
+      ];
+      const filtered = opts?.parentSessionId
+        ? sample.filter((item) => item.parentSessionId === opts.parentSessionId)
+        : sample;
+      return opts?.limit ? filtered.slice(0, opts.limit) : filtered;
+    }
   });
   await new Promise<void>((resolve, reject) => {
     server.once("listening", () => resolve());
@@ -343,5 +353,27 @@ test("PRESERVE: /send behaves exactly as before", async () => {
       body: JSON.stringify({ sessionId: "s1", message: "" })
     });
     assert.equal(noMessage.status, 400);
+  });
+});
+
+test("GET /subagents requires auth and forwards limit/sessionId filters", async () => {
+  await withServer(async ({ base }) => {
+    const denied = await fetch(`${base}/subagents`);
+    assert.equal(denied.status, 401);
+
+    const all = (await (await fetch(`${base}/subagents`, { headers: auth })).json()) as {
+      subagents: Array<{ id: string }>;
+    };
+    assert.deepEqual(all.subagents.map((item) => item.id), ["sub-1", "sub-2"]);
+
+    const filtered = (await (await fetch(`${base}/subagents?sessionId=s1`, { headers: auth })).json()) as {
+      subagents: Array<{ id: string }>;
+    };
+    assert.deepEqual(filtered.subagents.map((item) => item.id), ["sub-1"]);
+
+    const limited = (await (await fetch(`${base}/subagents?limit=1`, { headers: auth })).json()) as {
+      subagents: Array<{ id: string }>;
+    };
+    assert.deepEqual(limited.subagents.map((item) => item.id), ["sub-1"]);
   });
 });
