@@ -82,8 +82,14 @@ function Badge({ tone, children }: { tone: "red" | "green" | "muted"; children: 
   );
 }
 
-export default function TodoTasks({ tasks }: { tasks: TodoTask[] }) {
-  const [open, setOpen] = useState(true);
+export default function TodoTasks({
+  tasks,
+  defaultOpen = true,
+}: {
+  tasks: TodoTask[];
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const [openRows, setOpenRows] = useState<Record<number, boolean>>({});
   if (tasks.length === 0) return null;
   const done = tasks.filter((task) => task.status === "done").length;
@@ -106,7 +112,7 @@ export default function TodoTasks({ tasks }: { tasks: TodoTask[] }) {
 
   return (
     <div className="w-full">
-      <div className="mb-1.5 flex items-center gap-2">
+      <div className={open ? "mb-1.5 flex items-center gap-2" : "flex items-center gap-2"}>
         <button
           type="button"
           aria-expanded={open}
