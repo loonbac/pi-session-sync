@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { transitionKeyboardState, type KeyboardState } from "../client/src/lib/use-keyboard-height.ts";
+import { isEditableElement, transitionKeyboardState, type KeyboardState } from "../client/src/lib/use-keyboard-height.ts";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("transitionKeyboardState: idle -> settled_open -> closed -> settled_open", () => {
   const idle: KeyboardState = { kind: "idle" };
@@ -27,4 +32,20 @@ test("transitionKeyboardState: orientation_reset clears savedHeight from every s
     transitionKeyboardState({ kind: "closed", savedHeight: 300 }, { type: "orientation_reset" }),
     { kind: "idle" }
   );
+});
+
+test("isEditableElement recognizes text inputs, textareas, and contentEditable elements", () => {
+  assert.equal(isEditableElement(null), false);
+  assert.equal(isEditableElement({ tagName: "BUTTON" } as unknown as Element), false);
+  assert.equal(isEditableElement({ tagName: "TEXTAREA" } as unknown as Element), true);
+  assert.equal(isEditableElement({ tagName: "input" } as unknown as Element), true);
+  assert.equal(isEditableElement({ tagName: "DIV", isContentEditable: true } as unknown as Element), true);
+});
+
+test("use-keyboard-height resets stranded lift on focusout, visibilitychange, and mid-dismissal resize", () => {
+  const src = readFileSync(join(repoRoot, "client", "src", "lib", "use-keyboard-height.ts"), "utf8");
+  assert.match(src, /addEventListener\("focusout", handleFocusOut\)/, "resetea al perder foco si iOS omitió el último resize");
+  assert.match(src, /addEventListener\("focusin", handleFocusIn\)/, "cancela el cierre si el foco volvió a un input");
+  assert.match(src, /addEventListener\("visibilitychange", handleVisibilityChange\)/, "reconcilia al volver a la PWA");
+  assert.match(src, /if \(!isEditableElement\(document\.activeElement\)\)/, "no reabre el teclado tras perder foco");
 });
