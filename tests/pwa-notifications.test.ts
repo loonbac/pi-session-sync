@@ -203,6 +203,180 @@ test("unsubscribePush cancels an in-flight syncPushSubscription", async () => {
   }
 });
 
+test("unsubscribePush waits for an in-flight POST /push/subscribe before sending /push/unsubscribe", async () => {
+  const storage = new Map<string, string>();
+  const events: string[] = [];
+  let resolveSubscribe!: (res: Response) => void;
+  let unsubscribedLocal = false;
+  const origWindow = globalThis.window;
+  const origNav = globalThis.navigator;
+  const origStorage = globalThis.localStorage;
+  const origNotif = globalThis.Notification;
+  const origFetch = globalThis.fetch;
+
+  const sub = {
+    endpoint: "https://push.example/sub/1",
+    toJSON: () => ({
+      endpoint: "https://push.example/sub/1",
+      keys: { p256dh: "AAAA", auth: "BBBB" }
+    }),
+    unsubscribe: async () => {
+      unsubscribedLocal = true;
+      events.push("local-unsub");
+      return true;
+    }
+  };
+  const reg = { pushManager: { getSubscription: async () => sub } };
+
+  Object.defineProperty(globalThis, "window", { value: { PushManager: class {} }, configurable: true });
+  Object.defineProperty(globalThis, "navigator", {
+    value: {
+      serviceWorker: {
+        ready: Promise.resolve(reg),
+        getRegistration: async () => reg
+      }
+    },
+    configurable: true
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v); }
+    },
+    configurable: true
+  });
+  Object.defineProperty(globalThis, "Notification", { value: { permission: "granted" }, configurable: true });
+  Object.defineProperty(globalThis, "fetch", {
+    value: (url: string) => {
+      events.push(`fetch:${url}`);
+      if (url === "./push/public-key") {
+        return Promise.resolve(new Response(JSON.stringify({ publicKey: "AQID" }), { status: 200 }));
+      }
+      if (url === "./push/subscribe") {
+        return new Promise<Response>((r) => {
+          resolveSubscribe = (res) => {
+            events.push("subscribe-settled");
+            r(res);
+          };
+        });
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    },
+    configurable: true
+  });
+  storage.set("pi-sync-notifications", "on");
+
+  try {
+    const syncPromise = syncPushSubscription("tok");
+    // Let /push/public-key, ready, and getSubscription resolve so POST /push/subscribe is in flight.
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    assert.deepEqual(events, ["fetch:./push/public-key", "fetch:./push/subscribe"]);
+
+    const unsubPromise = unsubscribePush("tok");
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
+    assert.equal(unsubscribedLocal, true);
+    assert.equal(events.includes("fetch:./push/unsubscribe"), false, "no envía unsubscribe antes de que termine subscribe");
+
+    resolveSubscribe(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    assert.equal(await syncPromise, false);
+    await unsubPromise;
+    assert.equal(isPushSubscriptionActive(), false);
+    assert.deepEqual(events, [
+      "fetch:./push/public-key",
+      "fetch:./push/subscribe",
+      "local-unsub",
+      "subscribe-settled",
+      "fetch:./push/unsubscribe"
+    ]);
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: origNav, configurable: true });
+    Object.defineProperty(globalThis, "localStorage", { value: origStorage, configurable: true });
+    Object.defineProperty(globalThis, "Notification", { value: origNotif, configurable: true });
+    Object.defineProperty(globalThis, "fetch", { value: origFetch, configurable: true });
+  }
+});
+
+test("unsubscribePush skips stale POST /push/unsubscribe if a newer syncPushSubscription supersedes it", async () => {
+  const storage = new Map<string, string>();
+  const events: string[] = [];
+  let resolveFirstSubscribe!: (res: Response) => void;
+  let subscribeCount = 0;
+  const origWindow = globalThis.window;
+  const origNav = globalThis.navigator;
+  const origStorage = globalThis.localStorage;
+  const origNotif = globalThis.Notification;
+  const origFetch = globalThis.fetch;
+
+  const sub = {
+    endpoint: "https://push.example/sub/2",
+    toJSON: () => ({
+      endpoint: "https://push.example/sub/2",
+      keys: { p256dh: "AAAA", auth: "BBBB" }
+    }),
+    unsubscribe: async () => true
+  };
+  const reg = { pushManager: { getSubscription: async () => sub } };
+
+  Object.defineProperty(globalThis, "window", { value: { PushManager: class {} }, configurable: true });
+  Object.defineProperty(globalThis, "navigator", {
+    value: {
+      serviceWorker: {
+        ready: Promise.resolve(reg),
+        getRegistration: async () => reg
+      }
+    },
+    configurable: true
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v); }
+    },
+    configurable: true
+  });
+  Object.defineProperty(globalThis, "Notification", { value: { permission: "granted" }, configurable: true });
+  Object.defineProperty(globalThis, "fetch", {
+    value: (url: string) => {
+      events.push(`fetch:${url}`);
+      if (url === "./push/public-key") {
+        return Promise.resolve(new Response(JSON.stringify({ publicKey: "AQID" }), { status: 200 }));
+      }
+      if (url === "./push/subscribe") {
+        subscribeCount += 1;
+        if (subscribeCount === 1) {
+          return new Promise<Response>((r) => { resolveFirstSubscribe = r; });
+        }
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    },
+    configurable: true
+  });
+  storage.set("pi-sync-notifications", "on");
+
+  try {
+    const sync1 = syncPushSubscription("tok");
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    const unsub = unsubscribePush("tok");
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
+    const sync2 = syncPushSubscription("tok");
+    resolveFirstSubscribe(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    assert.equal(await sync1, false);
+    await unsub;
+    assert.equal(await sync2, true);
+    assert.equal(isPushSubscriptionActive(), true);
+    assert.equal(events.includes("fetch:./push/unsubscribe"), false);
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: origNav, configurable: true });
+    Object.defineProperty(globalThis, "localStorage", { value: origStorage, configurable: true });
+    Object.defineProperty(globalThis, "Notification", { value: origNotif, configurable: true });
+    Object.defineProperty(globalThis, "fetch", { value: origFetch, configurable: true });
+  }
+});
+
 test("main.tsx and deploy.mjs wire notifications and Web Push without disturbing footer invariant", () => {
   const main = readFileSync(join(repoRoot, "client", "src", "main.tsx"), "utf8");
   assert.match(main, /NotificationToggle token=\{token\}/, "el rail renderiza el control de notificaciones con token");
