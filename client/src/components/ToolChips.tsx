@@ -61,7 +61,7 @@ export default function ToolChips({
       </button>
 
       <div className="grid transition-[grid-template-rows,opacity] duration-300" style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0 }}>
-        <div className="-mx-1 overflow-hidden px-1.5 pb-1">
+        <div className="overflow-hidden px-0 pb-1">
           <div className="mt-1 flex flex-col gap-1">
             {steps.map((row, index) => {
               const key = `${index}-${row.label}-${row.chip}`;
@@ -72,7 +72,7 @@ export default function ToolChips({
                     type="button"
                     aria-expanded={rowOpen}
                     onClick={() => toggleRow(key)}
-                    className="group/row -mx-[3px] flex h-8 w-[calc(100%+6px)] min-w-0 items-center gap-2 rounded-control px-[3px] text-left transition-colors duration-100 hover:bg-hover"
+                    className="group/row flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-1 text-left transition-colors duration-100 hover:bg-hover"
                   >
                     <span className="relative flex size-4 shrink-0 items-center justify-center text-ink-3">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill={row.icon === "think" ? "currentColor" : "none"} stroke="currentColor" className={`transition-opacity duration-100 group-hover/row:opacity-0 ${rowOpen ? "opacity-0" : ""}`} aria-hidden="true">

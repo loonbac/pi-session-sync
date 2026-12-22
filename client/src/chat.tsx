@@ -967,7 +967,7 @@ export default function ChatView({
         </div>
       )}
       {!embedded && (
-      <header className="flex w-full max-w-full min-w-0 min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
+      <header className="flex w-full max-w-full min-w-0 overflow-x-hidden min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
         {!embedded && (
           <button
             type="button"
@@ -1142,7 +1142,7 @@ export default function ChatView({
         </div>
       )}
       <div
-        className="shrink-0 bg-canvas px-3 pb-2 pt-2 sm:px-6"
+        className="w-full min-w-0 shrink-0 overflow-x-hidden bg-canvas px-3 pb-2 pt-2 sm:px-6"
         style={{
           // Con el teclado abierto el inset del home indicator es espacio muerto
           // encima de él: se anula, como documenta la guía de teclado de iOS.
