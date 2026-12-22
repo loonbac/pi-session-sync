@@ -6,8 +6,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries, readTodoState } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
-import type { SessionRegistry } from "./registry.js";
-import { discoverSessions } from "./registry.js";
+import { discoverSessions, type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { resolveSyncConfig } from "../shared/config.js";
 
@@ -374,6 +373,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         lastPingAt = 0;
         return;
       }
+      registry.prune();
       broadcastSessions();
       const now = Date.now();
       if (now - lastPingAt >= 10_000) {
