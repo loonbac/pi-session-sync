@@ -215,6 +215,8 @@ export default function (pi: PiHost): void {
   let catalogRefreshAttempts = 0;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let promptCount = 0;
+  let agentActive = false;
+  let activeTools = 0;
   let controlServer: ControlServer | null = null;
   let latestCtx: ExtensionContextView | null = null;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
@@ -569,6 +571,8 @@ export default function (pi: PiHost): void {
   pi.on("agent_start", async (_event?: unknown, ctx?: ExtensionContextView) => {
     if (ctx) latestCtx = ctx;
     promptCount += 1;
+    agentActive = true;
+    activeTools = 0;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -608,6 +612,7 @@ export default function (pi: PiHost): void {
     }
     const ev = event as { toolName?: unknown; args?: unknown };
     const toolName = String(ev?.toolName ?? "");
+    activeTools += 1;
     state.setActivity(toolName === "edit" || toolName === "write" ? "editing" : "tooling");
 
     const args = ev?.args as Record<string, unknown> | undefined;
@@ -651,14 +656,24 @@ export default function (pi: PiHost): void {
 
   pi.on("tool_execution_end", async (event: unknown, ctx?: ExtensionContextView) => {
     if (ctx) latestCtx = ctx;
+    activeTools = Math.max(0, activeTools - 1);
     pendingToolQuestion = null;
-    const isError = Boolean((event as { isError?: unknown }).isError);
-    state.setActivity(isError ? "error" : "idle");
+    if (activeTools > 0) {
+      // Another parallel tool call is still running; stay active.
+    } else if (agentActive) {
+      // Mid-turn: never emit idle/error before agent_end so "done" fires once.
+      state.setActivity("thinking");
+    } else {
+      const isError = Boolean((event as { isError?: unknown }).isError);
+      state.setActivity(isError ? "error" : "idle");
+    }
     await publishCurrent();
   });
 
   pi.on("agent_end", async (_event?: unknown, ctx?: ExtensionContextView) => {
     if (ctx) latestCtx = ctx;
+    agentActive = false;
+    activeTools = 0;
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -671,6 +686,8 @@ export default function (pi: PiHost): void {
   });
 
   pi.on("session_shutdown", async () => {
+    agentActive = false;
+    activeTools = 0;
     stopHeartbeat();
     if (confirmBridgeTimer) {
       clearInterval(confirmBridgeTimer);
