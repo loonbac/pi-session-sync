@@ -57,17 +57,13 @@ export default function ApprovalConfirm({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[520px] flex-col pt-1">
-      {/* why strip tucked behind the card's top edge */}
-      <div className="mx-4 -mb-2 rounded-t-[10px] bg-inset px-3.5 pt-1.5 pb-3 text-[12px] text-ink-2 shadow-hairline">
-        <p className="flex min-w-0 items-baseline gap-1.5">
+    <div className="mx-auto flex w-full max-w-[520px] flex-col">
+      <div role="group" aria-label="Confirmación" className="relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line">
+        <div className="flex min-w-0 items-center gap-1.5 border-b border-line bg-inset px-3.5 py-2 text-[12px] text-ink-2">
           <span className="shrink-0 font-medium">Permiso</span>
           <span className="opacity-50" aria-hidden="true">·</span>
           <span className="truncate opacity-90">{title}</span>
-        </p>
-      </div>
-
-      <div role="group" aria-label="Confirmación" className="relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line">
+        </div>
         <div className="flex gap-3 p-3.5">
           <TerminalTile />
           <div className="min-w-0 flex-1">
