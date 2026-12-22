@@ -15,6 +15,7 @@ function deployed(name: string): string {
 test("the viewport lets supporting browsers resize with the keyboard", () => {
   const html = deployed("index.html");
   assert.match(html, /interactive-widget=resizes-content/, "Chromium empuja el contenido sobre el teclado");
+  assert.match(html, /maximum-scale=1/, "iOS Safari no deja la PWA con zoom/pan horizontal");
 });
 
 test("the deployed shell is the React chat app, installable", () => {
@@ -125,7 +126,7 @@ test("the deploy script bypasses every GET API route in server.ts, including /ev
   for (const route of getRoutes) {
     assert.ok(apiPaths.includes(route), `API_PATHS incluye la ruta GET ${route}`);
   }
-  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v8"/, "WORKER_VERSION subido para renovar caché");
+  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v9"/, "WORKER_VERSION subido para renovar caché");
 
   const sw = deployed("sw.js");
   assert.match(sw, /"\/events"/, "sw.js desplegado excluye /events del caché");
