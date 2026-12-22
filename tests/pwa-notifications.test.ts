@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   diffSessionNotifications,
   resolveNotificationsState,
+  urlBase64ToUint8Array,
   type NotifiableSession
 } from "../client/src/lib/notifications.ts";
 
@@ -161,13 +162,21 @@ test("resolveNotificationsState maps permission and stored preference exhaustive
   assert.equal(resolveNotificationsState("granted", null), "enabled");
 });
 
-test("main.tsx and deploy.mjs wire notifications without disturbing footer invariant", () => {
+test("urlBase64ToUint8Array decodes unpadded base64url VAPID public keys", () => {
+  const bytes = urlBase64ToUint8Array("AQID_v8");
+  assert.deepEqual(Array.from(bytes), [1, 2, 3, 254, 255]);
+});
+
+test("main.tsx and deploy.mjs wire notifications and Web Push without disturbing footer invariant", () => {
   const main = readFileSync(join(repoRoot, "client", "src", "main.tsx"), "utf8");
-  assert.match(main, /NotificationToggle/, "el rail renderiza el control de notificaciones");
+  assert.match(main, /NotificationToggle token=\{token\}/, "el rail renderiza el control de notificaciones con token");
   assert.match(main, /diffSessionNotifications/, "evalúa transiciones de sesión al recibir el agregado");
+  assert.match(main, /isPushSubscriptionActive/, "evita duplicados locales cuando Web Push está activo");
+  assert.match(main, /syncPushSubscription\(token\)/, "actualiza suscripción Web Push automáticamente");
   assert.match(main, /pi-sync-open-session/, "escucha clics en notificación enviados por el SW");
   assert.match(main, /get\("session"\)/, "abre la sesión al iniciar desde ?session=");
 
   const deploy = readFileSync(join(repoRoot, "client", "scripts", "deploy.mjs"), "utf8");
+  assert.match(deploy, /addEventListener\("push"/, "el SW maneja eventos Web Push");
   assert.match(deploy, /addEventListener\("notificationclick"/, "el SW maneja notificationclick");
 });

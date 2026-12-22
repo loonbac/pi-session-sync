@@ -12,8 +12,10 @@ import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
 import {
   diffSessionNotifications,
+  isPushSubscriptionActive,
   readNotificationsState,
   showSessionNotification,
+  syncPushSubscription,
   type SessionNotificationMemory
 } from "./lib/notifications";
 // Plain JS shared with the daemon's static shell (typed as any here); the
@@ -329,10 +331,19 @@ function App() {
     });
     prevSessionsRef.current = nextSnapshot;
     if (events.length === 0 || readNotificationsState() !== "enabled") return;
+    // When Web Push is active, the Service Worker push handler displays the
+    // authoritative alert (iOS requires showNotification per push), so skip
+    // local dispatch to avoid duplicates.
+    if (isPushSubscriptionActive()) return;
     for (const event of events) {
       void showSessionNotification(event);
     }
   }, [token, groups]);
+
+  useEffect(() => {
+    if (!token || readNotificationsState() !== "enabled") return;
+    void syncPushSubscription(token);
+  }, [token]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -578,7 +589,7 @@ function App() {
               <span>Sesiones</span>
             </div>
             <div className="ml-auto">
-              <NotificationToggle />
+              <NotificationToggle token={token} />
             </div>
           </div>
           <div className="roam-rail-actions">
