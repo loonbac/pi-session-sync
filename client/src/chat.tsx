@@ -1119,9 +1119,9 @@ export default function ChatView({
             </div>
           ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
             <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2">
-              <div className="flex items-center justify-between text-[12.5px] text-ink-3">
-                <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
-                <span className="truncate pl-2 text-ink-3">{primaryApproval.summary}</span>
+              <div className="flex items-center justify-between gap-2 text-[12.5px] text-ink-3">
+                <span className="shrink-0 whitespace-nowrap font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
+                <span className="min-w-0 truncate text-ink-3">{primaryApproval.summary}</span>
               </div>
               <ApprovalCard
                 questions={primaryApproval.questions}
