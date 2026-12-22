@@ -175,6 +175,15 @@ test("the view polls for what is new and shows typing honestly", () => {
   assert.match(chat, /WorkIndicator|pensando|trabajando/i, "indica que trabaja desde la actividad viva");
 });
 
+test("the composer autofocuses without scrolling when entering a reachable session", () => {
+  const chat = source("chat.tsx");
+  assert.match(
+    chat,
+    /useEffect\(\(\) => \{\s*if \(reachable === false\) return;[\s\S]*?draftRef\.current\?\.focus\(\{ preventScroll: true \}\);[\s\S]*?\}, \[sessionId, reachable\]\);/,
+    "enfoca el textarea al abrir una sesión alcanzable sin mover el scroll"
+  );
+});
+
 test("the composer exposes the stop control and posts abort beside send", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /\/abort/, "el control de parada hace POST a ./abort");
