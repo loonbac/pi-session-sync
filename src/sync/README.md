@@ -1,0 +1,24 @@
+# `src/sync/`
+
+## Responsabilidad
+Núcleo del daemon local: mantiene el registro de sesiones, descubre sesiones en disco, lee transcripts JSONL, reenvía mensajes/comandos por socket Unix, cuenta subagentes activos y expone la API HTTP y estáticos PWA.
+
+## API pública
+- `server.ts`: `createSyncServer`, `SyncServerOptions`.
+- `registry.ts`: `createSessionRegistry`, `discoverSessions`, `SessionRegistry`, `SessionRegistryOptions`, `DiscoveryOptions`.
+- `thread.ts`: `findTranscript`, `readThreadEntries`, `readTodoState` y tipos `Thread*`.
+- `forward.ts`: `forwardMessage`, `forwardControl`, `defaultPresenceDirectory`, `readLivePresenceRecord`, `findLivePresenceRecord`, `listLivePresenceRecords`, `ForwardError`, `ControlError`.
+- `subagents.ts`: `defaultSubagentTasksDirectory`, `liveSubagentCount`.
+
+## Imports permitidos
+- Biblioteca estándar de Node (`node:*`), `../shared/config.js`, `../shared/types.js` y módulos hermanos de `src/sync/`.
+- Prohibido importar `src/extension/`, `src/helper/`, `src/cli/` o `client/`.
+
+## Invariantes
+- Toda ruta de API en `server.ts` (excepto `/health` y estáticos PWA) exige autenticación con token en tiempo constante (`timingSafeEqual`).
+- El daemon nunca inventa sesiones ni subagentes: solo agrega lo publicado por extensiones o leído de disco.
+- Cualquier ruta `GET` nueva de API en `server.ts` debe quedar excluida de caché en `API_PATHS` de `client/scripts/deploy.mjs`.
+
+## Dónde añadir algo nuevo
+- Nuevo endpoint HTTP: registrar la ruta en `server.ts` y su lógica de dominio en el archivo temático correspondiente (`registry.ts`, `thread.ts`, `forward.ts` o un archivo nuevo en `src/sync/`).
+- Nueva operación hacia la sesión Pi: añadir el frame en `src/shared/types.ts` y enviarlo con `forwardControl` en `forward.ts`.
