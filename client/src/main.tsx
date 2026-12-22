@@ -12,7 +12,6 @@ import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
 import {
   diffSessionNotifications,
-  isPushSubscriptionActive,
   readNotificationsState,
   showSessionNotification,
   syncPushSubscription,
@@ -331,10 +330,9 @@ function App() {
     });
     prevSessionsRef.current = nextSnapshot;
     if (events.length === 0 || readNotificationsState() !== "enabled") return;
-    // When Web Push is active, the Service Worker push handler displays the
-    // authoritative alert (iOS requires showNotification per push), so skip
-    // local dispatch to avoid duplicates.
-    if (isPushSubscriptionActive()) return;
+    // Always keep local notifications active while open: shared `tag` values
+    // let the OS coalesce duplicates when Web Push succeeds, and transient
+    // push failures never silence in-app alerts.
     for (const event of events) {
       void showSessionNotification(event);
     }

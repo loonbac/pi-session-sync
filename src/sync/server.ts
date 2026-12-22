@@ -412,8 +412,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const path = (req.url ?? "/").split("?", 1)[0];
     const isApiRoute =
       path === "/events" ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/push/public-key")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/push/subscribe" || path === "/push/unsubscribe"));
+      path === "/push/public-key" ||
+      path === "/push/subscribe" ||
+      path === "/push/unsubscribe" ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice("Bearer ".length)
@@ -477,6 +480,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     }
 
     if (path === "/push/public-key") {
+      if (req.method !== "GET") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
       if (!webPush) {
         res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_not_configured" }));
         return;
@@ -486,6 +493,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     }
 
     if (path === "/push/subscribe") {
+      if (req.method !== "POST") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
       if (!webPush) {
         res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_not_configured" }));
         return;
@@ -515,6 +526,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     }
 
     if (path === "/push/unsubscribe") {
+      if (req.method !== "POST") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
       if (!webPush) {
         res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_not_configured" }));
         return;

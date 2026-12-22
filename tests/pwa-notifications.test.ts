@@ -5,7 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   diffSessionNotifications,
+  isPushSubscriptionActive,
   resolveNotificationsState,
+  syncPushSubscription,
+  unsubscribePush,
   urlBase64ToUint8Array,
   type NotifiableSession
 } from "../client/src/lib/notifications.ts";
@@ -167,11 +170,44 @@ test("urlBase64ToUint8Array decodes unpadded base64url VAPID public keys", () =>
   assert.deepEqual(Array.from(bytes), [1, 2, 3, 254, 255]);
 });
 
+test("unsubscribePush cancels an in-flight syncPushSubscription", async () => {
+  const storage = new Map<string, string>();
+  const fetched: string[] = [];
+  let resolveKey!: (res: Response) => void;
+  const origWindow = globalThis.window;
+  const origNav = globalThis.navigator;
+  const origStorage = globalThis.localStorage;
+  const origNotif = globalThis.Notification;
+  const origFetch = globalThis.fetch;
+
+  Object.defineProperty(globalThis, "window", { value: { PushManager: class {} }, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { serviceWorker: { ready: Promise.resolve({ pushManager: { getSubscription: async () => null } }), getRegistration: async () => undefined } }, configurable: true });
+  Object.defineProperty(globalThis, "localStorage", { value: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } }, configurable: true });
+  Object.defineProperty(globalThis, "Notification", { value: { permission: "granted" }, configurable: true });
+  Object.defineProperty(globalThis, "fetch", { value: (url: string) => { fetched.push(url); return new Promise<Response>((r) => { resolveKey = r; }); }, configurable: true });
+  storage.set("pi-sync-notifications", "on");
+
+  try {
+    const syncPromise = syncPushSubscription("tok");
+    await unsubscribePush("tok");
+    resolveKey(new Response(JSON.stringify({ publicKey: "AQID" }), { status: 200 }));
+    assert.equal(await syncPromise, false);
+    assert.equal(isPushSubscriptionActive(), false);
+    assert.deepEqual(fetched, ["./push/public-key"]);
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: origNav, configurable: true });
+    Object.defineProperty(globalThis, "localStorage", { value: origStorage, configurable: true });
+    Object.defineProperty(globalThis, "Notification", { value: origNotif, configurable: true });
+    Object.defineProperty(globalThis, "fetch", { value: origFetch, configurable: true });
+  }
+});
+
 test("main.tsx and deploy.mjs wire notifications and Web Push without disturbing footer invariant", () => {
   const main = readFileSync(join(repoRoot, "client", "src", "main.tsx"), "utf8");
   assert.match(main, /NotificationToggle token=\{token\}/, "el rail renderiza el control de notificaciones con token");
   assert.match(main, /diffSessionNotifications/, "evalúa transiciones de sesión al recibir el agregado");
-  assert.match(main, /isPushSubscriptionActive/, "evita duplicados locales cuando Web Push está activo");
+  assert.doesNotMatch(main, /isPushSubscriptionActive/, "no suprime alertas locales al haber Web Push");
   assert.match(main, /syncPushSubscription\(token\)/, "actualiza suscripción Web Push automáticamente");
   assert.match(main, /pi-sync-open-session/, "escucha clics en notificación enviados por el SW");
   assert.match(main, /get\("session"\)/, "abre la sesión al iniciar desde ?session=");
