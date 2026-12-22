@@ -41,6 +41,7 @@ export interface SessionNotificationEvent {
 const STORAGE_KEY = "pi-sync-notifications";
 const PUSH_ACTIVE_KEY = "pi-sync-push-active";
 let pushSyncSeq = 0;
+let inFlightSubscribe: { promise: Promise<Response>; endpoint: string } | null = null;
 
 export function isWorkingActivity(activity: string): boolean {
   return activity === "thinking" || activity === "tooling" || activity === "editing";
@@ -249,7 +250,7 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
       return false;
     }
 
-    const saveRes = await fetch("./push/subscribe", {
+    const subscribePromise = fetch("./push/subscribe", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -260,6 +261,14 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
         keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth }
       })
     });
+    const tracked = { promise: subscribePromise, endpoint: subJson.endpoint };
+    inFlightSubscribe = tracked;
+    let saveRes: Response;
+    try {
+      saveRes = await subscribePromise;
+    } finally {
+      if (inFlightSubscribe === tracked) inFlightSubscribe = null;
+    }
     if (isStale()) return false;
     const ok = saveRes.ok;
     setPushActiveFlag(ok);
@@ -271,16 +280,24 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
 }
 
 export async function unsubscribePush(token: string): Promise<void> {
-  pushSyncSeq += 1;
+  const seq = ++pushSyncSeq;
   setPushActiveFlag(false);
+  const pendingSubscribe = inFlightSubscribe;
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
   try {
     const registration = await navigator.serviceWorker.getRegistration();
     const subscription = await registration?.pushManager?.getSubscription();
-    if (!subscription) return;
-    const endpoint = subscription.endpoint;
-    await subscription.unsubscribe().catch(() => {});
-    if (token && endpoint) {
+    const endpoints = new Set<string>();
+    if (subscription?.endpoint) {
+      endpoints.add(subscription.endpoint);
+      await subscription.unsubscribe().catch(() => {});
+    }
+    if (pendingSubscribe) {
+      endpoints.add(pendingSubscribe.endpoint);
+      await pendingSubscribe.promise.catch(() => {});
+    }
+    if (seq !== pushSyncSeq || !token || endpoints.size === 0) return;
+    for (const endpoint of endpoints) {
       await fetch("./push/unsubscribe", {
         method: "POST",
         headers: {
