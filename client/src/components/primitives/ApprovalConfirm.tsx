@@ -78,7 +78,7 @@ export default function ApprovalConfirm({
 
   return (
     <div className="mx-auto flex w-full max-w-[520px] flex-col">
-      <div role="group" aria-label="Confirmación" className="relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line">
+      <div role="group" aria-label="Confirmación" className="anim-panel-enter relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line">
         <div className="flex min-w-0 items-center gap-1.5 border-b border-line bg-inset px-3.5 py-2 text-[12px] text-ink-2">
           <span className="shrink-0 font-medium">Permiso</span>
           <span className="opacity-50" aria-hidden="true">·</span>
@@ -104,7 +104,7 @@ export default function ApprovalConfirm({
               type="button"
               disabled={sending}
               onClick={() => onAnswer(false)}
-              className="flex h-8 items-center rounded-[8px] px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-40"
+              className="btn-spring flex h-8 items-center rounded-[8px] px-3 text-[13px] font-medium text-ink-2 hover:bg-hover disabled:opacity-40"
             >
               Rechazar
             </button>
@@ -112,7 +112,7 @@ export default function ApprovalConfirm({
               type="button"
               disabled={sending}
               onClick={() => onAnswer(true)}
-              className="flex h-8 items-center rounded-[8px] bg-accent px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-accent-ink disabled:opacity-40"
+              className="btn-spring flex h-8 items-center rounded-[8px] bg-accent px-3.5 text-[13px] font-semibold text-white hover:bg-accent-ink disabled:opacity-40"
             >
               Aprobar
             </button>

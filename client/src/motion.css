@@ -75,6 +75,184 @@
   }
 }
 
+@keyframes surface-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes backdrop-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes msg-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes view-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes icon-pop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.65) rotate(-18deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.anim-view-enter {
+  animation: view-slide-in 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.anim-panel-enter {
+  animation: surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.anim-backdrop-enter {
+  animation: backdrop-fade 220ms ease-out both;
+}
+
+.anim-msg-enter {
+  animation: msg-enter 340ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.anim-icon-pop {
+  animation: icon-pop 340ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.anim-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--field) 0%,
+    var(--hover-2) 50%,
+    var(--field) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.35s ease-in-out infinite;
+}
+
+/* Tactile spring response on buttons across the app. */
+.btn-spring {
+  transition:
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease,
+    box-shadow 180ms ease;
+}
+
+.btn-spring:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+.btn-spring:active:not(:disabled) {
+  transform: scale(0.91);
+}
+
+.btn-row-spring {
+  transition:
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.btn-row-spring:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Roam controls enhanced with responsive micro-interactions. */
+.roam-icon-btn {
+  transition:
+    background 150ms ease,
+    color 150ms ease,
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.roam-icon-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+}
+
+.roam-icon-btn:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.roam-line {
+  transition:
+    background 150ms ease,
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.roam-line:active:not(:disabled) {
+  transform: scale(0.982);
+}
+
+.roam-session .roam-lead {
+  transition: transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.roam-session:hover .roam-lead {
+  transform: scale(1.1) rotate(-4deg);
+}
+
+.update-pill {
+  transition:
+    opacity 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms ease;
+}
+
+.update-pill:hover {
+  transform: translateY(-1px) scale(1.02);
+}
+
+.update-pill:active {
+  transform: scale(0.96);
+}
+
 .blur-resolve {
   animation: blur-resolve 180ms ease-out both;
 }
