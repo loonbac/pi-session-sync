@@ -303,7 +303,7 @@ test("el cliente adjunta desde el selector de imagen, achica con canvas y pide .
 });
 
 test("el composer acepta imágenes pegadas desde el portapapeles", () => {
-  const chat = source("chat.tsx");
+  const chat = readFileSync("client/src/chat.tsx", "utf8");
   assert.match(chat, /onPaste=/);
   assert.match(chat, /clipboardData/);
   assert.match(chat, /item\.kind === "file"/);
