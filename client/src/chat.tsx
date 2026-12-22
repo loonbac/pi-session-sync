@@ -1211,7 +1211,7 @@ export default function ChatView({
               >
                 <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">/</span>
                 <span className="font-medium">Comandos</span>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Acciones y comandos de Pi</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Acciones y comandos de Ressy-Agents</span>
               </button>
             </div>
           )}

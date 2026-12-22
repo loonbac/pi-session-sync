@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
-const WORKER_VERSION = "pi-chat-v9";
+const WORKER_VERSION = "pi-chat-v10";
 const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health", "/events", "/files", "/push/public-key", "/push/subscribe", "/push/unsubscribe"];
 
 function workerSource(shellFiles) {
@@ -80,7 +80,7 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : "" };
   }
-  const title = typeof data.title === "string" && data.title ? data.title : "Pi Session Sync";
+  const title = typeof data.title === "string" && data.title ? data.title : "Ressy-Agents";
   const body = typeof data.body === "string" ? data.body : "";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
   const sessionId = typeof data.sessionId === "string" ? data.sessionId : undefined;

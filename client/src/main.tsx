@@ -460,7 +460,7 @@ function App() {
         <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
           <div className="roam-topbar-title">
             <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
-            <span>Sesiones</span>
+            <span>Ressy-Agents</span>
           </div>
           <div className="roam-topbar-actions">
             <ThemeToggle />
@@ -471,10 +471,10 @@ function App() {
             data-probe="title"
             className="mt-5 text-[clamp(24px,3.6vw,32px)] font-semibold leading-[1.25] text-ink"
           >
-            Tus sesiones
+            Ressy-Agents
           </h1>
           <p data-probe="lede" className="mt-2 max-w-[52ch] text-[16px] leading-[1.6] text-ink-2">
-            Esta app habla con tus sesiones de Pi. Pega el token del dispositivo una vez y queda guardado aquí.
+            Ressy-Agents se conecta a tus sesiones activas. Pega el token del dispositivo una vez y queda guardado aquí.
           </p>
 
           <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[13px] font-medium text-ink-2">
@@ -584,7 +584,7 @@ function App() {
           <div className="roam-rail-head">
             <div className="roam-topbar-title">
               <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
-              <span>Sesiones</span>
+              <span>Ressy-Agents</span>
             </div>
             <div className="ml-auto">
               <NotificationToggle token={token} />
