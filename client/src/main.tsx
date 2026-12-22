@@ -251,7 +251,7 @@ function App() {
     if (!token) return;
     setSubagentsLoading(true);
     try {
-      const response = await fetch("./subagents?limit=40", {
+      const response = await fetch("./subagents?active=true&limit=40", {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!response.ok) throw new Error(`http ${response.status}`);
