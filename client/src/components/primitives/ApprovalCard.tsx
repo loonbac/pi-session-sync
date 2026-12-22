@@ -256,7 +256,7 @@ export default function ApprovalCard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mx-auto block w-fit rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover"
+        className="btn-spring mx-auto block w-fit rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn hover:bg-hover"
       >
         Abrir la pregunta
       </button>
@@ -273,7 +273,7 @@ export default function ApprovalCard({
           {t.sentMessage}
         </span>
         {resettable && (
-          <button type="button" onClick={reset} className="text-[14px] font-medium text-ink-3 transition-colors duration-150 hover:text-ink">
+          <button type="button" onClick={reset} className="btn-spring text-[14px] font-medium text-ink-3 hover:text-ink">
             Empezar de nuevo
           </button>
         )}
@@ -339,7 +339,7 @@ export default function ApprovalCard({
                             aria-pressed={on}
                             tabIndex={active ? 0 : -1}
                             onClick={() => { if (active) toggle(i); }}
-                            className="relative z-10 flex items-center gap-1.5 rounded-control pl-1 pr-2 py-1 text-left transition-colors duration-100"
+                            className="btn-row-spring relative z-10 flex items-center gap-1.5 rounded-control pl-1 pr-2 py-1 text-left"
                           >
                             <span
                               className={`flex size-4 shrink-0 items-center justify-center transition-colors duration-200
@@ -394,7 +394,7 @@ export default function ApprovalCard({
               aria-label="Pregunta anterior"
               disabled={qi <= 0}
               onClick={() => goTo(qi - 1)}
-              className="flex size-[18px] items-center justify-center rounded-[5px] transition-colors duration-100 enabled:hover:text-ink disabled:opacity-30"
+              className="btn-spring flex size-[18px] items-center justify-center rounded-[5px] enabled:hover:text-ink disabled:opacity-30"
             >
               <Ico size={14} path={<path d="M18 15l-6-6-6 6" />} />
             </button>
@@ -406,7 +406,7 @@ export default function ApprovalCard({
               aria-label="Siguiente pregunta"
               disabled={last}
               onClick={() => goTo(qi + 1)}
-              className="flex size-[18px] items-center justify-center rounded-[5px] transition-colors duration-100 enabled:hover:text-ink disabled:opacity-30"
+              className="btn-spring flex size-[18px] items-center justify-center rounded-[5px] enabled:hover:text-ink disabled:opacity-30"
             >
               <Ico size={14} path={<path d="M6 9l6 6 6-6" />} />
             </button>

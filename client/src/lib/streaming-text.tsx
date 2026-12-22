@@ -48,9 +48,11 @@ export function MessageActions({ text, onRetry }: { text: string; onRetry?: () =
           aria-label={action.label}
           title={action.label}
           onClick={action.run}
-          className="flex size-6 items-center justify-center rounded-chip text-ink-3 transition-colors duration-100 hover:bg-hover hover:text-ink-2 active:bg-inset"
+          className="btn-spring flex size-6 items-center justify-center rounded-chip text-ink-3 hover:bg-hover hover:text-ink-2 active:bg-inset"
         >
           <svg
+            key={action.label}
+            className={action.label === "Copiado" ? "anim-icon-pop" : undefined}
             width="15"
             height="15"
             viewBox="0 0 24 24"
