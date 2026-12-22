@@ -414,6 +414,14 @@ export default function ChatView({
   }, [sessionId, token, load]);
 
   useEffect(() => {
+    if (reachable === false) return;
+    const frame = requestAnimationFrame(() => {
+      draftRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sessionId, reachable]);
+
+  useEffect(() => {
     const onVisibilityChange = () => {
       const visible = document.visibilityState !== "hidden";
       setIsDocVisible(visible);
