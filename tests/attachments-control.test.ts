@@ -307,5 +307,6 @@ test("el composer acepta imágenes pegadas desde el portapapeles", () => {
   assert.match(chat, /onPaste=/);
   assert.match(chat, /clipboardData/);
   assert.match(chat, /item\.kind === "file"/);
-  assert.match(chat, /handleImageFile\(file\)/);
+  assert.match(chat, /pendingImage/);
+  assert.match(chat, /Quitar imagen adjunta/);
 });
