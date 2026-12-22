@@ -301,3 +301,11 @@ test("el cliente adjunta desde el selector de imagen, achica con canvas y pide .
   assert.match(chat, /planImageResize\(/);
   assert.match(chat, /fetch\("\.\/image"/);
 });
+
+test("el composer acepta imágenes pegadas desde el portapapeles", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /onPaste=/);
+  assert.match(chat, /clipboardData/);
+  assert.match(chat, /item\.kind === "file"/);
+  assert.match(chat, /handleImageFile\(file\)/);
+});

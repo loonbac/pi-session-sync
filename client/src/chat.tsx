@@ -1265,6 +1265,15 @@ export default function ChatView({
 
           {/* composer pill */}
           <div
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData?.items ?? [])
+                .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+                .map((item) => item.getAsFile())
+                .filter((file): file is File => Boolean(file));
+              if (files.length === 0) return;
+              event.preventDefault();
+              for (const file of files) void handleImageFile(file);
+            }}
             className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${
               draft.includes("\n") || draft.length > 80 ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
             }`}
