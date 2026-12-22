@@ -466,3 +466,49 @@ test("a blocked session captures question arguments from tool_execution_start an
   }
 });
 
+
+test("ctx.ui.confirm publishes a confirm approval and resolves from the web answer", async () => {
+  const net = await import("node:net");
+  const pi = createMockPi();
+  extension(pi.api);
+  const recorder = interceptFetch();
+  try {
+    let aborted = false;
+    const ui = {
+      confirm: (_title: string, _message?: string, options?: { signal?: AbortSignal }) =>
+        new Promise<boolean>((resolve) => {
+          options?.signal?.addEventListener("abort", () => {
+            aborted = true;
+            resolve(false);
+          });
+        })
+    };
+    const ctx = createCtx({ ui });
+    await pi.handlers.get("session_start")!({}, ctx);
+    const lastPublish = publishes(recorder).at(-1);
+    const endpoint = (lastPublish?.body.control as { endpoint?: string } | undefined)?.endpoint;
+    assert.ok(endpoint, "la sesión publica su socket de control");
+
+    const pending = ui.confirm("Allow delivery action?", "git push origin main");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const withApproval = publishes(recorder).find((call) =>
+      Array.isArray((call.body.approvals as unknown[]) ?? []) &&
+      (call.body.approvals as Array<{ kind?: string }>).some((a) => a.kind === "confirm")
+    );
+    assert.ok(withApproval, "la confirmación se publica como aprobación kind=confirm");
+    const approval = (withApproval.body.approvals as Array<{ kind: string; summary: string; message?: string }>).find((a) => a.kind === "confirm");
+    assert.equal(approval?.summary, "Allow delivery action?");
+    assert.equal(approval?.message, "git push origin main");
+
+    const frame = { version: 1, kind: "control", id: "a1", command: "answer", text: "Yes" };
+    await new Promise<void>((resolve, reject) => {
+      const client = net.createConnection(endpoint, () => client.write(`${JSON.stringify(frame)}\n`));
+      client.on("data", () => { client.end(); resolve(); });
+      client.once("error", reject);
+    });
+    assert.equal(await pending, true, "Yes desde la web concede el permiso");
+    assert.equal(aborted, true, "el prompt de la terminal se cierra al responder la web");
+  } finally {
+    recorder.restore();
+  }
+});

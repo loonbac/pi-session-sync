@@ -1,12 +1,44 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+export interface ThreadImage {
+  mediaType: string;
+  data: string;
+}
+
+export interface ThreadCommand {
+  label?: string;
+  status?: string;
+  exitCode?: number;
+  outputPath?: string;
+  command?: string;
+}
+
+export interface ThreadTool {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  output?: string;
+  isError?: boolean;
+  images?: ThreadImage[];
+}
+
+export interface ThreadTodo {
+  id: number;
+  title: string;
+  status: "pending" | "in_progress" | "blocked" | "done" | "dropped" | string;
+  note?: string;
+}
+
 export interface ThreadEntry {
   id: string;
   timestamp: string;
-  role: "user" | "assistant" | "note";
+  role: "user" | "assistant" | "note" | "command";
   text: string;
   thinking?: string;
+  images?: ThreadImage[];
+  command?: ThreadCommand;
+  tools?: ThreadTool[];
 }
 
 /** How many trailing entries a single /thread answer carries at most. */
@@ -57,6 +89,51 @@ function blockText(content: unknown, blockType: string): string {
     }
   }
   return parts.join("");
+}
+
+const MAX_TOOL_OUTPUT_CHARS = 8000;
+
+function blockToolCalls(content: unknown): Array<{ id: string; name: string; arguments: Record<string, unknown> }> {
+  if (!Array.isArray(content)) return [];
+  const calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }> = [];
+  for (const block of content) {
+    if (!isRecord(block)) continue;
+    if (block.type !== "toolCall" && block.type !== "tool_use") continue;
+    const name = typeof block.name === "string" ? block.name : typeof block.toolName === "string" ? block.toolName : "";
+    if (!name) continue;
+    const rawArgs = block.arguments ?? block.args ?? block.input;
+    const args = isRecord(rawArgs) ? rawArgs : {};
+    const id = typeof block.id === "string" ? block.id : typeof block.toolCallId === "string" ? block.toolCallId : `${name}-${calls.length}`;
+    calls.push({ id, name, arguments: args });
+  }
+  return calls;
+}
+
+function toolResultText(message: Record<string, unknown>): string {
+  if (typeof message.content === "string") return message.content;
+  return blockText(message.content, "text");
+}
+
+function blockImages(content: unknown): ThreadImage[] {
+  if (!Array.isArray(content)) return [];
+  const images: ThreadImage[] = [];
+  for (const block of content) {
+    if (!isRecord(block) || block.type !== "image") continue;
+    const source = isRecord(block.source) ? block.source : block;
+    const mediaType =
+      typeof source.mimeType === "string"
+        ? source.mimeType
+        : typeof source.media_type === "string"
+        ? source.media_type
+        : "";
+    const data = typeof source.data === "string" ? source.data : "";
+    if (mediaType && data) images.push({ mediaType, data });
+  }
+  return images;
+}
+
+function stripImageTags(text: string): string {
+  return text.replace(/\[Image#\d+\]\s*/g, "").trim();
 }
 
 function extractToolQuestionText(content: unknown): string {
@@ -167,6 +244,7 @@ export function readThreadEntries(
 
 function parseThreadEntries(raw: string): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
+  const toolsById = new Map<string, ThreadTool>();
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -180,20 +258,42 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
     if (entry.type === "message" && isRecord(entry.message)) {
       const message = entry.message;
       const role = message.role;
+      if (role === "toolResult") {
+        const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
+        const tool = toolCallId ? toolsById.get(toolCallId) : undefined;
+        if (tool) {
+          const rawOutput = toolResultText(message).trim();
+          tool.output = rawOutput.length > MAX_TOOL_OUTPUT_CHARS ? `${rawOutput.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… (truncado)` : rawOutput;
+          if (message.isError === true) tool.isError = true;
+          const images = blockImages(message.content);
+          if (images.length > 0) tool.images = images;
+        }
+        continue;
+      }
       if (role !== "user" && role !== "assistant") continue;
       const id = typeof entry.id === "string" ? entry.id : `${entries.length}`;
       const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
-      let text = blockText(message.content, "text");
+      let text = stripImageTags(blockText(message.content, "text"));
       const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
+      const images = blockImages(message.content);
+      const calls = role === "assistant" ? blockToolCalls(message.content) : [];
       if (role === "assistant") {
         const qText = extractToolQuestionText(message.content);
         if (qText) {
           text = text ? `${text}\n\n${qText}` : qText;
         }
       }
-      if (!text && !thinking) continue;
+      if (!text && !thinking && images.length === 0 && calls.length === 0) continue;
       const threadEntry: ThreadEntry = { id, timestamp, role, text };
       if (thinking) threadEntry.thinking = thinking;
+      if (images.length > 0) threadEntry.images = images;
+      if (calls.length > 0) {
+        threadEntry.tools = calls.map((call) => {
+          const tool: ThreadTool = { id: call.id, name: call.name, arguments: call.arguments };
+          toolsById.set(call.id, tool);
+          return tool;
+        });
+      }
       entries.push(threadEntry);
     } else if (entry.type === "custom_message") {
       const rawText = typeof entry.content === "string" ? entry.content : "";
@@ -212,14 +312,87 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
           text: cleanText
         });
       } else {
-        entries.push({
-          id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
-          timestamp,
-          role: "note",
-          text: rawText
-        });
+        const details = isRecord(entry.details) ? entry.details : undefined;
+        const jobs = details && isRecord(details.gentleJobs) ? details.gentleJobs : undefined;
+        if (jobs) {
+          const commandLine = /^Command:\s*(.+)$/m.exec(rawText)?.[1]?.trim();
+          const exitCode = typeof jobs.exitCode === "number" ? jobs.exitCode : undefined;
+          entries.push({
+            id: typeof entry.id === "string" ? entry.id : `command-${entries.length}`,
+            timestamp,
+            role: "command",
+            text: rawText,
+            command: {
+              ...(typeof jobs.label === "string" ? { label: jobs.label } : {}),
+              ...(typeof jobs.status === "string" ? { status: jobs.status } : {}),
+              ...(exitCode !== undefined ? { exitCode } : {}),
+              ...(typeof jobs.outputPath === "string" ? { outputPath: jobs.outputPath } : {}),
+              ...(commandLine ? { command: commandLine } : {})
+            }
+          });
+        } else {
+          entries.push({
+            id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
+            timestamp,
+            role: "note",
+            text: rawText
+          });
+        }
       }
     }
   }
   return entries;
+}
+
+
+/**
+ * The latest todo list kept by the agent: the last successful `todo` tool
+ * result on the transcript carries the full snapshot under details.gentleTodo
+ * (the old rpiv-todo shape uses details.tasks + nextId).
+ */
+export function readTodoState(sessionsDir: string, sessionId: string): ThreadTodo[] {
+  const transcript = findTranscript(sessionsDir, sessionId);
+  if (!transcript) return [];
+  let raw: string;
+  try {
+    raw = readFileSync(transcript, "utf8");
+  } catch {
+    return [];
+  }
+  let tasks: ThreadTodo[] = [];
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+    const message = entry.message;
+    if (message.role !== "toolResult" || message.toolName !== "todo" || message.isError === true) continue;
+    const details = isRecord(message.details) ? message.details : undefined;
+    if (!details) continue;
+    const snapshot = isRecord(details.gentleTodo) ? details.gentleTodo : undefined;
+    const source = snapshot && Array.isArray(snapshot.tasks) ? snapshot.tasks : Array.isArray(details.tasks) ? details.tasks : null;
+    if (!source) continue;
+    const parsed: ThreadTodo[] = [];
+    for (const item of source) {
+      if (!isRecord(item)) continue;
+      const id = typeof item.id === "number" ? item.id : parsed.length + 1;
+      const title = typeof item.title === "string" ? item.title : typeof item.subject === "string" ? item.subject : "";
+      if (!title) continue;
+      const status = typeof item.status === "string" ? item.status : "pending";
+      if (status === "deleted") continue;
+      parsed.push({
+        id,
+        title,
+        status,
+        ...(typeof item.note === "string" && item.note.length > 0 ? { note: item.note } : {})
+      });
+    }
+    tasks = parsed;
+  }
+  return tasks;
 }

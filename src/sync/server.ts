@@ -4,10 +4,9 @@ import { gzipSync } from "node:zlib";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readThreadEntries } from "./thread.js";
+import { readThreadEntries, readTodoState } from "./thread.js";
 import type { SessionPublish } from "../shared/types.js";
-import type { SessionRegistry } from "./registry.js";
-import { discoverSessions } from "./registry.js";
+import { discoverSessions, type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { resolveSyncConfig } from "../shared/config.js";
 
@@ -108,7 +107,7 @@ function parseControlEndpoint(value: unknown): { endpoint: string } | null {
   const endpoint = value.endpoint;
   if (typeof endpoint !== "string" || endpoint.length === 0) return null;
   if (!endpoint.startsWith("/") || !endpoint.endsWith(".sock")) return null;
-  if (endpoint.length > 100) return null; // sockaddr_un holds 108 bytes with the NUL
+  if (endpoint.length > 107) return null; // sockaddr_un holds 108 bytes with the NUL
   try {
     const stats = lstatSync(endpoint);
     if (!stats.isSocket()) return null;
@@ -155,10 +154,45 @@ function parsePublish(value: unknown): SessionPublish | null {
       id: String(approval.id ?? ""),
       kind: String(approval.kind ?? ""),
       summary: String(approval.summary ?? ""),
-      askedAt: typeof approval.askedAt === "number" ? approval.askedAt : 0
+      ...(typeof approval.message === "string" ? { message: approval.message } : {}),
+      askedAt: typeof approval.askedAt === "number" ? approval.askedAt : 0,
+      ...(Array.isArray(approval.questions)
+        ? {
+            questions: approval.questions.filter(isRecord).map((question) => ({
+              q: String(question.q ?? ""),
+              type: question.type === "check" ? "check" : "radio",
+              options: Array.isArray(question.options)
+                ? question.options.map((option) => String(option))
+                : []
+            }))
+          }
+        : {})
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;
+  if (Array.isArray(value.models)) {
+    const models = value.models
+      .filter(isRecord)
+      .filter((entry) => typeof entry.provider === "string" && entry.provider.length > 0 && typeof entry.id === "string" && entry.id.length > 0)
+      .map((entry) => ({
+        provider: entry.provider as string,
+        id: entry.id as string,
+        ...(typeof entry.name === "string" && entry.name.length > 0 ? { name: entry.name } : {})
+      }));
+    if (models.length > 0) clean.models = models;
+  }
+  if (Array.isArray(value.commands)) {
+    const commands = value.commands
+      .filter(isRecord)
+      .filter((entry) => typeof entry.name === "string" && entry.name.trim().length > 0)
+      .map((entry) => ({
+        name: (entry.name as string).trim(),
+        ...(typeof entry.description === "string" && entry.description.length > 0 ? { description: entry.description } : {}),
+        source: typeof entry.source === "string" && entry.source.length > 0 ? entry.source : "extension"
+      }));
+    if (commands.length > 0) clean.commands = commands;
+  }
+  if (typeof value.askWrapper === "boolean") clean.askWrapper = value.askWrapper;
   if (control) clean.control = control;
   if (livePartial !== undefined) {
     clean.livePartial = {
@@ -339,6 +373,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         lastPingAt = 0;
         return;
       }
+      registry.prune();
       broadcastSessions();
       const now = Date.now();
       if (now - lastPingAt >= 10_000) {
@@ -564,7 +599,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           } as unknown as (typeof entries)[number]);
         }
       }
-      sendJson(req, res, 200, JSON.stringify({ entries }), { "cache-control": "no-cache" });
+      const todos = readTodoState(sessionsDir, sessionId);
+      sendJson(req, res, 200, JSON.stringify({ entries, todos }), { "cache-control": "no-cache" });
       return;
     }
 

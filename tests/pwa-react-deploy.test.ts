@@ -59,3 +59,38 @@ test("the version is stamped before building, never one behind", () => {
 test("the deploy keeps the shared grouping source the backend tests pin", () => {
   assert.ok(existsSync(join(pwaDir, "group.js")), "group.js sigue en pwa/");
 });
+
+test("the deploy script bypasses every GET API route in server.ts, including /events and /files", () => {
+  const repoRoot = join(pwaDir, "..");
+  const deploySource = readFileSync(join(repoRoot, "client", "scripts", "deploy.mjs"), "utf8");
+  const apiMatch = deploySource.match(/const API_PATHS = (\[[^\]]+\]);/);
+  assert.ok(apiMatch, "deploy.mjs declara API_PATHS como arreglo literal");
+  const apiPaths = JSON.parse(apiMatch[1]) as string[];
+
+  const serverSource = readFileSync(join(repoRoot, "src", "sync", "server.ts"), "utf8");
+  const getRoutes = new Set<string>();
+  for (const match of serverSource.matchAll(/req\.url === "(\/[^"]+)"/g)) {
+    getRoutes.add(match[1]);
+  }
+  const apiBlockMatch = serverSource.match(/const isApiRoute =([\s\S]*?);/);
+  assert.ok(apiBlockMatch, "server.ts declara isApiRoute");
+  const apiBlock = apiBlockMatch[1];
+  for (const match of apiBlock.matchAll(/path === "(\/[^"]+)"/g)) {
+    // Only include routes reachable via GET (skip the POST-only branch)
+    const before = apiBlock.slice(0, match.index ?? 0);
+    if (!before.includes('req.method === "POST"')) {
+      getRoutes.add(match[1]);
+    }
+  }
+
+  assert.ok(getRoutes.has("/events"), "server.ts expone GET /events");
+  assert.ok(getRoutes.has("/files"), "server.ts expone GET /files");
+  for (const route of getRoutes) {
+    assert.ok(apiPaths.includes(route), `API_PATHS incluye la ruta GET ${route}`);
+  }
+  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v6"/, "WORKER_VERSION subido para renovar caché");
+
+  const sw = deployed("sw.js");
+  assert.match(sw, /"\/events"/, "sw.js desplegado excluye /events del caché");
+  assert.match(sw, /"\/files"/, "sw.js desplegado excluye /files del caché");
+});

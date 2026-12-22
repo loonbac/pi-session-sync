@@ -1,0 +1,558 @@
+/* Pi Roam rail/chrome language (apps/roam plugins/coding/rail.module.css and
+ * plugins/chrome/frame.module.css, MIT), adapted to this PWA's screens and
+ * data. Light and dark both come from the semantic tokens in tokens.css. */
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+.roam-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.roam-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: env(safe-area-inset-top) 16px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.roam-topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.roam-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.roam-topbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.roam-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.roam-icon-btn:hover {
+  background: var(--hover);
+}
+
+.roam-icon-btn:active {
+  background: var(--inset);
+}
+
+.roam-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.roam-rail-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  margin: 0 -8px 4px;
+  padding: env(safe-area-inset-top, 0px) 8px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.roam-rail-theme {
+  display: none;
+  margin-left: auto;
+}
+
+.roam-main-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.roam-main-theme {
+  display: flex;
+  margin-left: auto;
+}
+
+.roam-rail {
+  display: flex;
+  flex-direction: column;
+  width: calc(18rem + 16px);
+  flex: none;
+  min-height: 0;
+  padding: 4px 8px 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--canvas);
+  scrollbar-width: none;
+}
+
+.roam-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.roam-rail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.roam-browse {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.roam-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.roam-section-title {
+  margin: 0;
+  padding: 0 8px 0 14px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.roam-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 14px/1.5 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.roam-line:hover {
+  background: var(--hover);
+}
+
+.roam-line:active {
+  background: var(--inset);
+}
+
+.roam-line[aria-current="page"],
+.roam-line.is-selected {
+  background: var(--inset);
+  font-weight: 600;
+}
+
+.roam-line.has-lead,
+.roam-line.has-fold {
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(40%);
+}
+
+.roam-lead,
+.roam-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink-2);
+}
+
+.roam-fold {
+  position: relative;
+}
+
+.roam-fold-icon,
+.roam-fold-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.roam-fold-chevron {
+  display: none;
+}
+
+.roam-fold-chevron svg {
+  transition: transform 150ms ease;
+}
+
+.roam-line[aria-expanded="false"] .roam-fold-chevron svg {
+  transform: rotate(-90deg);
+}
+
+@media (hover: hover) {
+  .roam-line:hover .roam-fold-icon,
+  .roam-line:focus-visible .roam-fold-icon {
+    display: none;
+  }
+
+  .roam-line:hover .roam-fold-chevron,
+  .roam-line:focus-visible .roam-fold-chevron {
+    display: inline-flex;
+  }
+}
+
+@media (hover: none) {
+  .roam-fold-icon {
+    display: none;
+  }
+
+  .roam-fold-chevron {
+    display: inline-flex;
+  }
+}
+
+.roam-search {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  border-radius: 3px;
+  color: var(--ink-2);
+  transition: background 150ms ease;
+}
+
+.roam-search:hover,
+.roam-search:focus-within {
+  background: var(--hover);
+}
+
+.roam-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 14px/1.5 var(--font-sans);
+  outline: none;
+}
+
+.roam-search input::placeholder {
+  color: var(--ink-3);
+}
+
+.roam-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roam-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.roam-end-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A status mark takes the cell's words' place, as in Roam (the words
+ * stay in the accessibility tree). */
+.roam-status + .roam-end-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.roam-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.roam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+}
+
+.roam-dot-info {
+  background: var(--accent);
+}
+
+.roam-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.roam-working > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+.roam-working > span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.roam-working > span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+/* A session row has no lead; it starts under its project's name (one
+ * rail step: 20px icon + 8px gap). */
+.roam-session {
+  padding-left: calc(14px + 28px);
+}
+
+.roam-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 8px 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.roam-app-icon {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.roam-foot-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.roam-foot-version {
+  font-size: 13px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.roam-foot-theme {
+  display: flex;
+  margin-left: auto;
+}
+
+.roam-foot .roam-icon-btn {
+  margin-left: auto;
+}
+
+.roam-desktop-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+.roam-desktop-main > :not(.roam-main-topbar) {
+  flex: 1;
+  min-height: 0;
+}
+
+.roam-main-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* Update notice below the chrome bar, never over the title/theme control. */
+.update-pill-wrap {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 72px);
+  left: 50%;
+  z-index: 50;
+  width: min(calc(100% - 24px), 420px);
+  transform: translateX(-50%);
+}
+
+.update-pill {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-raised);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.update-pill.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 47.99rem) {
+  .update-pill-wrap {
+    top: calc(env(safe-area-inset-top, 0px) + 60px);
+  }
+}
+
+.roam-auth {
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.roam-empty {
+  margin: 8px 8px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.roam-empty-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.roam-empty-text {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+@media (max-width: 47.99rem) {
+  .roam-topbar {
+    min-height: 52px;
+    padding: env(safe-area-inset-top) 8px 0;
+  }
+
+  .roam-rail {
+    width: 100%;
+    border-right: none;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .roam-line,
+  .roam-search {
+    min-height: 44px;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .roam-search input {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .roam-end {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .roam-rail-head {
+    min-height: 52px;
+    margin: 0 -8px 4px;
+  }
+
+  .roam-rail-theme {
+    display: flex;
+  }
+
+  .roam-main-topbar,
+  .roam-desktop-main {
+    display: none;
+  }
+}

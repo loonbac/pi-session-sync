@@ -9,7 +9,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
-import { readThreadEntries } from "../src/sync/thread.js";
+import { readThreadEntries, readTodoState } from "../src/sync/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const auth = { Authorization: `Bearer ${TOKEN}` };
@@ -195,5 +195,152 @@ test("the ETag changes when the response body changes", async () => {
     const second = await fetch(`${base}/sessions`, { headers: { ...auth, "If-None-Match": etag1! } });
     assert.equal(second.status, 200, "un cuerpo distinto no puede responder 304");
     assert.notEqual(second.headers.get("etag"), etag1);
+  });
+});
+
+test("user images travel as attachments and the [Image#N] tag is stripped", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-thread-image-"));
+  try {
+    const project = path.join(dir, "proj");
+    fs.mkdirSync(project, { recursive: true });
+    const file = path.join(project, "2026-01-01T00-00-00_s2.jsonl");
+    const line = JSON.stringify({
+      type: "message",
+      id: "m1",
+      timestamp: "2026-01-01T00:00:01Z",
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "[Image#3] mira esto" },
+          { type: "image", data: "QUJD", mimeType: "image/png" }
+        ]
+      }
+    });
+    fs.writeFileSync(file, `${line}\n`);
+    const entries = readThreadEntries(dir, "s2");
+    assert.equal(entries?.length, 1);
+    assert.equal(entries?.[0].text, "mira esto");
+    assert.deepEqual(entries?.[0].images, [{ mediaType: "image/png", data: "QUJD" }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("assistant tool calls keep their arguments and attach tool results", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-thread-tools-"));
+  try {
+    const project = path.join(dir, "proj");
+    fs.mkdirSync(project, { recursive: true });
+    const file = path.join(project, "2026-01-01T00-00-00_s3.jsonl");
+    const lines = [
+      JSON.stringify({
+        type: "message",
+        id: "a1",
+        timestamp: "2026-01-01T00:00:01Z",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "call-1", name: "bash", arguments: { command: "ls -la" } }
+          ]
+        }
+      }),
+      JSON.stringify({
+        type: "message",
+        id: "r1",
+        timestamp: "2026-01-01T00:00:02Z",
+        message: {
+          role: "toolResult",
+          toolCallId: "call-1",
+          toolName: "bash",
+          content: [{ type: "text", text: "total 0\narchivo.txt" }]
+        }
+      })
+    ];
+    fs.writeFileSync(file, `${lines.join("\n")}\n`);
+    const entries = readThreadEntries(dir, "s3");
+    assert.equal(entries?.length, 1);
+    assert.equal(entries?.[0].tools?.[0].name, "bash");
+    assert.equal(entries?.[0].tools?.[0].arguments.command, "ls -la");
+    assert.match(entries?.[0].tools?.[0].output ?? "", /archivo\.txt/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("approval confirm messages and questions survive publish and aggregate", async () => {
+  await withServer(async (base) => {
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(
+        session({
+          sessionId: "confirm-1",
+          approvals: [
+            { id: "confirm:1", kind: "confirm", summary: "Allow delivery action?", message: "rm -rf /tmp/x", askedAt: 1 },
+            { id: "q:1", kind: "choice", summary: "Pick", askedAt: 2, questions: [{ q: "Pick", type: "radio", options: ["A", "B"] }] }
+          ]
+        })
+      )
+    });
+    const body = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ approvals: Array<{ message?: string; questions?: Array<{ options: string[] }> }> }>;
+    };
+    const approval = body.sessions.find((s) => s.sessionId === "confirm-1")?.approvals ?? [];
+    assert.equal(approval[0].message, "rm -rf /tmp/x");
+    assert.deepEqual(approval[1].questions?.[0].options, ["A", "B"]);
+  });
+});
+
+
+test("the latest todo snapshot is read from the transcript", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-todo-"));
+  try {
+    const project = path.join(dir, "proj");
+    fs.mkdirSync(project, { recursive: true });
+    const file = path.join(project, "2026-01-01T00-00-00_s4.jsonl");
+    const todoLine = (tasks: unknown[]) =>
+      JSON.stringify({
+        type: "message",
+        id: `t-${Math.random()}`,
+        timestamp: "2026-01-01T00:00:01Z",
+        message: { role: "toolResult", toolName: "todo", content: [], details: { gentleTodo: { tasks, nextId: 9, updatedTurn: 1 } } }
+      });
+    fs.writeFileSync(
+      file,
+      `${todoLine([{ id: 1, title: "Vieja", status: "pending" }])}\n${todoLine([
+        { id: 1, title: "Primera", status: "done" },
+        { id: 2, title: "En curso", status: "in_progress", note: "escribiendo" },
+        { id: 3, title: "Bloqueada", status: "blocked", note: "espera" }
+      ])}\n`
+    );
+    const tasks = readTodoState(dir, "s4");
+    assert.equal(tasks.length, 3);
+    assert.equal(tasks[0].status, "done");
+    assert.equal(tasks[1].note, "escribiendo");
+    assert.equal(tasks[2].title, "Bloqueada");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("published commands and models survive the daemon aggregate", async () => {
+  await withServer(async (base) => {
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(
+        session({
+          sessionId: "cmds-1",
+          models: [{ provider: "p", id: "m", name: "Modelo" }],
+          commands: [{ name: "compact", description: "Compactar", source: "extension" }]
+        })
+      )
+    });
+    const body = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ commands?: Array<{ name: string }>; models?: Array<{ id: string }> }>;
+    };
+    const found = body.sessions.find((s) => s.sessionId === "cmds-1");
+    assert.equal(found?.commands?.[0].name, "compact");
+    assert.equal(found?.models?.[0].id, "m");
   });
 });

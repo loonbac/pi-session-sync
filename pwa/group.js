@@ -39,6 +39,30 @@ export function groupByProject(sessions) {
 }
 
 /**
+ * Stable order for the rail: sessions by the time they were opened
+ * (startedAt ascending, sessionId as tie-break), groups by their oldest
+ * session's open time (name as tie-break). Republishing or SSE refreshes
+ * never reshuffle the list.
+ */
+export function sortGroupsByOpenTime(groups) {
+  const ordered = groups.map((group) => ({
+    ...group,
+    sessions: [...group.sessions].sort((a, b) => {
+      const at = Number(a.startedAt) || 0;
+      const bt = Number(b.startedAt) || 0;
+      if (at !== bt) return at - bt;
+      return String(a.sessionId).localeCompare(String(b.sessionId));
+    })
+  }));
+  return ordered.sort((a, b) => {
+    const at = Number(a.sessions[0]?.startedAt) || 0;
+    const bt = Number(b.sessions[0]?.startedAt) || 0;
+    if (at !== bt) return at - bt;
+    return String(a.name).localeCompare(String(b.name));
+  });
+}
+
+/**
  * PORT spaces with their pi sessions inside, matched by exact cwd.
  *
  * A pi session belongs to the space holding a tab with the same cwd — the

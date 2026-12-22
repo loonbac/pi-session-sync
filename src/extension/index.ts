@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { resolveSyncConfig } from "../shared/config.js";
 import {
   collectSessionCommands,
@@ -40,6 +41,11 @@ interface ExtensionContextView {
   hasUI?: boolean;
   mode?: string;
   ui?: {
+    confirm?: (
+      title: string,
+      message?: string,
+      options?: { timeout?: number; signal?: AbortSignal; blockedKind?: string }
+    ) => Promise<boolean>;
     select?: (title: string, options: string[]) => Promise<string | undefined>;
     input?: (title: string, placeholder?: string) => Promise<string | undefined>;
   };
@@ -47,10 +53,11 @@ interface ExtensionContextView {
 
 interface PiHost {
   registerTool?: (tool: AskToolDefinition) => void;
+  getCommands?: () => readonly CommandLikeView[];
   getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
   sendUserMessage?: (
-    content: Array<{ type: string; text?: string; data?: string; mediaType?: string }>,
+    content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
     options?: { deliverAs?: "steer" | "followUp" }
   ) => Promise<void> | void;
   on(event: string, handler: (event: unknown, ctx: ExtensionContextView) => unknown): void;
@@ -211,6 +218,10 @@ export default function (pi: PiHost): void {
   let controlServer: ControlServer | null = null;
   let latestCtx: ExtensionContextView | null = null;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
+  let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
+  let confirmCount = 0;
+  let confirmBridgeTimer: ReturnType<typeof setInterval> | null = null;
+  const patchedUi = new WeakSet<object>();
 
   // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
   // tools de Pi gana la última extensión cargada, así que esto gobierna solo
@@ -329,8 +340,63 @@ export default function (pi: PiHost): void {
     heartbeatTimer = null;
   };
 
+  /**
+   * Bridge ctx.ui.confirm to the phone: Pi shares one UI context across
+   * extensions, so wrapping confirm lets prompts from other extensions
+   * (pi-night-shift's delivery guard, etc.) be answered from the web while
+   * the terminal prompt stays available. Whichever answers first wins.
+   */
+  const installConfirmBridge = (ctx: ExtensionContextView | null): void => {
+    const ui = ctx?.ui;
+    if (!ui || typeof ui.confirm !== "function" || patchedUi.has(ui)) return;
+    patchedUi.add(ui);
+    const original = ui.confirm.bind(ui);
+    ui.confirm = async (title, message, options) => {
+      if (!controlServer) return original(title, message, options);
+      const id = `confirm:${++confirmCount}`;
+      const current = state.view().approvals.filter((approval) => approval.kind !== "confirm");
+      current.push({
+        id,
+        kind: "confirm",
+        summary: title,
+        ...(typeof message === "string" ? { message } : {}),
+        askedAt: Date.now()
+      });
+      state.setApprovals(current);
+      void publishCurrent({ force: true });
+
+      const abort = new AbortController();
+      const fromWeb = new Promise<boolean>((resolve) => {
+        pendingConfirm = { id, resolve };
+      });
+      const fromTerminal = original(title, message, { ...(options ?? {}), signal: abort.signal })
+        .then((value) => Boolean(value))
+        .catch(() => false);
+      let granted = false;
+      try {
+        granted = await Promise.race([fromWeb, fromTerminal]);
+      } catch {
+        granted = false;
+      }
+      abort.abort();
+      if (pendingConfirm?.id === id) pendingConfirm = null;
+      state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
+      void publishCurrent({ force: true });
+      return granted;
+    };
+  };
+
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
     latestCtx = ctx;
+    installConfirmBridge(ctx);
+    if (!confirmBridgeTimer) {
+      // Pi can replace the shared UI context after session_start (bindings
+      // refresh); keep the confirm bridge on whichever object ctx.ui returns.
+      confirmBridgeTimer = setInterval(() => {
+        if (latestCtx) installConfirmBridge(latestCtx);
+      }, 250);
+      confirmBridgeTimer.unref?.();
+    }
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;
@@ -387,7 +453,7 @@ export default function (pi: PiHost): void {
             await pi.sendUserMessage(
               [
                 { type: "text", text },
-                { type: "image", data: image.data, mediaType: image.mediaType }
+                { type: "image", data: image.data, mimeType: image.mediaType }
               ],
               { deliverAs: "followUp" }
             );
@@ -395,6 +461,14 @@ export default function (pi: PiHost): void {
           }
           if (command === "answer") {
             if (!answerText) return { ok: false, error: "invalid_frame" };
+            if (pendingConfirm) {
+              const normalized = answerText.trim().toLowerCase();
+              const granted = ["yes", "y", "si", "sí", "allow", "approve", "aprobar", "permitir"].includes(normalized);
+              const pending = pendingConfirm;
+              pendingConfirm = null;
+              pending.resolve(granted);
+              return true;
+            }
             if (typeof pi.events?.emit !== "function") {
               return { ok: false, error: "no_events_bus" };
             }
@@ -431,7 +505,12 @@ export default function (pi: PiHost): void {
     }
 
     const sessionModels = collectSessionModels(ctx);
-    const sessionCommands = collectSessionCommands(ctx);
+    const sessionCommands = collectSessionCommands({
+      getCommands: () =>
+        typeof ctx.getCommands === "function"
+          ? ctx.getCommands()
+          : pi.getCommands?.() ?? []
+    });
     let askWrapper: boolean | undefined;
     try {
       const effectiveNow = () =>
@@ -446,9 +525,11 @@ export default function (pi: PiHost): void {
     } catch {
       askWrapper = undefined;
     }
+    const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
+    const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
     state.startSession({
       sessionId,
-      name: ctx.sessionManager.getSessionName?.() ?? "unnamed",
+      name: publishedName && publishedName.toLowerCase() !== "unnamed" ? publishedName : fallbackName,
       cwd: ctx.cwd,
       provider: ctx.model?.provider ?? "unknown",
       model: ctx.model?.id ?? "unknown",
@@ -512,8 +593,19 @@ export default function (pi: PiHost): void {
     processStreamQueue();
   });
 
+  pi.on("tool_call", async (_event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) {
+      latestCtx = ctx;
+      installConfirmBridge(ctx);
+    }
+    return undefined;
+  });
+
   pi.on("tool_execution_start", async (event: unknown, ctx?: ExtensionContextView) => {
-    if (ctx) latestCtx = ctx;
+    if (ctx) {
+      latestCtx = ctx;
+      installConfirmBridge(ctx);
+    }
     const ev = event as { toolName?: unknown; args?: unknown };
     const toolName = String(ev?.toolName ?? "");
     state.setActivity(toolName === "edit" || toolName === "write" ? "editing" : "tooling");
@@ -580,6 +672,10 @@ export default function (pi: PiHost): void {
 
   pi.on("session_shutdown", async () => {
     stopHeartbeat();
+    if (confirmBridgeTimer) {
+      clearInterval(confirmBridgeTimer);
+      confirmBridgeTimer = null;
+    }
     if (streamDebounceTimer) {
       clearTimeout(streamDebounceTimer);
       streamDebounceTimer = null;

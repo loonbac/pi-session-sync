@@ -18,6 +18,7 @@ export interface ModelLikeView {
 export interface ModelCatalogView {
   scopedModels?: readonly { model: ModelLikeView }[];
   modelRegistry?: {
+    getAvailable?: () => readonly ModelLikeView[];
     getAll?: () => readonly ModelLikeView[];
   };
 }
@@ -31,7 +32,7 @@ export function collectSessionModels(view: ModelCatalogView): SessionModelInfo[]
   const source: readonly ModelLikeView[] =
     view.scopedModels && view.scopedModels.length > 0
       ? view.scopedModels.map((entry) => entry.model)
-      : (view.modelRegistry?.getAll?.() ?? []);
+      : (view.modelRegistry?.getAvailable?.() ?? view.modelRegistry?.getAll?.() ?? []);
   if (source.length === 0) return undefined;
   const seen = new Set<string>();
   const models: SessionModelInfo[] = [];

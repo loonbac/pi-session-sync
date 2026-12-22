@@ -3,14 +3,15 @@ import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
 import "./scroll.css";
+import "./roam.css";
 import { useVisualHeight } from "./lib/use-visual-height";
-import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
-import ChatView from "./chat";
+import ChatView, { headerState } from "./chat";
+import ThemeToggle from "./components/ThemeToggle";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
-import { groupByProject } from "../../pwa/group.js";
+import { groupByProject, sortGroupsByOpenTime } from "../../pwa/group.js";
 import { pickPrefetchIds, prefetchThreads, shouldPrefetchConnection } from "./lib/prefetch";
 
 type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error" | "unknown";
@@ -20,6 +21,7 @@ interface SessionApproval {
   id: string;
   kind: string;
   summary: string;
+  message?: string;
   askedAt: number;
   questions?: ApprovalQuestion[];
 }
@@ -61,6 +63,25 @@ function readToken(): string {
   }
 }
 
+function timeAgo(startedAtSeconds: number): string {
+  if (!Number.isFinite(startedAtSeconds) || startedAtSeconds <= 0) return "";
+  const seconds = Math.max(0, Math.floor(Date.now() / 1000 - startedAtSeconds));
+  if (seconds < 60) return "ahora";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+function sessionLabel(session: SessionSnapshot): string {
+  const name = (session.name || "").trim();
+  if (name && name.toLowerCase() !== "unnamed") return name;
+  const cwd = (session.cwd || "").replace(/\/+$/, "");
+  const base = cwd ? cwd.split("/").pop() || "" : "";
+  return base || session.sessionId;
+}
+
 function toRow(session: SessionSnapshot): TaskRow {
   const source = session.source ?? "published";
   const stateLabel =
@@ -74,9 +95,16 @@ function toRow(session: SessionSnapshot): TaskRow {
 
   return {
     key: session.sessionId,
-    label: session.name || session.sessionId,
-    amount: stateLabel,
-    status: isUnknown ? "done" : session.activity === "idle" ? "done" : "running",
+    label: sessionLabel(session),
+    amount: timeAgo(session.startedAt) || stateLabel,
+    status:
+      session.approvals.length > 0
+        ? "attention"
+        : isUnknown
+        ? "done"
+        : session.activity === "idle"
+        ? "done"
+        : "running",
     details: [
       ...(stateLabel ? [{ label: "estado", meta: stateLabel }] : []),
       { label: "model", meta: session.model || session.provider || "—" },
@@ -99,14 +127,11 @@ function UpdatePill() {
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-[720px]">
+    <div className="update-pill-wrap">
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className={
-          "glass-pill flex h-11 w-full items-center justify-center rounded-full text-[15px] font-medium tracking-[0.005em] text-ink shadow-raised " +
-          (shown ? "is-in" : "")
-        }
+        className={`update-pill${shown ? " is-in" : ""}`}
       >
         Nueva versión lista — Actualizar
       </button>
@@ -121,6 +146,11 @@ function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [authError, setAuthError] = useState("");
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [query, setQuery] = useState("");
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 47.99rem)").matches : false
+  );
 
   const saveToken = () => {
     const value = tokenDraft.trim();
@@ -136,6 +166,13 @@ function App() {
   };
 
   const visualHeight = useVisualHeight();
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 47.99rem)");
+    const onChange = () => setIsNarrow(media.matches);
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
   const rootStyle = visualHeight ? { height: visualHeight } : undefined;
   const [updateReady, setUpdateReady] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
@@ -158,14 +195,14 @@ function App() {
           // intentado vuelve al campo para corregirlo, no para repetirlo de
           // memoria.
           setTokenDraft((current) => current || token);
-          setAuthError("el servidor rechazó ese token — revisalo y guardá de nuevo");
+          setAuthError("el servidor rechazó ese token — revísalo y guárdalo de nuevo");
           setToken("");
           return;
         }
         throw new Error(`http ${response.status}`);
       }
       const aggregate = (await response.json()) as Aggregate;
-      setGroups(groupByProject(aggregate.sessions || []));
+      setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
       setError("");
       setAuthError("");
     } catch {
@@ -193,7 +230,7 @@ function App() {
       fallbackTimer = setInterval(() => void refresh(), 5000);
     };
     const applyAggregate = (aggregate: Aggregate) => {
-      setGroups(groupByProject(aggregate.sessions || []));
+      setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
       setError("");
       setAuthError("");
     };
@@ -299,7 +336,14 @@ function App() {
     // and every 15 minutes. When it takes control, reload only while hidden;
     // in use, offer one-tap Actualizar instead of yanking the screen.
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      let hadController = Boolean(navigator.serviceWorker.controller);
       const onControllerChange = () => {
+        // First install claims the page and fires controllerchange; that is not
+        // a new version, so it must not show the update pill.
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
         if (document.visibilityState === "hidden") window.location.reload();
         else setUpdateReady(true);
       };
@@ -350,90 +394,94 @@ function App() {
   }, []);
 
   if (!token) {
-    // Form/settings de la skill de Apple: etiqueta de sección arriba, un panel
-    // blanco único con filas separadas por hairlines, radios y sombras de los
-    // tiers con nombre y un CTA de 44px. El inset lateral sigue la convención
-    // de la app (12px) para alinearse con la lista de sesiones.
     return (
-      <main
-        className="mx-auto w-full max-w-[52rem] px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8 sm:px-8"
-        style={rootStyle}
-      >
-        <h1
-          data-probe="title"
-          className="mt-5 text-[clamp(20px,3.4vw,26px)] font-semibold leading-[1.25] text-ink"
-        >
-          Tus sesiones
-        </h1>
-        <p data-probe="lede" className="mt-2 max-w-[52ch] text-[15px] leading-[1.6] text-ink-2">
-          Esta app habla con tus sesiones de Pi. Pegá el token del dispositivo una vez y queda guardado acá.
-        </p>
+      <div className="roam-app" style={rootStyle}>
+        <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+          <div className="roam-topbar-title">
+            <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
+            <span>Sesiones</span>
+          </div>
+          <div className="roam-topbar-actions">
+            <ThemeToggle />
+          </div>
+        </header>
+        <main className="roam-auth">
+          <h1
+            data-probe="title"
+            className="mt-5 text-[clamp(24px,3.6vw,32px)] font-semibold leading-[1.25] text-ink"
+          >
+            Tus sesiones
+          </h1>
+          <p data-probe="lede" className="mt-2 max-w-[52ch] text-[16px] leading-[1.6] text-ink-2">
+            Esta app habla con tus sesiones de Pi. Pega el token del dispositivo una vez y queda guardado aquí.
+          </p>
 
-        <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[12.5px] font-medium text-ink-3">
-          Acceso
-        </p>
-        <div data-probe="panel" className="overflow-hidden rounded-window border border-line bg-surface shadow-card">
-          <div data-probe="row" className="p-4 focus-within:bg-hover">
-            <label htmlFor="tokenbox" className="block text-[14px] font-medium text-ink">
-              Token del dispositivo
-            </label>
-            <input
-              id="tokenbox"
-              type="password"
-              autoComplete="off"
-              value={tokenDraft}
-              onChange={(event) => {
-                setTokenDraft(event.target.value);
-                if (authError) setAuthError("");
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") saveToken();
-              }}
-              placeholder="pegalo acá"
-              className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-4"
-            />
+          <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[13px] font-medium text-ink-2">
+            Acceso
+          </p>
+          <div data-probe="panel" className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-card">
+            <div data-probe="row" className="p-4 focus-within:bg-hover">
+              <label htmlFor="tokenbox" className="block text-[15px] font-medium text-ink">
+                Token del dispositivo
+              </label>
+              <input
+                id="tokenbox"
+                type="password"
+                autoComplete="off"
+                value={tokenDraft}
+                onChange={(event) => {
+                  setTokenDraft(event.target.value);
+                  if (authError) setAuthError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") saveToken();
+                }}
+                placeholder="pégalo aquí"
+                className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-3"
+              />
+            </div>
+
+            {authError && (
+              <p
+                data-probe="row"
+                role="alert"
+                className="border-t border-line px-4 py-3 text-[14px] leading-[1.5] text-red"
+              >
+                {authError}
+              </p>
+            )}
+
+            <div data-probe="row" className="border-t border-line p-3">
+              <button
+                id="tokensave"
+                type="button"
+                onClick={saveToken}
+                disabled={tokenDraft.trim().length === 0}
+                className="flex h-12 w-full items-center justify-center rounded-control bg-accent text-[15px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
+              >
+                Guardar
+              </button>
+            </div>
           </div>
 
-          {authError && (
-            <p
-              data-probe="row"
-              role="alert"
-              className="border-t border-line px-4 py-3 text-[13.5px] leading-[1.5] text-red"
-            >
-              {authError}
-            </p>
-          )}
-
-          <div data-probe="row" className="border-t border-line p-3">
-            <button
-              id="tokensave"
-              type="button"
-              onClick={saveToken}
-              disabled={tokenDraft.trim().length === 0}
-              className="flex h-11 w-full items-center justify-center rounded-control bg-accent text-[14px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
-            >
-              Guardar
-            </button>
-          </div>
-        </div>
-
-        <p className="mt-3 px-1 text-[12.5px] leading-[1.6] text-ink-3">
-          Queda en este teléfono; no se pide de nuevo.
-        </p>
-      </main>
+          <p className="mt-3 px-1 text-[14px] leading-[1.6] text-ink-3">
+            Queda en este teléfono; no se pide de nuevo.
+          </p>
+        </main>
+      </div>
     );
   }
 
   const allSessions = groups.flatMap((group) => group.sessions);
   const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
 
-  if (selected) {
+  if (selected && isNarrow) {
     return (
-      <main>
+      <main className="h-dvh">
         {updateReady && <UpdatePill />}
         <ChatView
           sessionId={selected.sessionId}
-          name={selected.name}
+          name={sessionLabel(selected)}
           activity={selected.activity}
           approvals={selected.approvals}
           token={token}
@@ -452,35 +500,167 @@ function App() {
     );
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleGroups = normalizedQuery
+    ? groups
+        .map((group) => ({
+          ...group,
+          sessions: group.sessions.filter((session) =>
+            [session.name, session.sessionId, session.cwd, session.model, session.provider]
+              .join(" ")
+              .toLowerCase()
+              .includes(normalizedQuery)
+          )
+        }))
+        .filter((group) => group.sessions.length > 0)
+    : groups;
+
   return (
-    <main
-      className="mx-auto flex h-dvh w-full max-w-[52rem] flex-col overflow-y-auto pt-[max(0.75rem,env(safe-area-inset-top))]"
-      style={rootStyle}
-    >
+    <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
-      {error !== "" && <p role="status">{error}</p>}
-      {groups.length === 0 ? (
-        <div className="mx-4 rounded-window border border-line bg-surface p-4 shadow-card">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Sin sesiones publicando</h2>
-          <p className="mt-1 text-[12px] leading-[1.4] text-ink-2">
-            Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
-            para que aparezcan aquí: cargan el aviso al arrancar.
-          </p>
+      <div className="roam-body">
+        <nav aria-label="Sesiones" className="roam-rail overflow-y-auto">
+          <div className="roam-rail-head">
+            <div className="roam-topbar-title">
+              <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
+              <span>Sesiones</span>
+            </div>
+          </div>
+          <div className="roam-rail-actions">
+            <button type="button" className="roam-line has-lead" onClick={() => void refresh()}>
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />
+                </svg>
+              </span>
+              <span className="roam-name">Actualizar</span>
+            </button>
+            <label className="roam-search">
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+              </span>
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Buscar"
+                aria-label="Buscar sesiones"
+              />
+            </label>
+          </div>
+          {error !== "" && (
+            <p role="status" className="px-3.5 pt-2 text-[13px] text-ink-2">
+              {error}
+            </p>
+          )}
+          <div className="roam-browse">
+            {groups.length === 0 ? (
+              <div className="roam-empty">
+                <h2 className="roam-empty-title">Sin sesiones publicando</h2>
+                <p className="roam-empty-text">
+                  Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
+                  para que aparezcan aquí: cargan el aviso al arrancar.
+                </p>
+              </div>
+            ) : visibleGroups.length === 0 ? (
+              <div className="roam-empty">
+                <h2 className="roam-empty-title">Sin resultados</h2>
+                <p className="roam-empty-text">Ninguna sesión coincide con «{query.trim()}».</p>
+              </div>
+            ) : (
+              visibleGroups.map((group) => {
+                const collapsed = Boolean(collapsedGroups[group.name]);
+                return (
+                  <section key={group.name} className="roam-section">
+                    <h2 className="sr-only text-[12px]">{group.name}</h2>
+                    <button
+                      type="button"
+                      className="roam-line has-fold"
+                      aria-expanded={!collapsed}
+                      onClick={() =>
+                        setCollapsedGroups((previous) => ({
+                          ...previous,
+                          [group.name]: !previous[group.name]
+                        }))
+                      }
+                    >
+                      <span className="roam-fold" aria-hidden="true">
+                        <span className="roam-fold-icon">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                          </svg>
+                        </span>
+                        <span className="roam-fold-chevron">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
+                        </span>
+                      </span>
+                      <span className="roam-name">{group.name}</span>
+                      <span className="roam-end">
+                        <span className="roam-end-text">{group.sessions.length}</span>
+                      </span>
+                    </button>
+                    {!collapsed && (
+                      <TaskRows
+                        rows={group.sessions.map(toRow)}
+                        selectedKey={selectedId}
+                        onToggleRow={(key) => setSelectedId(key)}
+                      />
+                    )}
+                  </section>
+                );
+              })
+            )}
+          </div>
+          <footer className="roam-foot">
+            <div className="roam-foot-theme">
+              <ThemeToggle />
+            </div>
+          </footer>
+        </nav>
+        <div className="roam-desktop-main">
+          <header className="roam-main-topbar">
+            {selected ? (
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[16px] font-medium text-ink">{sessionLabel(selected)}</h2>
+                {headerState(selected.activity, selected.source, selected.reachable) !== "" && (
+                  <p className="truncate text-[13px] text-ink-3">
+                    {headerState(selected.activity, selected.source, selected.reachable)}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1" />
+            )}
+          </header>
+          {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
+          {selected && (
+            <ChatView
+              sessionId={selected.sessionId}
+              name={sessionLabel(selected)}
+              activity={selected.activity}
+              approvals={selected.approvals}
+              token={token}
+              onBack={() => setSelectedId(null)}
+              embedded
+              provider={selected.provider}
+              model={selected.model}
+              models={selected.models}
+              commands={selected.commands}
+              peerSessions={allSessions
+                .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
+                .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
+              source={selected.source}
+              reachable={selected.reachable}
+            />
+          )}
         </div>
-      ) : (
-        groups.map((group) => (
-          <section key={group.name} className="pb-1 pt-1">
-            <h2 className="px-4 pb-1.5 pt-2 text-[12px] font-medium uppercase tracking-wider text-ink-3 sm:px-8">
-              {group.name}
-            </h2>
-            <TaskRows rows={group.sessions.map(toRow)} onToggleRow={(key) => setSelectedId(key)} />
-          </section>
-        ))
-      )}
-      <p className="px-1 pb-2 pt-3 text-center font-mono text-[10.5px] text-ink-3">
-        v{APP_VERSION}
-      </p>
-    </main>
+      </div>
+    </div>
   );
 }
 
