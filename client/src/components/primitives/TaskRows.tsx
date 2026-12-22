@@ -60,6 +60,8 @@ export type TaskRow = {
   status: "done" | "running" | "sequence" | "attention";
   /** When present, renders the expressive bot-head icon for an open Pi session. */
   botState?: BotIconState;
+  /** Per-session color assigned until the session closes. */
+  botColor?: string;
   step?: number;
   details: TaskDetail[];
 };
@@ -146,7 +148,7 @@ export default function TaskRows({
         >
           {row.botState && (
             <span className="roam-lead" aria-hidden="true">
-              <BotIcon state={row.botState} />
+              <BotIcon state={row.botState} color={row.botColor} />
             </span>
           )}
           <span className="roam-name">{row.label}</span>
