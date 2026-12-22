@@ -27,7 +27,10 @@ async function withServer(
       const filtered = opts?.parentSessionId
         ? sample.filter((item) => item.parentSessionId === opts.parentSessionId)
         : sample;
-      return opts?.limit ? filtered.slice(0, opts.limit) : filtered;
+      const scoped = opts?.activeOnly
+        ? filtered.filter((item) => item.status === "running")
+        : filtered;
+      return opts?.limit ? scoped.slice(0, opts.limit) : scoped;
     }
   });
   await new Promise<void>((resolve, reject) => {
@@ -375,5 +378,10 @@ test("GET /subagents requires auth and forwards limit/sessionId filters", async 
       subagents: Array<{ id: string }>;
     };
     assert.deepEqual(limited.subagents.map((item) => item.id), ["sub-1"]);
+
+    const active = (await (await fetch(`${base}/subagents?active=true`, { headers: auth })).json()) as {
+      subagents: Array<{ id: string }>;
+    };
+    assert.deepEqual(active.subagents.map((item) => item.id), ["sub-1"]);
   });
 });
