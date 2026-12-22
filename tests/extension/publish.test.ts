@@ -512,3 +512,53 @@ test("ctx.ui.confirm publishes a confirm approval and resolves from the web answ
     recorder.restore();
   }
 });
+
+test("tool_execution_end mid-turn never emits idle or error before agent_end", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("agent_start")!({}, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "thinking");
+
+    // Two parallel tools start: one read, one edit.
+    await pi.handlers.get("tool_execution_start")!({ toolName: "read" }, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "tooling");
+    await pi.handlers.get("tool_execution_start")!({ toolName: "edit" }, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "editing");
+
+    // First tool ends (with isError: true) while sibling is still running.
+    await pi.handlers.get("tool_execution_end")!({ isError: true }, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "editing", "herramienta paralela sigue corriendo");
+
+    // Second tool ends while agent turn is still active: must return to thinking, not idle.
+    await pi.handlers.get("tool_execution_end")!({ isError: false }, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "thinking", "sigue pensando hasta agent_end");
+
+    // Only agent_end publishes idle (which triggers the single done notification).
+    await pi.handlers.get("agent_end")!({}, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "idle");
+  } finally {
+    recorder.restore();
+  }
+});
+
+test("tool_execution_end outside an active turn still reports error or idle", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const recorder = interceptFetch();
+  try {
+    const ctx = createCtx();
+    await pi.handlers.get("session_start")!({}, ctx);
+    await pi.handlers.get("tool_execution_start")!({ toolName: "bash" }, ctx);
+    await pi.handlers.get("tool_execution_end")!({ isError: true }, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "error");
+    await pi.handlers.get("tool_execution_start")!({ toolName: "bash" }, ctx);
+    await pi.handlers.get("tool_execution_end")!({ isError: false }, ctx);
+    assert.equal(publishes(recorder).at(-1)!.body.activity, "idle");
+  } finally {
+    recorder.restore();
+  }
+});
