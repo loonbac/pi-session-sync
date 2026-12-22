@@ -14,6 +14,7 @@ import {
   diffSessionNotifications,
   readNotificationsState,
   showSessionNotification,
+  syncPushSubscription,
   type SessionNotificationMemory
 } from "./lib/notifications";
 // Plain JS shared with the daemon's static shell (typed as any here); the
@@ -329,10 +330,18 @@ function App() {
     });
     prevSessionsRef.current = nextSnapshot;
     if (events.length === 0 || readNotificationsState() !== "enabled") return;
+    // Always keep local notifications active while open: shared `tag` values
+    // let the OS coalesce duplicates when Web Push succeeds, and transient
+    // push failures never silence in-app alerts.
     for (const event of events) {
       void showSessionNotification(event);
     }
   }, [token, groups]);
+
+  useEffect(() => {
+    if (!token || readNotificationsState() !== "enabled") return;
+    void syncPushSubscription(token);
+  }, [token]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -578,7 +587,7 @@ function App() {
               <span>Sesiones</span>
             </div>
             <div className="ml-auto">
-              <NotificationToggle />
+              <NotificationToggle token={token} />
             </div>
           </div>
           <div className="roam-rail-actions">
