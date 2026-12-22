@@ -4,7 +4,8 @@ import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
 import { createSyncServer } from "../sync/server.js";
 import { createWebPushService, type WebPushService } from "../sync/web-push.js";
-import { defaultSubagentTasksDirectory, liveSubagentCount } from "../sync/subagents.js";
+import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
+import type { SubagentSummary } from "../shared/types.js";
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ export interface SyncDaemonOptions {
   registry?: SessionRegistry;
   tasksDirectory?: string;
   subagentCount?: () => number;
+  listSubagents?: (options?: { limit?: number; parentSessionId?: string }) => SubagentSummary[];
   /**
    * Directory with the PWA shell, served same-origin without a token.
    * Defaults to the packaged `pwa/` next to this module when it exists;
@@ -58,6 +60,9 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
   const registry = options.registry ?? createSessionRegistry({ sessionTtlMs: config.sessionTtlMs });
   const tasksDirectory = options.tasksDirectory ?? config.subagentTasksDir ?? defaultSubagentTasksDirectory();
   const subagentCount = options.subagentCount ?? (() => liveSubagentCount(tasksDirectory));
+  const readSubagents =
+    options.listSubagents ??
+    ((query?: { limit?: number; parentSessionId?: string }) => listSubagents(tasksDirectory, query));
 
   return {
     async start(): Promise<RunningDaemon> {
@@ -76,6 +81,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         registry,
         token: config.deviceToken,
         subagentCount,
+        listSubagents: readSubagents,
         webPush,
         ...(pwaDir ? { assetsDir: pwaDir } : {})
       });

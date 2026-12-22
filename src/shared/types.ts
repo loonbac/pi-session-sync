@@ -107,6 +107,32 @@ export interface SessionSnapshot extends SessionPublish {
   reachable?: boolean;
 }
 
+export type SubagentStatus =
+  | "starting"
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "timed_out"
+  | "cancelled"
+  | "unknown";
+
+export interface SubagentSummary {
+  id: string;
+  agent: string;
+  label: string;
+  status: SubagentStatus;
+  parentSessionId?: string;
+  model?: string;
+  startedAt?: number;
+  endedAt?: number;
+  lastActivityAt?: number;
+  turns?: number;
+  toolCalls?: number;
+  /** Latest step, error, or short result summary — already bounded server-side. */
+  summary?: string;
+}
+
 export interface SessionAggregate {
   sessions: SessionSnapshot[];
   /** Live subagents across this machine, counted from their task records. */
