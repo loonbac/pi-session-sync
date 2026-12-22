@@ -380,3 +380,62 @@ test("daemon HTTP /push/* routes enforce auth, push without SSE clients, and pru
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("loadOrCreateVapidKeys applies the configured subject over the stored subject", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-vapid-subj-"));
+  const filePath = join(dir, "vapid.json");
+  try {
+    const first = loadOrCreateVapidKeys(filePath, "mailto:old@example.com");
+    const second = loadOrCreateVapidKeys(filePath, "mailto:new@example.com");
+    assert.equal(second.publicKey, first.publicKey);
+    assert.equal(second.privateKey, first.privateKey);
+    assert.equal(second.subject, "mailto:new@example.com");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("push subscribe/unsubscribe return 500 and roll back when store persistence throws", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-push-fail-"));
+  const sub = makeClientSubscription();
+  const baseService = createWebPushService({
+    vapidFilePath: join(dir, "vapid.json"),
+    subscriptionsFilePath: join(dir, "subs.json"),
+    subject: "mailto:ops@example.com"
+  });
+  let failPersist = true;
+  const registry = createSessionRegistry();
+  const server = createSyncServer({
+    token: "tok",
+    registry,
+    webPush: {
+      ...baseService,
+      store: {
+        list: () => baseService.store.list(),
+        upsert: (s) => { if (failPersist) throw new Error("ENOSPC"); return baseService.store.upsert(s); },
+        remove: (e) => { if (failPersist) throw new Error("ENOSPC"); return baseService.store.remove(e); }
+      }
+    }
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as { port: number };
+  const auth = { Authorization: "Bearer tok", "content-type": "application/json" };
+  try {
+    const subFail = await fetch(`http://127.0.0.1:${port}/push/subscribe`, {
+      method: "POST", headers: auth, body: JSON.stringify({ endpoint: sub.endpoint, keys: sub.keys })
+    });
+    assert.equal(subFail.status, 500);
+    failPersist = false;
+    assert.equal((await fetch(`http://127.0.0.1:${port}/push/subscribe`, {
+      method: "POST", headers: auth, body: JSON.stringify({ endpoint: sub.endpoint, keys: sub.keys })
+    })).status, 200);
+    failPersist = true;
+    const unsubFail = await fetch(`http://127.0.0.1:${port}/push/unsubscribe`, {
+      method: "POST", headers: auth, body: JSON.stringify({ endpoint: sub.endpoint })
+    });
+    assert.equal(unsubFail.status, 500);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

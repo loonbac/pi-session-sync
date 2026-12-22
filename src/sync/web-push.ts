@@ -72,11 +72,11 @@ function decodeBase64UrlExact(value: string, expectedBytes: number): Buffer | nu
   return decoded;
 }
 
-function parseVapidKeys(raw: unknown, fallbackSubject: string): VapidKeys | null {
+function parseVapidKeys(raw: unknown, configuredSubject: string): VapidKeys | null {
   if (!isRecord(raw)) return null;
   const publicKey = typeof raw.publicKey === "string" ? raw.publicKey.trim() : "";
   const privateKey = typeof raw.privateKey === "string" ? raw.privateKey.trim() : "";
-  const subject = typeof raw.subject === "string" && raw.subject.trim() ? raw.subject.trim() : fallbackSubject;
+  const subject = configuredSubject.trim();
   const pubBuf = decodeBase64UrlExact(publicKey, 65);
   const privBuf = decodeBase64UrlExact(privateKey, 32);
   if (!pubBuf || pubBuf[0] !== 0x04 || !privBuf) return null;
@@ -312,13 +312,26 @@ export function createPushSubscriptionStore(filePath: string, now: () => number 
         createdAt: existing?.createdAt ?? now()
       };
       records.set(record.endpoint, record);
-      persist();
+      try {
+        persist();
+      } catch (err) {
+        if (existing) records.set(record.endpoint, existing);
+        else records.delete(record.endpoint);
+        throw err;
+      }
       return record;
     },
     remove(endpoint) {
-      const deleted = records.delete(endpoint);
-      if (deleted) persist();
-      return deleted;
+      const existing = records.get(endpoint);
+      if (!existing) return false;
+      records.delete(endpoint);
+      try {
+        persist();
+      } catch (err) {
+        records.set(endpoint, existing);
+        throw err;
+      }
+      return true;
     }
   };
 }

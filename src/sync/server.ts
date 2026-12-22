@@ -515,7 +515,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_subscription" }));
             return;
           }
-          webPush.store.upsert(valid);
+          try {
+            webPush.store.upsert(valid);
+          } catch {
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_store_failed" }));
+            return;
+          }
           res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, count: webPush.store.list().length }));
         },
         () => {
@@ -547,7 +552,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_endpoint" }));
             return;
           }
-          webPush.store.remove(value.endpoint.trim());
+          try {
+            webPush.store.remove(value.endpoint.trim());
+          } catch {
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "push_store_failed" }));
+            return;
+          }
           res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
         },
         () => {
