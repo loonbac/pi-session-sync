@@ -179,7 +179,7 @@ export default function SubagentsPanel({
               onClick={onRefresh}
               aria-label="Actualizar subagentes"
               disabled={loading}
-              className="flex size-6 items-center justify-center rounded-[6px] text-ink-3 transition-colors duration-100 hover:bg-hover hover:text-ink-2 disabled:opacity-40"
+              className="btn-spring flex size-6 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink-2 disabled:opacity-40"
             >
               <svg
                 width="14"
@@ -202,7 +202,7 @@ export default function SubagentsPanel({
               type="button"
               onClick={onClose}
               aria-label="Cerrar subagentes"
-              className="flex size-6 items-center justify-center rounded-[6px] text-ink-3 transition-colors duration-100 hover:bg-hover hover:text-ink-2"
+              className="btn-spring flex size-6 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink-2"
             >
               <svg
                 width="14"
