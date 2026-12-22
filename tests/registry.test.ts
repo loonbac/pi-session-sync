@@ -133,3 +133,36 @@ test("PRESERVE: discoverSessions keeps every published field intact", () => {
   assert.equal(s.reachable, false);
   assert.equal(s.approvals.length, 1);
 });
+
+test("query methods ignore expired sessions without mutating livePartials until prune()", () => {
+  const { registry, advance } = harness({ sessionTtlMs: 5_000 });
+  registry.publish(publish({
+    sessionId: "stale",
+    cwd: "/tmp/stale",
+    control: { endpoint: "/tmp/stale.sock" },
+    livePartial: { text: "partial", updatedAtMs: 100 }
+  }));
+
+  advance(6_000);
+  assert.equal(registry.has("stale"), false);
+  assert.equal(registry.controlEndpoint("stale"), null);
+  assert.equal(registry.cwdOf("stale"), null);
+  assert.equal(registry.aggregate().sessions.length, 0);
+  assert.equal(registry.getLivePartial("stale")?.text, "partial", "queries must not delete entries");
+
+  registry.prune();
+  assert.equal(registry.getLivePartial("stale"), undefined, "explicit prune() evicts expired partial");
+});
+
+test("prune() evicts expired sessions while keeping live ones and their partials", () => {
+  const { registry, advance } = harness({ sessionTtlMs: 5_000 });
+  registry.publish(publish({ sessionId: "old", livePartial: { text: "old-p", updatedAtMs: 1 } }));
+  advance(3_000);
+  registry.publish(publish({ sessionId: "fresh", livePartial: { text: "fresh-p", updatedAtMs: 2 } }));
+  advance(3_000);
+
+  registry.prune();
+  assert.equal(registry.getLivePartial("old"), undefined);
+  assert.equal(registry.getLivePartial("fresh")?.text, "fresh-p");
+  assert.deepEqual(registry.aggregate().sessions.map((s) => s.sessionId), ["fresh"]);
+});
