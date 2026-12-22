@@ -9,6 +9,13 @@ import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
+import NotificationToggle from "./components/NotificationToggle";
+import {
+  diffSessionNotifications,
+  readNotificationsState,
+  showSessionNotification,
+  type SessionNotificationMemory
+} from "./lib/notifications";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject, sortGroupsByOpenTime } from "../../pwa/group.js";
@@ -143,7 +150,15 @@ function App() {
   const [token, setToken] = useState(readToken);
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
   const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(location.search).get("session") || null;
+    } catch {
+      return null;
+    }
+  });
+  const selectedIdRef = useRef<string | null>(selectedId);
+  const prevSessionsRef = useRef<Map<string, SessionNotificationMemory> | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [authError, setAuthError] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -293,6 +308,43 @@ function App() {
       stopFallback();
     };
   }, [token, refresh]);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!token) return;
+    const flat = groups.flatMap((group) =>
+      group.sessions.map((session) => ({
+        sessionId: session.sessionId,
+        name: sessionLabel(session),
+        activity: session.activity,
+        approvals: session.approvals
+      }))
+    );
+    const { events, nextSnapshot } = diffSessionNotifications(prevSessionsRef.current, flat, {
+      activeSessionId: selectedIdRef.current,
+      docVisible: typeof document !== "undefined" && document.visibilityState === "visible"
+    });
+    prevSessionsRef.current = nextSnapshot;
+    if (events.length === 0 || readNotificationsState() !== "enabled") return;
+    for (const event of events) {
+      void showSessionNotification(event);
+    }
+  }, [token, groups]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; sessionId?: string } | null;
+      if (payload?.type === "pi-sync-open-session" && typeof payload.sessionId === "string") {
+        setSelectedId(payload.sessionId);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
 
   useEffect(() => {
     // Idle prefetch: warm ./thread for unopened sessions without touching
@@ -524,6 +576,9 @@ function App() {
             <div className="roam-topbar-title">
               <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
               <span>Sesiones</span>
+            </div>
+            <div className="ml-auto">
+              <NotificationToggle />
             </div>
           </div>
           <div className="roam-rail-actions">

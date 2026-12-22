@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
-const WORKER_VERSION = "pi-chat-v6";
+const WORKER_VERSION = "pi-chat-v7";
 const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health", "/events", "/files"];
 
 function workerSource(shellFiles) {
@@ -71,6 +71,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   event.respondWith(caches.match(event.request).then((hit) => hit ?? fetch(event.request)));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const sessionId = event.notification.data && event.notification.data.sessionId;
+  const targetUrl = sessionId ? \`./?session=\${encodeURIComponent(sessionId)}\` : "./";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) {
+          client.focus();
+          if (sessionId) client.postMessage({ type: "pi-sync-open-session", sessionId });
+          return;
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
+  );
 });
 `;
 }
