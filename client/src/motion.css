@@ -43,6 +43,38 @@
   }
 }
 
+@keyframes bot-blink {
+  0%,
+  44%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  46% {
+    transform: scaleY(0.18);
+  }
+}
+
+@keyframes bot-scan {
+  0%,
+  100% {
+    transform: translateX(-0.9px);
+  }
+  50% {
+    transform: translateX(0.9px);
+  }
+}
+
+@keyframes bot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
 .blur-resolve {
   animation: blur-resolve 180ms ease-out both;
 }

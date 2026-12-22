@@ -7,6 +7,7 @@ import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-tex
 import WorkIndicator from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
+import { buildToolCodeBlock } from "./lib/code-diff";
 import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTasks";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ApprovalConfirm, { canRespondToConfirm, type ApprovalConfirmState } from "./components/primitives/ApprovalConfirm";
@@ -164,6 +165,7 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
       : typeof args.filePath === "string"
       ? args.filePath
       : "";
+  const normalizedToolName = tool.name.replace(/^mcp_pi_/, "");
   let icon = "run";
   let label = tool.name;
   let chip = tool.name;
@@ -174,9 +176,9 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
     icon = "run";
     label = "Ejecutar";
     chip = (command ?? tool.name).split("\n")[0].slice(0, 90);
-  } else if (tool.name === "edit" || tool.name === "write") {
+  } else if (normalizedToolName === "edit" || normalizedToolName === "write") {
     icon = "write";
-    label = tool.name === "write" ? "Escribir" : "Editar";
+    label = normalizedToolName === "write" ? "Escribir" : "Editar";
     chip = baseName(filePath) || tool.name;
   } else if (tool.name === "read") {
     icon = "read";
@@ -217,7 +219,17 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
     : tool.isError
     ? [{ text: "la herramienta falló" }]
     : [];
-  return { icon, label, chip, mono, detailMono, detail, ...(tool.images && tool.images.length > 0 ? { images: tool.images } : {}) };
+  const codeBlock = buildToolCodeBlock(tool.name, args);
+  return {
+    icon,
+    label,
+    chip,
+    mono,
+    detailMono,
+    detail,
+    ...(tool.images && tool.images.length > 0 ? { images: tool.images } : {}),
+    ...(codeBlock ? { codeBlock } : {}),
+  };
 }
 
 /**
@@ -245,7 +257,9 @@ export default function ChatView({
   commands,
   peerSessions,
   source,
-  reachable
+  reachable,
+  subagentsCount = 0,
+  onToggleSubagents
 }: {
   sessionId: string;
   name: string;
@@ -261,6 +275,8 @@ export default function ChatView({
   peerSessions?: Array<{ sessionId: string; name: string }>;
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
+  subagentsCount?: number;
+  onToggleSubagents?: () => void;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [todos, setTodos] = useState<TodoTask[]>([]);
@@ -995,6 +1011,26 @@ export default function ChatView({
           <h2 className="truncate text-[16px] font-medium text-ink">{name || sessionId}</h2>
           {headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>}
         </div>
+        {!embedded && onToggleSubagents && (
+          <button
+            type="button"
+            onClick={onToggleSubagents}
+            aria-label="Subagentes"
+            className="relative flex size-10 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-100 hover:bg-hover active:bg-inset"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="7" height="7" rx="1.5" />
+              <rect x="14" y="4" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            {subagentsCount > 0 && (
+              <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-[1.3] tabular-nums text-white">
+                {subagentsCount}
+              </span>
+            )}
+          </button>
+        )}
         {!embedded && <ThemeToggle />}
       </header>
       )}
