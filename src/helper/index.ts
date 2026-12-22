@@ -15,7 +15,7 @@ export interface SyncDaemonOptions {
   registry?: SessionRegistry;
   tasksDirectory?: string;
   subagentCount?: () => number;
-  listSubagents?: (options?: { limit?: number; parentSessionId?: string }) => SubagentSummary[];
+  listSubagents?: (options?: { limit?: number; parentSessionId?: string; activeOnly?: boolean }) => SubagentSummary[];
   /**
    * Directory with the PWA shell, served same-origin without a token.
    * Defaults to the packaged `pwa/` next to this module when it exists;
@@ -62,7 +62,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
   const subagentCount = options.subagentCount ?? (() => liveSubagentCount(tasksDirectory));
   const readSubagents =
     options.listSubagents ??
-    ((query?: { limit?: number; parentSessionId?: string }) => listSubagents(tasksDirectory, query));
+    ((query?: { limit?: number; parentSessionId?: string; activeOnly?: boolean }) => listSubagents(tasksDirectory, query));
 
   return {
     async start(): Promise<RunningDaemon> {

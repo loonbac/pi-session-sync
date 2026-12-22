@@ -127,7 +127,7 @@ test("the deploy script bypasses every GET API route in server.ts, including /ev
   for (const route of getRoutes) {
     assert.ok(apiPaths.includes(route), `API_PATHS incluye la ruta GET ${route}`);
   }
-  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v11"/, "WORKER_VERSION subido para renovar caché");
+  assert.match(deploySource, /const WORKER_VERSION = "pi-chat-v12"/, "WORKER_VERSION subido para renovar caché");
 
   const sw = deployed("sw.js");
   assert.match(sw, /"\/events"/, "sw.js desplegado excluye /events del caché");

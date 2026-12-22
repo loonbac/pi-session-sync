@@ -32,9 +32,9 @@ export interface SubagentSummary {
   summary?: string;
 }
 
-type Tab = "active" | "recent";
+type LiveStatus = "starting" | "queued" | "running";
 
-const LIVE_STATUSES: ReadonlySet<SubagentStatus> = new Set(["starting", "queued", "running"]);
+const LIVE_STATUSES: ReadonlySet<SubagentStatus> = new Set<LiveStatus>(["starting", "queued", "running"]);
 
 function isLiveStatus(status: SubagentStatus): boolean {
   return LIVE_STATUSES.has(status);
@@ -153,7 +153,6 @@ export default function SubagentsPanel({
   className?: string;
 }) {
   const active = subagents.filter((item) => isLiveStatus(item.status));
-  const [tab, setTab] = useState<Tab>(() => (active.length > 0 ? "active" : "recent"));
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const hasLive = active.length > 0;
@@ -163,37 +162,16 @@ export default function SubagentsPanel({
     return () => clearInterval(timer);
   }, [hasLive]);
 
-  const visible = tab === "active" ? active : subagents;
-
   return (
     <section
-      aria-label="Subagentes"
+      aria-label="Subagentes activos"
       className={`flex max-h-[min(60vh,420px)] w-full flex-col overflow-hidden rounded-[14px] bg-surface shadow-card ${className}`}
     >
-      {/* header — tabs + actions */}
+      {/* header — active count + actions */}
       <div className="flex shrink-0 items-center justify-between border-b border-line p-1.5">
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            aria-pressed={tab === "active"}
-            onClick={() => setTab("active")}
-            className={`rounded-[6px] px-2 py-[3px] text-[13px] text-ink transition-[background-color,opacity] duration-100 ${
-              tab === "active" ? "bg-field" : "opacity-50 hover:opacity-75"
-            }`}
-          >
-            Activos{active.length > 0 ? ` (${active.length})` : ""}
-          </button>
-          <button
-            type="button"
-            aria-pressed={tab === "recent"}
-            onClick={() => setTab("recent")}
-            className={`rounded-[6px] px-2 py-[3px] text-[13px] text-ink transition-[background-color,opacity] duration-100 ${
-              tab === "recent" ? "bg-field" : "opacity-50 hover:opacity-75"
-            }`}
-          >
-            Recientes
-          </button>
-        </div>
+        <span className="rounded-[6px] bg-field px-2 py-[3px] text-[13px] font-medium text-ink tabular-nums">
+          Activos{active.length > 0 ? ` (${active.length})` : ""}
+        </span>
         <div className="flex items-center gap-1">
           {onRefresh && (
             <button
@@ -251,16 +229,12 @@ export default function SubagentsPanel({
             {error}
           </p>
         )}
-        {visible.length === 0 ? (
+        {active.length === 0 ? (
           <p className="py-4 text-center text-[13px] text-ink-3">
-            {loading
-              ? "Cargando subagentes…"
-              : tab === "active"
-              ? "Sin subagentes en curso."
-              : "Sin subagentes recientes."}
+            {loading ? "Cargando subagentes…" : "Sin subagentes activos."}
           </p>
         ) : (
-          visible.map((item) => <SubagentRow key={item.id} item={item} nowMs={nowMs} />)
+          active.map((item) => <SubagentRow key={item.id} item={item} nowMs={nowMs} />)
         )}
       </div>
     </section>
