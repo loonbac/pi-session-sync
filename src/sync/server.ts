@@ -19,7 +19,7 @@ export interface SyncServerOptions {
   /** Live subagents behind the aggregate; 0 when there is no evidence of any. */
   subagentCount?: () => number;
   /** Bounded list of live and recent subagents for `/subagents`. */
-  listSubagents?: (options?: { limit?: number; parentSessionId?: string }) => SubagentSummary[];
+  listSubagents?: (options?: { limit?: number; parentSessionId?: string; activeOnly?: boolean }) => SubagentSummary[];
   /**
    * Directory with the PWA shell, served without a token like the mobile
    * shell. Absent, the daemon is API-only and every unknown path is a 404.
@@ -666,13 +666,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     if (path === "/subagents") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;
       const sessionId = query.get("sessionId") ?? undefined;
+      const activeOnly = query.get("active") === "true";
       const limitRaw = query.get("limit");
       const parsedLimit = limitRaw !== null ? Number(limitRaw) : undefined;
       const limit = parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
       const subagents = options.listSubagents
         ? options.listSubagents({
             ...(limit !== undefined ? { limit } : {}),
-            ...(sessionId ? { parentSessionId: sessionId } : {})
+            ...(sessionId ? { parentSessionId: sessionId } : {}),
+            ...(activeOnly ? { activeOnly: true } : {})
           })
         : [];
       sendJson(req, res, 200, JSON.stringify({ subagents }), { "cache-control": "no-cache" });

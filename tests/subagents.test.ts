@@ -132,6 +132,10 @@ test("listSubagents returns bounded summaries sorted live-first and hides prompt
     );
 
     assert.equal(listSubagents(dir, { limit: 1 }).length, 1);
+    assert.deepEqual(
+      listSubagents(dir, { activeOnly: true }).map((item) => item.id),
+      ["t-live"]
+    );
     assert.deepEqual(listSubagents(join(tmpdir(), "pi-sync-no-existe-list-9931")), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

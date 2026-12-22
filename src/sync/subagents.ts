@@ -32,6 +32,8 @@ export interface ListSubagentsOptions {
   limit?: number;
   /** When set, return only subagents belonging to this parent session. */
   parentSessionId?: string;
+  /** When true, return only live subagents (starting, queued, running). */
+  activeOnly?: boolean;
   /** Maximum number of newest task files inspected by mtime. */
   maxScan?: number;
 }
@@ -173,6 +175,8 @@ export function listSubagents(
     if (parentFilter && parentSessionId !== parentFilter) continue;
 
     const status = normalizeStatus(record.status);
+    const live = LIVE_SUBAGENT_STATUSES.has(status);
+    if (options.activeOnly && !live) continue;
     const id = nonEmptyString(record.id) ?? basename(candidate.file, ".json");
     const agent = nonEmptyString(record.agent) ?? "subagent";
     const label = nonEmptyString(record.explicitLabel) ?? nonEmptyString(record.label) ?? agent;
@@ -198,7 +202,6 @@ export function listSubagents(
       ...(toolCalls !== undefined ? { toolCalls } : {}),
       ...(summary ? { summary } : {})
     };
-    const live = LIVE_SUBAGENT_STATUSES.has(status);
     const sortAt = live
       ? (lastActivityAt ?? startedAt ?? candidate.mtimeMs)
       : (endedAt ?? lastActivityAt ?? startedAt ?? candidate.mtimeMs);
