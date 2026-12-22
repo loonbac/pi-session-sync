@@ -14,8 +14,8 @@ function readManifest() {
 
 test("the manifest names the app and launches it fullscreen without browser chrome", () => {
   const manifest = readManifest();
-  assert.equal(manifest.name, "pi · sesiones");
-  assert.equal(manifest.short_name, "pi");
+  assert.equal(manifest.name, "Ressy-Agents");
+  assert.equal(manifest.short_name, "Ressy-Agents");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "./?source=pwa");
 });

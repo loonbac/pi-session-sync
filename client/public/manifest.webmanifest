@@ -1,7 +1,7 @@
 {
-  "name": "pi · sesiones",
-  "short_name": "pi",
-  "description": "Tus sesiones de pi abiertas, agrupadas por proyecto, con mensajes y aprobaciones.",
+  "name": "Ressy-Agents",
+  "short_name": "Ressy-Agents",
+  "description": "Tus sesiones de Ressy-Agents abiertas, agrupadas por proyecto, con mensajes y aprobaciones.",
   "start_url": "./?source=pwa",
   "scope": "./",
   "display": "standalone",
