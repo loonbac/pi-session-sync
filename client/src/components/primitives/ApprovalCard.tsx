@@ -256,7 +256,7 @@ export default function ApprovalCard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover"
+        className="mx-auto block w-fit rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn transition-colors duration-150 hover:bg-hover"
       >
         Abrir la pregunta
       </button>
@@ -265,7 +265,7 @@ export default function ApprovalCard({
 
   if (sent) {
     return (
-      <div className="flex w-full max-w-80 items-center gap-3" style={{ animation: "pop-in 260ms cubic-bezier(0.23,1,0.32,1) both" }}>
+      <div className="mx-auto flex w-full max-w-md items-center justify-center gap-3" style={{ animation: "pop-in 260ms cubic-bezier(0.23,1,0.32,1) both" }}>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-green-tint py-1 pr-2.5 pl-1 text-[14.5px] font-medium text-green">
           <span className="flex size-4.5 items-center justify-center rounded-full bg-green text-white">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
@@ -282,7 +282,7 @@ export default function ApprovalCard({
   }
 
   return (
-    <div className="w-full max-w-80">
+    <div className="mx-auto w-full max-w-md">
       <div className="relative overflow-hidden rounded-card bg-surface shadow-card" style={{ animation: "fade-up 380ms cubic-bezier(0.23,1,0.32,1) both" }}>
         <button
           type="button"
