@@ -6,15 +6,15 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
 
 ## 0. Mapa de este repositorio (rellenar por repo)
 
-- **Stack:** TypeScript ESM, Node >=20. Raíz sin dependencias de runtime (daemon + extensión de Pi; `tsx` y `typescript` solo dev). Cliente en `client/`: React 19 + Vite 6 + Tailwind CSS 4 (`client/package.json`).
+- **Stack:** TypeScript ESM, Node `^22.18.0 || >=24`. Raíz sin dependencias de runtime (daemon + extensión de Pi; `tsx`, `typescript`, `eslint` y `typescript-eslint` solo dev). Cliente en `client/`: React 19 + Vite 6 + Tailwind CSS 4 (`client/package.json`).
 - **Comandos:**
   - Prueba de un archivo: `npx tsx --test tests/<archivo>.test.ts` (en la raíz)
   - Pruebas completas: `npm test` (raíz; `pretest` corre `scripts/ensure-shell.mjs`, que despliega el shell si falta `pwa/index.html`)
-  - Lint / tipos: sin linter configurado. Tipos raíz: `npm run build` (`tsc -p tsconfig.json`). Tipos del cliente: `npx tsc -p tsconfig.json --noEmit` dentro de `client/`
+  - Lint / tipos: `npm run lint` (`eslint .`, `eslint.config.mjs`). Tipos raíz: `npm run build` (`tsc -p tsconfig.json`). Tipos del cliente: `npx tsc -p tsconfig.json --noEmit` dentro de `client/`
   - Build: raíz `npm run build`; cliente `npm run build` dentro de `client/` (`tsc --noEmit` + `vite build`)
   - Deploy del shell: `npm run deploy` dentro de `client/` (estampa `client/src/version.ts` por conteo de commits y copia `client/dist` a `pwa/`)
   - **Compilar y probar siempre en `nixos-laptop`** (`loonbac@100.81.168.104` por Tailscale; regla global): sincronizar el repo ahí, correr build/tests ahí, y traer de vuelta solo el shell desplegado (`pwa/`) y `client/src/version.ts` si cambió la estampa. Nunca compilar en esta PC.
-- **Checks:** sin linter ni CI en el repo (no hay `.github/` ni `ci/`). Las reglas viven en la suite `node:test` de `tests/`: unitarias y de marcadores estructurales sobre el cliente, más sondas que levantan la app real (Chromium vía `tests/helpers/app-probe.ts`). `tsconfig.json` raíz y `client/tsconfig.json` con `strict: true`.
+- **Checks:** ESLint (`npm run lint`, con `@typescript-eslint/switch-exhaustiveness-check` en `error` sobre `src/` y `client/src/`). Sin CI en el repo (no hay `.github/` ni `ci/`). Las reglas viven en la suite `node:test` de `tests/`: unitarias y de marcadores estructurales sobre el cliente, más sondas que levantan la app real (Chromium vía `tests/helpers/app-probe.ts`). `tsconfig.json` raíz y `client/tsconfig.json` con `strict: true`.
 - **CI local:** no hay `ci/` ni `.github/` configurados todavía en este repo; la sección 9 documenta el flujo objetivo de atestación firmada cuando se adopte. Mientras tanto, la verificación corre en `nixos-laptop` por la regla global de compilar/probar siempre ahí; no hay CI remoto configurado.
 - **Módulos:** (la estructura vigente no sigue la convención `src/modules/` de la sección 1: no reorganizar por la plantilla sin un cambio propio que lo decida)
 
@@ -31,7 +31,7 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
   | `src/cli/` | Punto de entrada CLI del daemon (`run-helper.ts`) con manejo de `SIGINT`/`SIGTERM` | Binario `pi-session-sync-helper` (`dist/cli/run-helper.js` en `bin` de `package.json`) |
   | `client/src/` | PWA en React: arranque y lista de sesiones (`main.tsx`), chat y composer (`chat.tsx`), versión (`version.ts`) | Shell estático servido desde `pwa/` |
   | `client/src/*.css` | Estilos de la PWA: tokens/Tailwind (`tokens.css`), skin Roam (`roam.css`), animaciones (`motion.css`) y contención de scroll (`scroll.css`) | Hojas importadas desde `main.tsx` y `chat.tsx` |
-  | `client/src/lib/` | Helpers puros y hooks compartidos (`attachment`, `dictation`, `echo`, `markdown`, `pinned-scroll`, `prefetch`, `streaming`, `streaming-text`, `theme`, `use-keyboard-height`, `use-scroll-lock`, `use-visual-height`, `utils`, `work-indicator`) | Exports de cada archivo, cubiertos por tests en `tests/pwa-*.test.ts` |
+  | `client/src/lib/` | Helpers puros y hooks compartidos (`attachment`, `cn`, `dictation`, `echo`, `markdown`, `pinned-scroll`, `prefetch`, `streaming`, `streaming-text`, `theme`, `use-keyboard-height`, `use-scroll-lock`, `use-visual-height`, `work-indicator`) | Exports de cada archivo, cubiertos por tests en `tests/pwa-*.test.ts` |
   | `client/src/components/` | Componentes de dominio (`ThemeToggle.tsx`, `TodoTasks.tsx`, `ToolChips.tsx`) | Export `default` de cada componente y tipos (`TodoTask`, `ToolStep`, `ToolDetailLine`) |
   | `client/src/components/atoms/` | Átomos de UI reutilizables (`Button.tsx`) | `Button`, `buttonVariants`, `ButtonVariant` |
   | `client/src/components/primitives/` | Primitivas de UI (`ApprovalCard.tsx`, `ApprovalConfirm.tsx`, `GlideMenu.tsx`, `TaskRows.tsx`, `ThinkingState.tsx`) | Export `default`, `toggleAnswer` y tipos (`ApprovalQuestion`, `TaskRow`, `ThinkingRow`) |
