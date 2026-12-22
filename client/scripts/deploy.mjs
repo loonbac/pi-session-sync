@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
-const WORKER_VERSION = "pi-chat-v8";
+const WORKER_VERSION = "pi-chat-v9";
 const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health", "/events", "/files", "/push/public-key", "/push/subscribe", "/push/unsubscribe"];
 
 function workerSource(shellFiles) {
