@@ -6,7 +6,7 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
 
 ## 0. Mapa de este repositorio (rellenar por repo)
 
-- **Stack:** TypeScript ESM, Node `^22.18.0 || >=24`. Raíz sin dependencias de runtime (daemon + extensión de Pi; `tsx`, `typescript`, `eslint` y `typescript-eslint` solo dev). Cliente en `client/`: React 19 + Vite 6 + Tailwind CSS 4 (`client/package.json`).
+- **Stack:** TypeScript ESM, Node `^22.18.0 || >=24` en la raíz (intersección entre ESLint 10 `^20.19.0 || ^22.13.0 || >=24` y las transitivas `hashery`/`hookified` `>=22.18.0`; excluye `23.x`). Raíz sin dependencias de runtime (daemon + extensión de Pi; `tsx`, `typescript`, `eslint` y `typescript-eslint` solo dev). Cliente en `client/`: React 19 + Vite 6 + Tailwind CSS 4, Node `^22.20.0 || >=24.12.0` (cubre el paquete opcional `@napi-rs/lzma-linux-x64-gnu@1.5.1` en Linux x64 glibc; `client/package.json`).
 - **Comandos:**
   - Prueba de un archivo: `npx tsx --test tests/<archivo>.test.ts` (en la raíz)
   - Pruebas completas: `npm test` (raíz; `pretest` corre `scripts/ensure-shell.mjs`, que despliega el shell si falta `pwa/index.html`)
