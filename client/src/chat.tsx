@@ -226,6 +226,10 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
  * waiting for user response or errors, never typing (the work indicator
  * lives in the thread).
  */
+// Single-line textarea is ~28px (18px line-height + 10px vertical padding);
+// anything taller has wrapped to 2+ visual lines and must switch to card layout.
+const COMPOSER_SINGLE_LINE_MAX_PX = 36;
+
 export default function ChatView({
   sessionId,
   name,
@@ -266,7 +270,9 @@ export default function ChatView({
   );
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
+  const [composerWrapped, setComposerWrapped] = useState(false);
   const [pendingImage, setPendingImage] = useState<{ preview: string; mediaType: string; data: string } | null>(null);
+  const composerExpanded = draft.includes("\n") || composerWrapped || Boolean(pendingImage);
   const [sendState, setSendState] = useState<
     { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
   >({ kind: "idle" });
@@ -485,12 +491,26 @@ export default function ChatView({
 
   // The composer grows with the text up to a cap instead of scrolling one
   // row: reset, measure, clamp. Past the cap it scrolls inside (max-h-28).
-  useEffect(() => {
+  // Use layout effect so a wrapped line latches into stacked card layout
+  // before paint and never renders multiple lines inside rounded-full.
+  useLayoutEffect(() => {
     const el = draftRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
-  }, [draft]);
+    const measure = () => {
+      el.style.height = "auto";
+      const scrollHeight = el.scrollHeight;
+      el.style.height = `${Math.min(scrollHeight, 112)}px`;
+      if (draft.length === 0) {
+        setComposerWrapped(false);
+      } else if (scrollHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
+        setComposerWrapped(true);
+      }
+    };
+    measure();
+    if (draft.length === 0 || composerExpanded) return;
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [draft, composerExpanded]);
 
   // ?debug=1 paints the real numbers on screen: visual vs layout viewport,
   // rendered root height and focus. Safari disagreements show up here.
@@ -1296,7 +1316,7 @@ export default function ChatView({
               void handleImageFile(files[0] ?? null);
             }}
             className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color] duration-150 focus-within:border-line-strong ${
-              draft.includes("\n") || draft.length > 80 || Boolean(pendingImage) ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
+              composerExpanded ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
             }`}
           >
             <input
@@ -1333,7 +1353,7 @@ export default function ChatView({
             )}
             <div
               className={`grid items-end gap-x-1 gap-y-1.5 ${
-                draft.includes("\n") || draft.length > 80
+                composerExpanded
                   ? "grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
                   : "grid-cols-[28px_minmax(0,1fr)_auto_28px_28px]"
               }`}
@@ -1345,7 +1365,7 @@ export default function ChatView({
                 disabled={!isReachable}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { setModelMenuOpen(false); setCommandsOpen(false); setSourcesOpen(false); setPlusOpen((open) => !open); }}
-                className={`flex size-7 shrink-0 items-center justify-center justify-self-start rounded-full text-ink-3 transition-[background-color,color,transform] duration-150 hover:bg-hover hover:text-ink active:scale-[0.94] disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""} ${draft.includes("\n") || draft.length > 80 ? "col-start-1 row-start-2" : "col-start-1 row-start-1"}`}
+                className={`flex size-7 shrink-0 items-center justify-center justify-self-start rounded-full text-ink-3 transition-[background-color,color,transform] duration-150 hover:bg-hover hover:text-ink active:scale-[0.94] disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""} ${composerExpanded ? "col-start-1 row-start-2" : "col-start-1 row-start-1"}`}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               </button>
@@ -1375,7 +1395,7 @@ export default function ChatView({
                     if (isReachable) void send();
                   }
                 }}
-                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[15px] leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.includes("\n") || draft.length > 80 ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[15px] leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
               />
 
               {(models?.length ?? 0) > 0 && (
@@ -1387,7 +1407,7 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => { setPlusOpen(false); setCommandsOpen(false); setSourcesOpen(false); setModelMenuOpen((open) => !open); }}
-                  className={`flex h-7 max-w-48 shrink-0 items-center gap-1 rounded-full px-1.5 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
+                  className={`flex h-7 max-w-48 shrink-0 items-center gap-1 rounded-full px-1.5 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
                 >
                   <span className="truncate">{currentModelName}</span>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
@@ -1401,7 +1421,7 @@ export default function ChatView({
                   disabled={stopState === "stopping"}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => void stopSession()}
-                  className={`flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${draft.includes("\n") || draft.length > 80 ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                  className={`flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
                 </button>
@@ -1413,12 +1433,12 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={toggleDictation}
-                  className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-[0.94] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"} ${draft.includes("\n") || draft.length > 80 ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                  className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-[0.94] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"} ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" /></svg>
                 </button>
               ) : (
-                <span className={`size-7 ${draft.includes("\n") || draft.length > 80 ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`} />
+                <span className={`size-7 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`} />
               )}
 
               <button
@@ -1427,7 +1447,7 @@ export default function ChatView({
                 disabled={!isReachable || (draft.trim().length === 0 && !pendingImage) || sendState.kind === "sending"}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
-                className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] ${draft.includes("\n") || draft.length > 80 ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
+                className={`flex size-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.94] ${composerExpanded ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
                 style={{
                   background: isReachable && (draft.trim().length > 0 || Boolean(pendingImage)) && sendState.kind !== "sending" ? "var(--ink)" : "var(--field)",
                   color: isReachable && (draft.trim().length > 0 || Boolean(pendingImage)) && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-3)"
