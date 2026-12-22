@@ -12,6 +12,12 @@ import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
 import SubagentsPanel, { type SubagentSummary } from "./components/SubagentsPanel";
 import {
+  botColorsEqual,
+  loadStoredBotColors,
+  reconcileBotColors,
+  saveStoredBotColors
+} from "./lib/bot-colors";
+import {
   diffSessionNotifications,
   readNotificationsState,
   showSessionNotification,
@@ -91,7 +97,7 @@ function sessionLabel(session: SessionSnapshot): string {
   return base || session.sessionId;
 }
 
-function toRow(session: SessionSnapshot): TaskRow {
+function toRow(session: SessionSnapshot, botColor?: string): TaskRow {
   const source = session.source ?? "published";
   const stateLabel =
     source === "attached"
@@ -119,7 +125,7 @@ function toRow(session: SessionSnapshot): TaskRow {
     key: session.sessionId,
     label: sessionLabel(session),
     amount: timeAgo(session.startedAt) || stateLabel,
-    ...(botState ? { botState } : {}),
+    ...(botState ? { botState, ...(botColor ? { botColor } : {}) } : {}),
     status:
       session.approvals.length > 0
         ? "attention"
@@ -165,6 +171,7 @@ function UpdatePill() {
 function App() {
   const [token, setToken] = useState(readToken);
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
+  const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [subagentCount, setSubagentCount] = useState(0);
   const [subagents, setSubagents] = useState<SubagentSummary[]>([]);
   const [subagentsOpen, setSubagentsOpen] = useState(false);
@@ -238,7 +245,17 @@ function App() {
         throw new Error(`http ${response.status}`);
       }
       const aggregate = (await response.json()) as Aggregate;
-      setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
+      const nextSessions = aggregate.sessions || [];
+      setGroups(sortGroupsByOpenTime(groupByProject(nextSessions)));
+      const openIds = nextSessions
+        .filter((s) => (s.source ?? "published") !== "transcript")
+        .map((s) => s.sessionId);
+      setBotColors((prev) => {
+        const next = reconcileBotColors(prev, openIds);
+        if (botColorsEqual(prev, next)) return prev;
+        saveStoredBotColors(next);
+        return next;
+      });
       setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
       setError("");
       setAuthError("");
@@ -292,7 +309,17 @@ function App() {
       fallbackTimer = setInterval(() => void refresh(), 5000);
     };
     const applyAggregate = (aggregate: Aggregate) => {
-      setGroups(sortGroupsByOpenTime(groupByProject(aggregate.sessions || [])));
+      const nextSessions = aggregate.sessions || [];
+      setGroups(sortGroupsByOpenTime(groupByProject(nextSessions)));
+      const openIds = nextSessions
+        .filter((s) => (s.source ?? "published") !== "transcript")
+        .map((s) => s.sessionId);
+      setBotColors((prev) => {
+        const next = reconcileBotColors(prev, openIds);
+        if (botColorsEqual(prev, next)) return prev;
+        saveStoredBotColors(next);
+        return next;
+      });
       setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
       setError("");
       setAuthError("");
@@ -757,7 +784,7 @@ function App() {
                     </button>
                     {!collapsed && (
                       <TaskRows
-                        rows={group.sessions.map(toRow)}
+                        rows={group.sessions.map((session) => toRow(session, botColors[session.sessionId]))}
                         selectedKey={selectedId}
                         onToggleRow={(key) => setSelectedId(key)}
                       />
