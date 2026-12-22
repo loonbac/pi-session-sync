@@ -40,6 +40,7 @@ export interface SessionNotificationEvent {
 
 const STORAGE_KEY = "pi-sync-notifications";
 const PUSH_ACTIVE_KEY = "pi-sync-push-active";
+let pushSyncSeq = 0;
 
 export function isWorkingActivity(activity: string): boolean {
   return activity === "thinking" || activity === "tooling" || activity === "editing";
@@ -201,32 +202,45 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
     return false;
   }
 
+  const seq = ++pushSyncSeq;
+  const isStale = () => seq !== pushSyncSeq || readNotificationsState() !== "enabled";
+
   try {
     const keyRes = await fetch("./push/public-key", {
       headers: { Authorization: `Bearer ${token}` }
     });
+    if (isStale()) return false;
     if (!keyRes.ok) {
       setPushActiveFlag(false);
       return false;
     }
     const keyPayload = (await keyRes.json()) as { publicKey?: string };
+    if (isStale()) return false;
     if (!keyPayload.publicKey || typeof keyPayload.publicKey !== "string") {
       setPushActiveFlag(false);
       return false;
     }
 
     const registration = await navigator.serviceWorker.ready;
+    if (isStale()) return false;
     if (!registration.pushManager) {
       setPushActiveFlag(false);
       return false;
     }
 
     let subscription = await registration.pushManager.getSubscription();
+    if (isStale()) return false;
+    let created = false;
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(keyPayload.publicKey)
       });
+      created = true;
+    }
+    if (isStale()) {
+      if (created) void subscription.unsubscribe().catch(() => {});
+      return false;
     }
 
     const subJson = subscription.toJSON();
@@ -246,16 +260,18 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
         keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth }
       })
     });
+    if (isStale()) return false;
     const ok = saveRes.ok;
     setPushActiveFlag(ok);
     return ok;
   } catch {
-    setPushActiveFlag(false);
+    if (!isStale()) setPushActiveFlag(false);
     return false;
   }
 }
 
 export async function unsubscribePush(token: string): Promise<void> {
+  pushSyncSeq += 1;
   setPushActiveFlag(false);
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
   try {

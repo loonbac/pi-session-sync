@@ -294,10 +294,16 @@ test("daemon HTTP /push/* routes enforce auth, push without SSE clients, and pru
   const authHeader = { authorization: "Bearer secret-tok" };
 
   try {
-    // Unauthenticated requests are rejected with 401.
+    // Unauthenticated requests are rejected with 401 regardless of HTTP method.
     assert.equal((await fetch(`${base}/push/public-key`)).status, 401);
+    assert.equal((await fetch(`${base}/push/public-key`, { method: "POST" })).status, 401);
+    assert.equal((await fetch(`${base}/push/subscribe`, { method: "GET" })).status, 401);
     assert.equal((await fetch(`${base}/push/subscribe`, { method: "POST", body: "{}" })).status, 401);
+    assert.equal((await fetch(`${base}/push/unsubscribe`, { method: "GET" })).status, 401);
     assert.equal((await fetch(`${base}/push/unsubscribe`, { method: "POST", body: "{}" })).status, 401);
+    assert.equal((await fetch(`${base}/push/public-key`, { method: "POST", headers: authHeader })).status, 405);
+    assert.equal((await fetch(`${base}/push/subscribe`, { method: "GET", headers: authHeader })).status, 405);
+    assert.equal((await fetch(`${base}/push/unsubscribe`, { method: "GET", headers: authHeader })).status, 405);
 
     const keyRes = await fetch(`${base}/push/public-key`, { headers: authHeader });
     assert.equal(keyRes.status, 200);
