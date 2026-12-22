@@ -540,7 +540,7 @@ function App() {
             <ThemeToggle />
           </div>
         </header>
-        <main className="roam-auth">
+        <main className="roam-auth anim-panel-enter">
           <h1
             data-probe="title"
             className="mt-5 text-[clamp(24px,3.6vw,32px)] font-semibold leading-[1.25] text-ink"
@@ -592,7 +592,7 @@ function App() {
                 type="button"
                 onClick={saveToken}
                 disabled={tokenDraft.trim().length === 0}
-                className="flex h-12 w-full items-center justify-center rounded-control bg-accent text-[15px] font-semibold text-white transition-colors duration-150 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
+                className="btn-spring flex h-12 w-full items-center justify-center rounded-control bg-accent text-[15px] font-semibold text-white hover:brightness-105 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
               >
                 Guardar
               </button>
@@ -612,9 +612,10 @@ function App() {
 
   if (selected && isNarrow) {
     return (
-      <main className="h-dvh">
+      <main className="anim-view-enter h-dvh">
         {updateReady && <UpdatePill />}
         <ChatView
+          key={selected.sessionId}
           sessionId={selected.sessionId}
           name={sessionLabel(selected)}
           activity={selected.activity}
@@ -635,10 +636,10 @@ function App() {
         />
         {subagentsOpen && (
           <div
-            className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
+            className="anim-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
             onClick={() => setSubagentsOpen(false)}
           >
-            <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+            <div className="anim-panel-enter w-full max-w-md" onClick={(event) => event.stopPropagation()}>
               <SubagentsPanel
                 subagents={subagents}
                 loading={subagentsLoading}
@@ -818,7 +819,7 @@ function App() {
               type="button"
               aria-expanded={subagentsOpen}
               onClick={() => setSubagentsOpen((open) => !open)}
-              className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[13px] text-ink transition-colors duration-100 hover:bg-hover"
+              className="btn-spring ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[13px] text-ink hover:bg-hover"
             >
               <span>Subagentes</span>
               {subagentCount > 0 && (
@@ -829,7 +830,7 @@ function App() {
             </button>
           </header>
           {subagentsOpen && (
-            <div className="absolute right-4 top-[72px] z-40 w-[min(24rem,calc(100%-2rem))]">
+            <div className="anim-panel-enter absolute right-4 top-[72px] z-40 w-[min(24rem,calc(100%-2rem))]">
               <SubagentsPanel
                 subagents={subagents}
                 loading={subagentsLoading}
@@ -842,6 +843,7 @@ function App() {
           {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
           {selected && (
             <ChatView
+              key={selected.sessionId}
               sessionId={selected.sessionId}
               name={sessionLabel(selected)}
               activity={selected.activity}
@@ -864,10 +866,10 @@ function App() {
       </div>
       {isNarrow && subagentsOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
+          className="anim-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
           onClick={() => setSubagentsOpen(false)}
         >
-          <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+          <div className="anim-panel-enter w-full max-w-md" onClick={(event) => event.stopPropagation()}>
             <SubagentsPanel
               subagents={subagents}
               loading={subagentsLoading}

@@ -117,7 +117,7 @@ export default function TodoTasks({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
-          className="-mx-1.5 flex w-fit items-center gap-1.5 rounded-control px-1.5 py-1 text-[13px] text-ink-2 transition-colors hover:bg-hover"
+          className="btn-row-spring -mx-1.5 flex w-fit items-center gap-1.5 rounded-control px-1.5 py-1 text-[13px] text-ink-2 hover:bg-hover"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-200" style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }} aria-hidden="true">
             <path d="M6 9l6 6 6-6" />
@@ -142,7 +142,7 @@ export default function TodoTasks({
                   type="button"
                   aria-expanded={expanded}
                   onClick={() => setOpenRows((current) => ({ ...current, [task.id]: !expanded }))}
-                  className="flex min-h-11 w-full items-center gap-2.5 px-2.5 text-left"
+                  className="btn-row-spring flex min-h-11 w-full items-center gap-2.5 px-2.5 text-left"
                 >
                   <span className="flex size-6 shrink-0 items-center justify-center">{badgeFor(task, index)}</span>
                   <span className={`min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink ${task.status === "done" ? "line-through opacity-60" : ""}`}>{task.title}</span>

@@ -163,8 +163,7 @@ export default function ThinkingState({
         type="button"
         aria-expanded={expanded}
         onClick={() => setManualExpanded((current) => !(current ?? autoExpanded))}
-        className="-mx-1.5 flex w-fit items-center gap-2 rounded-control px-1.5 py-1
-          transition-colors duration-100 hover:bg-hover-2"
+        className="btn-row-spring -mx-1.5 flex w-fit items-center gap-2 rounded-control px-1.5 py-1 hover:bg-hover-2"
       >
         {icon ? (
           <span className="flex shrink-0 transition-colors duration-200" style={{ color: working ? "var(--ink-2)" : "var(--ink-3)" }}>
@@ -294,7 +293,7 @@ export default function ThinkingState({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setSelectedTool(selected ? null : row.primary)}
-                    className={`${rowClass} transition-colors duration-150 ${selected ? "bg-inset" : "hover:bg-hover"}`}
+                    className={`btn-row-spring ${rowClass} ${selected ? "bg-inset" : "hover:bg-hover"}`}
                     style={animation}
                   >
                     {content}

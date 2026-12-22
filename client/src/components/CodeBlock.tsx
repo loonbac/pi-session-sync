@@ -174,9 +174,11 @@ export default function CodeBlock(props: CodeBlockProps) {
             onClick={() => {
               void handleCopy();
             }}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-control px-2 text-[12px] font-medium text-ink-2 transition-colors duration-100 hover:bg-hover hover:text-ink"
+            className={`btn-spring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-control px-2 text-[12px] font-medium hover:bg-hover ${copied ? "text-green" : "text-ink-2 hover:text-ink"}`}
           >
-            <span>{copied ? copiedLabel : copyLabel}</span>
+            <span key={copied ? "copied" : "copy"} className={copied ? "anim-icon-pop" : undefined}>
+              {copied ? copiedLabel : copyLabel}
+            </span>
           </button>
         )}
       </div>

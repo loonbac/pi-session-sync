@@ -55,7 +55,7 @@ export default function ToolChips({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="-mx-1.5 flex w-fit items-center gap-1.5 rounded-control px-1.5 py-1 text-[14.5px] text-ink-2 transition-colors duration-100 hover:bg-hover"
+        className="btn-row-spring -mx-1.5 flex w-fit items-center gap-1.5 rounded-control px-1.5 py-1 text-[14.5px] text-ink-2 hover:bg-hover"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-200" style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }} aria-hidden="true">
           <path d="M6 9l6 6 6-6" />
@@ -75,7 +75,7 @@ export default function ToolChips({
                     type="button"
                     aria-expanded={rowOpen}
                     onClick={() => toggleRow(key)}
-                    className="group/row flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-1 text-left transition-colors duration-100 hover:bg-hover"
+                    className="btn-row-spring group/row flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-1 text-left hover:bg-hover"
                   >
                     <span className="relative flex size-4 shrink-0 items-center justify-center text-ink-3">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill={row.icon === "think" ? "currentColor" : "none"} stroke="currentColor" className={`transition-opacity duration-100 group-hover/row:opacity-0 ${rowOpen ? "opacity-0" : ""}`} aria-hidden="true">
@@ -101,7 +101,7 @@ export default function ToolChips({
                                 type="button"
                                 onClick={() => onPreviewImage?.(image)}
                                 aria-label={`Ver imagen de la herramienta ${imageIndex + 1}`}
-                                className="overflow-hidden rounded-[6px] border border-line transition-opacity hover:opacity-85"
+                                className="overflow-hidden rounded-[6px] border border-line transition-[transform,opacity] duration-150 hover:scale-[1.05] hover:opacity-90 active:scale-[0.94]"
                               >
                                 <img
                                   src={`data:${image.mediaType};base64,${image.data}`}
