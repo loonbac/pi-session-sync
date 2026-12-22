@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseTodoStatus, todoStatusLabel, type TodoStatus } from "../client/src/components/TodoTasks.tsx";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("parseTodoStatus normalizes known and unknown values", () => {
   const known: TodoStatus[] = ["pending", "in_progress", "blocked", "done", "dropped"];
@@ -17,4 +22,23 @@ test("todoStatusLabel maps every TodoStatus exhaustively", () => {
   assert.equal(todoStatusLabel("blocked"), "Bloqueada");
   assert.equal(todoStatusLabel("dropped"), "Descartada");
   assert.equal(todoStatusLabel("pending"), "Pendiente");
+});
+
+test("TodoTasks starts collapsed on mobile with capped scroll height and stays open on desktop", () => {
+  const todoSource = readFileSync(join(repoRoot, "client", "src", "components", "TodoTasks.tsx"), "utf8");
+  assert.match(todoSource, /defaultOpen\s*=\s*true/, "desktop default stays open");
+  assert.match(todoSource, /useState\(defaultOpen\)/, "initial open state comes from defaultOpen");
+  assert.match(todoSource, /open\s*\?\s*"mb-1\.5 flex items-center gap-2"\s*:\s*"flex items-center gap-2"/, "no bottom gap when collapsed");
+
+  const chatSource = readFileSync(join(repoRoot, "client", "src", "chat.tsx"), "utf8");
+  assert.match(
+    chatSource,
+    /max-h-\[40vh\][^\n]*md:hidden[\s\S]{0,160}<TodoTasks tasks=\{todos\} defaultOpen=\{false\} \/>/,
+    "mobile TodoTasks starts collapsed inside a height-capped scrollable strip"
+  );
+  assert.match(
+    chatSource,
+    /<aside[^>]*md:flex[\s\S]{0,200}<TodoTasks tasks=\{todos\} \/>/,
+    "desktop sidebar TodoTasks keeps default open state"
+  );
 });
