@@ -1,3 +1,6 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 export interface SyncConfig {
   serverHost: string;
   serverPort: number;
@@ -14,6 +17,10 @@ export interface SyncConfig {
   heartbeatMs: number;
   /** How recent a transcript must be to be discovered, in milliseconds. */
   discoveryWindowMs: number;
+  /** Directory outside git holding persistent daemon state (VAPID keys, push subscriptions). */
+  stateDir: string;
+  /** Contact URI (`mailto:` or `https://`) included in VAPID JWT `sub` claim. */
+  vapidSubject: string;
 }
 
 const DEFAULT_PORT = 42771;
@@ -52,6 +59,10 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     subagentTasksDir: env.PI_SYNC_SUBAGENT_TASKS_DIR?.trim() || undefined,
     subagentRefreshMs: positiveMs(env.PI_SYNC_SUBAGENT_REFRESH_MS?.trim(), 15_000),
     heartbeatMs: positiveMs(env.PI_SYNC_HEARTBEAT_MS?.trim(), 60_000),
-    discoveryWindowMs: positiveMs(env.PI_SYNC_DISCOVERY_WINDOW_MS?.trim(), 1_800_000)
+    discoveryWindowMs: positiveMs(env.PI_SYNC_DISCOVERY_WINDOW_MS?.trim(), 1_800_000),
+    stateDir:
+      env.PI_SYNC_STATE_DIR?.trim() ||
+      join(env.XDG_STATE_HOME?.trim() || join(homedir(), ".local", "state"), "pi-session-sync"),
+    vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync"
   };
 }

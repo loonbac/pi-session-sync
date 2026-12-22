@@ -112,3 +112,22 @@ export interface SessionAggregate {
   /** Live subagents across this machine, counted from their task records. */
   subagents: number;
 }
+
+export interface PushSubscriptionKeys {
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+  createdAt: number;
+}
+
+export interface PushPayload {
+  kind: "approval" | "done" | "error";
+  tag: string;
+  title: string;
+  body: string;
+  sessionId: string;
+}

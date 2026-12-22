@@ -18,8 +18,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
-const WORKER_VERSION = "pi-chat-v7";
-const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health", "/events", "/files"];
+const WORKER_VERSION = "pi-chat-v8";
+const API_PATHS = ["/sessions", "/thread", "/send", "/publish", "/retire", "/health", "/events", "/files", "/push/public-key", "/push/subscribe", "/push/unsubscribe"];
 
 function workerSource(shellFiles) {
   return `/**
@@ -71,6 +71,28 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   event.respondWith(caches.match(event.request).then((hit) => hit ?? fetch(event.request)));
+});
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  const title = typeof data.title === "string" && data.title ? data.title : "Pi Session Sync";
+  const body = typeof data.body === "string" ? data.body : "";
+  const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
+  const sessionId = typeof data.sessionId === "string" ? data.sessionId : undefined;
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      ...(tag ? { tag } : {}),
+      data: sessionId ? { sessionId } : {}
+    })
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
