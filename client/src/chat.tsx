@@ -42,7 +42,8 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
         "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 " +
         "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
         "[&_a]:text-accent [&_a]:underline " +
-        "[&_pre]:my-1 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:rounded-[6px] [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[12.5px] " +
+        "[&_pre]:my-1 [&_pre]:max-w-full [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] sm:[&_pre]:overflow-x-auto sm:[&_pre]:whitespace-pre [&_pre]:rounded-[6px] [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[12.5px] " +
+        "[&_code]:[overflow-wrap:anywhere] " +
         "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-2"
       }
       dangerouslySetInnerHTML={{ __html: html }}
@@ -999,7 +1000,7 @@ export default function ChatView({
       )}
 
       {todos.length > 0 && (
-        <div className="max-h-[40vh] shrink-0 overflow-y-auto border-b border-line bg-canvas px-3 py-1.5 sm:px-6 md:hidden">
+        <div className="max-h-[40vh] shrink-0 overflow-x-hidden overflow-y-auto border-b border-line bg-canvas px-3 py-1.5 sm:px-6 md:hidden">
           <div className="mx-auto w-full max-w-[48rem]">
             <TodoTasks tasks={todos} defaultOpen={false} />
           </div>
@@ -1007,10 +1008,10 @@ export default function ChatView({
       )}
       <div
         ref={msgsRef}
-        className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
+        className="flex min-h-0 flex-1 flex-col touch-pan-y overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
-        <div ref={contentRef} className="mx-auto flex w-full max-w-[48rem] flex-col gap-3">
+        <div ref={contentRef} className="mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
         {error !== "" && (
           <p role="status" className="text-center text-[12px] text-ink-3">
             {error}
@@ -1018,8 +1019,8 @@ export default function ChatView({
         )}
         {renderedEntries.map((entry) =>
           entry.role === "user" ? (
-            <div key={entry.id} className="flex min-w-0 justify-end pl-12">
-              <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
+            <div key={entry.id} className="flex min-w-0 justify-end pl-6 sm:pl-12">
+              <div className="w-fit min-w-0 max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
                 {entry.images && entry.images.length > 0 && (
                   <div className="mb-1.5 flex flex-row flex-wrap gap-1.5">
                     {entry.images.map((image, index) => (
@@ -1066,7 +1067,7 @@ export default function ChatView({
               <MarkdownText text={entry.text} small />
             </div>
           ) : (
-            <div key={entry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-8">
+            <div key={entry.id} className="flex min-w-0 max-w-full flex-col gap-1 pr-0 sm:pr-8">
               {entry.thinking && (
                 <ThinkingState
                   variant="Reasoning"
@@ -1099,8 +1100,8 @@ export default function ChatView({
           )
         )}
         {echoes.map((echo) => (
-          <div key={echo.id} className="flex min-w-0 justify-end pl-12">
-            <div className="w-fit min-w-0 max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
+          <div key={echo.id} className="flex min-w-0 justify-end pl-6 sm:pl-12">
+            <div className="w-fit min-w-0 max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
               <MarkdownText text={echo.text} />
             </div>
           </div>
