@@ -953,38 +953,6 @@ export default function ChatView({
       </header>
       )}
 
-      {primaryApproval && (
-        <div className="relative z-10 shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6" role="status">
-          {primaryApproval.kind === "confirm" ? (
-            <div className="mx-auto w-full max-w-[48rem]">
-              <ApprovalConfirm
-                title={primaryApproval.summary}
-                message={primaryApproval.message ?? ""}
-                sending={confirmSending}
-                result={confirmResult}
-                onAnswer={(granted) => void answerConfirm(granted)}
-              />
-            </div>
-          ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
-            <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2">
-              <div className="flex items-center justify-between text-[12.5px] text-ink-3">
-                <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
-                <span className="truncate pl-2 text-ink-3">{primaryApproval.summary}</span>
-              </div>
-              <ApprovalCard
-                questions={primaryApproval.questions}
-                onSubmitted={(answers, customAnswers) => {
-                  void submitApprovalAnswer(answers, customAnswers);
-                }}
-              />
-            </div>
-          ) : (
-            <p className="mx-auto w-full max-w-[48rem] text-[13.5px] text-ink">
-              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {primaryApproval.summary}
-            </p>
-          )}
-        </div>
-      )}
       {todos.length > 0 && (
         <div className="shrink-0 border-b border-line bg-canvas px-3 py-2.5 sm:px-6 md:hidden">
           <div className="mx-auto w-full max-w-[48rem]">
@@ -1096,6 +1064,38 @@ export default function ChatView({
         </div>
       </div>
 
+      {primaryApproval && (
+        <div className="relative z-10 shrink-0 bg-canvas px-3 pt-2 sm:px-6" role="status">
+          {primaryApproval.kind === "confirm" ? (
+            <div className="mx-auto w-full max-w-[48rem]">
+              <ApprovalConfirm
+                title={primaryApproval.summary}
+                message={primaryApproval.message ?? ""}
+                sending={confirmSending}
+                result={confirmResult}
+                onAnswer={(granted) => void answerConfirm(granted)}
+              />
+            </div>
+          ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
+            <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2">
+              <div className="flex items-center justify-between text-[12.5px] text-ink-3">
+                <span className="font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
+                <span className="truncate pl-2 text-ink-3">{primaryApproval.summary}</span>
+              </div>
+              <ApprovalCard
+                questions={primaryApproval.questions}
+                onSubmitted={(answers, customAnswers) => {
+                  void submitApprovalAnswer(answers, customAnswers);
+                }}
+              />
+            </div>
+          ) : (
+            <p className="mx-auto w-full max-w-[48rem] text-[13.5px] text-ink">
+              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {primaryApproval.summary}
+            </p>
+          )}
+        </div>
+      )}
       <div
         className="shrink-0 bg-canvas px-3 pb-2 pt-2 sm:px-6"
         style={{
