@@ -5,6 +5,7 @@ Componentes de UI específicos del dominio de la PWA que combinan estado local y
 
 ## API pública
 - `ThemeToggle.tsx`: export `default` `ThemeToggle`.
+- `NotificationToggle.tsx`: export `default` `NotificationToggle`.
 - `TodoTasks.tsx`: export `default` `TodoTasks`, `parseTodoStatus`, `todoStatusLabel` y tipos `TodoTask`, `TodoStatus`.
 - `ToolChips.tsx`: export `default` `ToolChips` y tipos `ToolStep`, `ToolDetailLine`.
 - Subcarpetas propias: `atoms/` (controles atómicos) y `primitives/` (primitivas de interacción y layout).

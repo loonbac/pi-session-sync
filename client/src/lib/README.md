@@ -4,7 +4,7 @@
 Helpers puros, utilidades de formato/red y hooks de React compartidos por la PWA (`main.tsx`, `chat.tsx` y componentes), aislados del DOM completo para poder probarse en `tests/pwa-*.test.ts`.
 
 ## API pública
-- Helpers puros: `attachment.ts`, `cn.ts` (`cn`), `dictation.ts`, `echo.ts`, `markdown.ts` (`renderMarkdown`), `pinned-scroll.ts`, `prefetch.ts`, `streaming.ts`, `theme.ts`.
+- Helpers puros: `attachment.ts`, `cn.ts` (`cn`), `dictation.ts`, `echo.ts`, `markdown.ts` (`renderMarkdown`), `notifications.ts` (`diffSessionNotifications`, `resolveNotificationsState`, `readNotificationsState`, `showSessionNotification`), `pinned-scroll.ts`, `prefetch.ts`, `streaming.ts`, `theme.ts`.
 - Hooks de viewport/scroll: `use-keyboard-height.ts` (`useKeyboardHeight`, `transitionKeyboardState`, `KeyboardState`, `KeyboardEvent`), `use-scroll-lock.ts`, `use-visual-height.ts`.
 - Piezas de presentación ligadas a streaming/progreso: `streaming-text.tsx` (`StreamingText`, `MessageActions`), `work-indicator.tsx` (`WorkIndicator`, `formatElapsed`).
 
