@@ -57,7 +57,7 @@ interface PiHost {
   getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
   sendUserMessage?: (
-    content: Array<{ type: string; text?: string; data?: string; mediaType?: string }>,
+    content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
     options?: { deliverAs?: "steer" | "followUp" }
   ) => Promise<void> | void;
   on(event: string, handler: (event: unknown, ctx: ExtensionContextView) => unknown): void;
@@ -453,7 +453,7 @@ export default function (pi: PiHost): void {
             await pi.sendUserMessage(
               [
                 { type: "text", text },
-                { type: "image", data: image.data, mediaType: image.mediaType }
+                { type: "image", data: image.data, mimeType: image.mediaType }
               ],
               { deliverAs: "followUp" }
             );

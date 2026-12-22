@@ -273,7 +273,7 @@ test("la extensión entrega la imagen con sendUserMessage (texto primero; defaul
     assert.deepEqual(sent[0], [
       [
         { type: "text", text: "mirá esto" },
-        { type: "image", data: "QUJD", mediaType: "image/jpeg" }
+        { type: "image", data: "QUJD", mimeType: "image/jpeg" }
       ],
       { deliverAs: "followUp" }
     ]);
