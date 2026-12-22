@@ -5,7 +5,6 @@ import "./motion.css";
 import "./scroll.css";
 import "./roam.css";
 import { useVisualHeight } from "./lib/use-visual-height";
-import { APP_VERSION } from "./version";
 import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
@@ -399,7 +398,7 @@ function App() {
       <div className="roam-app" style={rootStyle}>
         <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
           <div className="roam-topbar-title">
-            <span className="roam-mark" aria-hidden="true">π</span>
+            <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
             <span>Sesiones</span>
           </div>
           <div className="roam-topbar-actions">
@@ -523,7 +522,7 @@ function App() {
         <nav aria-label="Sesiones" className="roam-rail overflow-y-auto">
           <div className="roam-rail-head">
             <div className="roam-topbar-title">
-              <span className="roam-mark" aria-hidden="true">π</span>
+              <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
               <span>Sesiones</span>
             </div>
           </div>
@@ -618,8 +617,6 @@ function App() {
             )}
           </div>
           <footer className="roam-foot">
-            <span className="roam-foot-mark" aria-hidden="true">π</span>
-            <span className="roam-foot-version">v{APP_VERSION}</span>
             <div className="roam-foot-theme">
               <ThemeToggle />
             </div>
