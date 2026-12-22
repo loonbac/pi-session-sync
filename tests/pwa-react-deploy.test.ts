@@ -60,6 +60,48 @@ test("the deploy keeps the shared grouping source the backend tests pin", () => 
   assert.ok(existsSync(join(pwaDir, "group.js")), "group.js sigue en pwa/");
 });
 
+function extractGetRoutesFromIsApiRoute(apiBlock: string): Set<string> {
+  // Strip any `(req.method === "POST" && (...))` branch by balanced parentheses
+  // so GET routes placed either before or after POST are still captured.
+  const postMarker = 'req.method === "POST"';
+  let withoutPost = apiBlock;
+  let markerIdx = withoutPost.indexOf(postMarker);
+  while (markerIdx !== -1) {
+    const startParen = withoutPost.lastIndexOf("(", markerIdx);
+    assert.ok(startParen !== -1, "rama POST en isApiRoute envuelta en paréntesis");
+    let depth = 0;
+    let endParen = -1;
+    for (let i = startParen; i < withoutPost.length; i++) {
+      if (withoutPost[i] === "(") depth++;
+      else if (withoutPost[i] === ")") {
+        depth--;
+        if (depth === 0) {
+          endParen = i;
+          break;
+        }
+      }
+    }
+    assert.ok(endParen !== -1, "rama POST en isApiRoute tiene paréntesis balanceados");
+    withoutPost = withoutPost.slice(0, startParen) + withoutPost.slice(endParen + 1);
+    markerIdx = withoutPost.indexOf(postMarker);
+  }
+  const routes = new Set<string>();
+  for (const match of withoutPost.matchAll(/path === "(\/[^"]+)"/g)) {
+    routes.add(match[1]);
+  }
+  return routes;
+}
+
+test("extractGetRoutesFromIsApiRoute captures GET routes both before and after POST", () => {
+  const sample = `
+    path === "/events" ||
+    (req.method === "POST" && (path === "/send" || path === "/abort")) ||
+    (req.method === "GET" && (path === "/sessions" || path === "/after-post"))
+  `;
+  const routes = extractGetRoutesFromIsApiRoute(sample);
+  assert.deepEqual([...routes].sort(), ["/after-post", "/events", "/sessions"]);
+});
+
 test("the deploy script bypasses every GET API route in server.ts, including /events and /files", () => {
   const repoRoot = join(pwaDir, "..");
   const deploySource = readFileSync(join(repoRoot, "client", "scripts", "deploy.mjs"), "utf8");
@@ -74,13 +116,8 @@ test("the deploy script bypasses every GET API route in server.ts, including /ev
   }
   const apiBlockMatch = serverSource.match(/const isApiRoute =([\s\S]*?);/);
   assert.ok(apiBlockMatch, "server.ts declara isApiRoute");
-  const apiBlock = apiBlockMatch[1];
-  for (const match of apiBlock.matchAll(/path === "(\/[^"]+)"/g)) {
-    // Only include routes reachable via GET (skip the POST-only branch)
-    const before = apiBlock.slice(0, match.index ?? 0);
-    if (!before.includes('req.method === "POST"')) {
-      getRoutes.add(match[1]);
-    }
+  for (const route of extractGetRoutesFromIsApiRoute(apiBlockMatch[1])) {
+    getRoutes.add(route);
   }
 
   assert.ok(getRoutes.has("/events"), "server.ts expone GET /events");
