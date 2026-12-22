@@ -497,12 +497,15 @@ export default function ChatView({
     const el = draftRef.current;
     if (!el) return;
     const measure = () => {
+      if (draft.length === 0) {
+        setComposerWrapped(false);
+        el.style.height = "";
+        return;
+      }
       el.style.height = "auto";
       const scrollHeight = el.scrollHeight;
       el.style.height = `${Math.min(scrollHeight, 112)}px`;
-      if (draft.length === 0) {
-        setComposerWrapped(false);
-      } else if (scrollHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
+      if (scrollHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
         setComposerWrapped(true);
       }
     };
@@ -1352,7 +1355,7 @@ export default function ChatView({
               </div>
             )}
             <div
-              className={`grid items-end gap-x-1 gap-y-1.5 ${
+              className={`grid items-center gap-x-1 gap-y-1.5 ${
                 composerExpanded
                   ? "grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
                   : "grid-cols-[28px_minmax(0,1fr)_auto_28px_28px]"
@@ -1395,7 +1398,7 @@ export default function ChatView({
                     if (isReachable) void send();
                   }
                 }}
-                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[15px] leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[15px] leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.length === 0 && !composerExpanded ? "overflow-hidden whitespace-nowrap text-ellipsis" : ""} ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
               />
 
               {(models?.length ?? 0) > 0 && (
