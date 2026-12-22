@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import BotIcon, { type BotIconState } from "../BotIcon";
 
 /* Roam rail session rows: one line, no lead, name on the left and a
  * fit-content(40%) end cell (meta + status mark), ghost hover/active fill
@@ -57,6 +58,8 @@ export type TaskRow = {
   /** End-cell words (model/state); capped to 40% like Roam's time. */
   amount?: string;
   status: "done" | "running" | "sequence" | "attention";
+  /** When present, renders the expressive bot-head icon for an open Pi session. */
+  botState?: BotIconState;
   step?: number;
   details: TaskDetail[];
 };
@@ -138,9 +141,14 @@ export default function TaskRows({
           key={row.key}
           type="button"
           onClick={() => onToggleRow?.(row.key, true)}
-          className={`roam-line roam-session${selectedKey === row.key ? " is-selected" : ""}`}
+          className={`roam-line roam-session${row.botState ? " has-lead" : ""}${selectedKey === row.key ? " is-selected" : ""}`}
           aria-current={selectedKey === row.key ? "page" : undefined}
         >
+          {row.botState && (
+            <span className="roam-lead" aria-hidden="true">
+              <BotIcon state={row.botState} />
+            </span>
+          )}
           <span className="roam-name">{row.label}</span>
           <span className="roam-end">
             <StatusMark row={row} row2={row2} />

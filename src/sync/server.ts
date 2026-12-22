@@ -5,7 +5,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "no
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries, readTodoState } from "./thread.js";
-import type { SessionPublish } from "../shared/types.js";
+import type { SessionPublish, SubagentSummary } from "../shared/types.js";
 import { discoverSessions, type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { resolveSyncConfig } from "../shared/config.js";
@@ -18,6 +18,8 @@ export interface SyncServerOptions {
   token: string;
   /** Live subagents behind the aggregate; 0 when there is no evidence of any. */
   subagentCount?: () => number;
+  /** Bounded list of live and recent subagents for `/subagents`. */
+  listSubagents?: (options?: { limit?: number; parentSessionId?: string }) => SubagentSummary[];
   /**
    * Directory with the PWA shell, served without a token like the mobile
    * shell. Absent, the daemon is API-only and every unknown path is a 404.
@@ -415,7 +417,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/push/public-key" ||
       path === "/push/subscribe" ||
       path === "/push/unsubscribe" ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files")) ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents")) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -658,6 +660,22 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       res
         .writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify({ sessionId, path: relOf(targetReal), entries }));
+      return;
+    }
+
+    if (path === "/subagents") {
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const sessionId = query.get("sessionId") ?? undefined;
+      const limitRaw = query.get("limit");
+      const parsedLimit = limitRaw !== null ? Number(limitRaw) : undefined;
+      const limit = parsedLimit !== undefined && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+      const subagents = options.listSubagents
+        ? options.listSubagents({
+            ...(limit !== undefined ? { limit } : {}),
+            ...(sessionId ? { parentSessionId: sessionId } : {})
+          })
+        : [];
+      sendJson(req, res, 200, JSON.stringify({ subagents }), { "cache-control": "no-cache" });
       return;
     }
 
