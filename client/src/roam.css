@@ -203,6 +203,16 @@
   grid-template-columns: 20px minmax(0, 1fr) fit-content(40%);
 }
 
+.roam-line.roam-session.has-lead {
+  grid-template-columns: 28px minmax(0, 1fr) fit-content(40%);
+  min-height: 40px;
+}
+
+.roam-line.roam-session .roam-lead {
+  width: 28px;
+  height: 28px;
+}
+
 .roam-lead,
 .roam-fold {
   display: inline-flex;
