@@ -9,6 +9,8 @@
  */
 html,
 body {
+  width: 100%;
+  max-width: 100%;
   height: 100%;
   overflow-x: clip;
   overscroll-behavior: none;
@@ -16,7 +18,6 @@ body {
 }
 
 body {
-  width: 100%;
   overflow: hidden;
 }
 

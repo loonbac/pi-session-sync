@@ -375,7 +375,7 @@ export default function ApprovalCard({
                           }}
                           placeholder={t.customPlaceholder}
                           aria-label="Respuesta propia"
-                          className="min-w-0 flex-1 bg-transparent pl-1.5 text-[15px] text-ink outline-none placeholder:text-ink-3"
+                          className="min-w-0 flex-1 bg-transparent pl-1.5 text-[16px] sm:text-[15px] text-ink outline-none placeholder:text-ink-3"
                         />
                       </label>
                     </GlideMenu>

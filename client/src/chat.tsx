@@ -43,7 +43,7 @@ function MarkdownText({ text, small }: { text: string; small?: boolean }) {
         "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 " +
         "[&_a]:text-accent [&_a]:underline " +
         "[&_pre]:my-1 [&_pre]:max-w-full [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] sm:[&_pre]:overflow-x-auto sm:[&_pre]:whitespace-pre [&_pre]:rounded-[6px] [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[12.5px] " +
-        "[&_code]:[overflow-wrap:anywhere] " +
+        "[&_code]:[overflow-wrap:anywhere] [&_code]:[word-break:break-word] [&_li]:min-w-0 [&_li]:[overflow-wrap:anywhere] " +
         "[&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-2"
       }
       dangerouslySetInnerHTML={{ __html: html }}
@@ -967,7 +967,7 @@ export default function ChatView({
         </div>
       )}
       {!embedded && (
-      <header className="flex min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
+      <header className="flex w-full max-w-full min-w-0 min-h-[52px] shrink-0 touch-none items-center gap-2 border-b border-line bg-canvas px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-6">
         {!embedded && (
           <button
             type="button"
@@ -1399,7 +1399,7 @@ export default function ChatView({
                     if (isReachable) void send();
                   }
                 }}
-                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[5px] text-[15px] leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.length === 0 && !composerExpanded ? "overflow-hidden whitespace-nowrap text-ellipsis" : ""} ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+                className={`min-h-7 min-w-0 w-full resize-none bg-transparent px-1 py-[4px] text-[16px] leading-[20px] sm:py-[5px] sm:text-[15px] sm:leading-[18px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.length === 0 && !composerExpanded ? "overflow-hidden whitespace-nowrap text-ellipsis" : ""} ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
               />
 
               {(models?.length ?? 0) > 0 && (

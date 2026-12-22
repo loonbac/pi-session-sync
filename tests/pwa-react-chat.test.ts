@@ -109,7 +109,21 @@ test("the composer expands from wrapped height before paint instead of draft.len
 
 test("inputs are 16px so iOS never focus-zooms and breaks the layout", () => {
   const chat = source("chat.tsx");
-  assert.match(chat, /text-\[16px\]/, "el campo no dispara el zoom de iOS");
+  const textarea = chat.match(/<textarea[\s\S]*?\/>/);
+  assert.ok(textarea, "existe el textarea del composer");
+  assert.match(textarea[0], /text-\[16px\]/, "el textarea usa 16px en móvil para evitar zoom de iOS");
+
+  const approvalCard = source("components/primitives/ApprovalCard.tsx");
+  const customInput = approvalCard.match(/<input[\s\S]*?\/>/);
+  assert.ok(customInput, "existe el input propio de ApprovalCard");
+  assert.match(customInput[0], /text-\[16px\]/, "el input de ApprovalCard usa 16px en móvil para evitar zoom de iOS");
+
+  assert.match(chat, /\[&_code\]:\[word-break:break-word\]/, "code envuelve tokens largos en WebKit");
+  assert.match(chat, /\[&_li\]:min-w-0 \[&_li\]:\[overflow-wrap:anywhere\]/, "li envuelve tokens largos en WebKit");
+  assert.match(chat, /<header className="flex w-full max-w-full min-w-0 /, "header queda acotado al ancho móvil");
+
+  const scroll = source("scroll.css");
+  assert.match(scroll, /html,\s*body\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;/, "html y body acotan su ancho al 100%");
 });
 
 test("a debug overlay exposes the real viewport numbers on demand", () => {
