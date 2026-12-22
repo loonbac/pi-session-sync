@@ -526,9 +526,6 @@ function App() {
               <span className="roam-mark" aria-hidden="true">π</span>
               <span>Sesiones</span>
             </div>
-            <div className="roam-rail-theme">
-              <ThemeToggle />
-            </div>
           </div>
           <div className="roam-rail-actions">
             <button type="button" className="roam-line has-lead" onClick={() => void refresh()}>
@@ -623,6 +620,9 @@ function App() {
           <footer className="roam-foot">
             <span className="roam-foot-mark" aria-hidden="true">π</span>
             <span className="roam-foot-version">v{APP_VERSION}</span>
+            <div className="roam-foot-theme">
+              <ThemeToggle />
+            </div>
           </footer>
         </nav>
         <div className="roam-desktop-main">
@@ -639,9 +639,6 @@ function App() {
             ) : (
               <div className="min-w-0 flex-1" />
             )}
-            <div className="roam-main-theme">
-              <ThemeToggle />
-            </div>
           </header>
           {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
           {selected && (
