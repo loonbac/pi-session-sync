@@ -10,7 +10,7 @@ export type BotIconState = "idle" | "working" | "attention" | "error";
 export default function BotIcon({
   state = "idle",
   color,
-  size = 18,
+  size = 26,
   className = "",
 }: {
   state?: BotIconState;
