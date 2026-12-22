@@ -1067,7 +1067,7 @@ export default function ChatView({
       {primaryApproval && (
         <div className="relative z-10 shrink-0 bg-canvas px-3 pt-2 sm:px-6" role="status">
           {primaryApproval.kind === "confirm" ? (
-            <div className="mx-auto w-full max-w-[48rem]">
+            <div className="mx-auto flex w-full max-w-[48rem] justify-center">
               <ApprovalConfirm
                 title={primaryApproval.summary}
                 message={primaryApproval.message ?? ""}
