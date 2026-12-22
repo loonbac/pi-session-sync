@@ -1292,7 +1292,7 @@ export default function ChatView({
               event.preventDefault();
               void handleImageFile(files[0] ?? null);
             }}
-            className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color,border-radius] duration-150 focus-within:border-line-strong ${
+            className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color] duration-150 focus-within:border-line-strong ${
               draft.includes("\n") || draft.length > 80 || Boolean(pendingImage) ? "gap-2.5 rounded-[24px] p-3.5" : "gap-1.5 rounded-full p-1.5"
             }`}
           >
