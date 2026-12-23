@@ -35,6 +35,9 @@ if [ ! -d "$SRC_DIR/.git" ]; then
   sudo mkdir -p "$SRC_DIR"
   sudo chown "$(id -u):$(id -g)" "$SRC_DIR"
   GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git clone --quiet "$REPO_URL" "$SRC_DIR"
+else
+  GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git -C "$SRC_DIR" fetch --quiet origin main
+  git -C "$SRC_DIR" checkout --quiet --detach --force origin/main
 fi
 
 sudo install -m755 "$SRC_DIR/scripts/vps-deploy.sh" /usr/local/bin/pi-session-sync-deploy

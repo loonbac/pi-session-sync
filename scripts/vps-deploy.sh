@@ -29,8 +29,14 @@ fi
 
 # The clone is a scratch build tree: a failed build must leave no dirty file
 # behind, and must not mark the revision as deployed (that file is the only
-# record of what is live, written after the health check).
-trap 'git -C "$SRC_DIR" restore --source=HEAD -- client/src/version.ts 2>/dev/null || true' EXIT
+# record of what is live, written after the health check). A failure inside
+# the swap below rolls the live directories back before exiting.
+swapping=0
+on_exit() {
+  if [ "$swapping" = 1 ]; then rollback; fi
+  git -C "$SRC_DIR" restore --source=HEAD -- client/src/version.ts 2>/dev/null || true
+}
+trap on_exit EXIT
 
 echo "deploying ${deployed_rev:-none} -> $remote_rev"
 git checkout --quiet --detach --force "$remote_rev"
@@ -60,7 +66,12 @@ rollback() {
   sudo /usr/bin/systemctl restart pi-session-sync.service || true
 }
 
+swapping=1
 for entry in dist pwa src bin; do
+  # Heal a live path left missing by a previous partial swap before touching it.
+  if [ ! -e "$APP_DIR/$entry" ] && [ -e "$APP_DIR/$entry.old" ]; then
+    mv "$APP_DIR/$entry.old" "$APP_DIR/$entry"
+  fi
   rm -rf "$APP_DIR/$entry.old"
   mv "$APP_DIR/$entry" "$APP_DIR/$entry.old"
   mv "$stage/$entry" "$APP_DIR/$entry"
@@ -68,11 +79,14 @@ done
 cp -a "$APP_DIR/package.json" "$APP_DIR/package.json.old"
 install -m644 package.json "$APP_DIR/package.json"
 rm -rf "$stage"
+swapping=0
 
 if ! sudo /usr/bin/systemctl restart pi-session-sync.service \
   || ! curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:42771/health >/dev/null; then
   echo "deploy of $remote_rev failed its health check; restoring the previous version" >&2
+  swapping=1
   rollback
+  swapping=0
   exit 1
 fi
 rm -rf "$APP_DIR/dist.old" "$APP_DIR/pwa.old" "$APP_DIR/src.old" "$APP_DIR/bin.old" "$APP_DIR/package.json.old"
