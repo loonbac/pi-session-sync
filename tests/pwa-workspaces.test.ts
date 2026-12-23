@@ -282,6 +282,11 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   assert.match(hold, /e\.key === " " \|\| e\.key === "Enter"/, "Espacio o Enter mantienen desde teclado");
   assert.match(hold, /bg-red/, "relleno rojo");
   assert.match(hold, /text-white/, "etiqueta knockout invertida dentro del relleno");
+  assert.match(
+    hold,
+    /style=\{\{ color: "var\(--ink\)" \}\}/,
+    "la etiqueta base usa --ink (blanca en modo oscuro), no una herencia negra"
+  );
 
   assert.match(section, /workspace-actions/, "los dos iconos van en su propio grupo");
   assert.ok(
