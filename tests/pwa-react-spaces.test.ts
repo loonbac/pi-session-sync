@@ -14,8 +14,10 @@ function source(name: string): string {
 
 test("the React app reads the live aggregate, not demo data", () => {
   const main = source("main.tsx");
+  const auth = source("lib/auth-headers.ts");
   assert.match(main, /\/sessions/, "pide el agregado al daemon");
-  assert.match(main, /Authorization/, "con el token del dispositivo");
+  assert.match(main, /authHeaders\(token\)/, "envía cabecera de autenticación cuando hay token");
+  assert.match(auth, /Authorization:\s*`Bearer \$\{token\}`/, "authHeaders construye Bearer token cuando existe");
 });
 
 test("an empty aggregate guides instead of going mute", () => {
@@ -32,7 +34,11 @@ test("a wrong token re-asks instead of sulking", () => {
 
 test("a rejected token says so instead of looking like nothing happened", () => {
   const main = source("main.tsx");
-  assert.match(main, /setAuthError\(/, "el rechazo queda como estado, no se traga");
+  assert.match(
+    main,
+    /setAuthState\(\{\s*kind:\s*"token-required",\s*error:\s*"el servidor rechazó ese token/,
+    "el rechazo queda como estado explícito en AuthState, no se traga"
+  );
   assert.match(main, /role="alert"/, "y la pantalla del token lo anuncia");
 });
 

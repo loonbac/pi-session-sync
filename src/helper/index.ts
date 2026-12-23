@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
 import { createSyncServer } from "../sync/server.js";
+import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
 import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
@@ -69,6 +70,21 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
       if (!config.hasToken) {
         throw new Error("pi-session-sync: refusing to serve without a device token (PI_SYNC_TOKEN)");
       }
+      let cloudflareAccess: ReturnType<typeof createCloudflareAccessVerifier> | undefined;
+      switch (config.cloudflareAccess.kind) {
+        case "invalid":
+          throw new Error(
+            `pi-session-sync: invalid Cloudflare Access configuration (${config.cloudflareAccess.reason})`
+          );
+        case "enabled":
+          cloudflareAccess = createCloudflareAccessVerifier({
+            teamDomain: config.cloudflareAccess.teamDomain,
+            aud: config.cloudflareAccess.aud
+          });
+          break;
+        case "disabled":
+          break;
+      }
       const pwaDir = (options.pwaDir ?? process.env.PI_SYNC_PWA_DIR?.trim()) || defaultPwaDir();
       const webPush =
         options.webPush ??
@@ -83,6 +99,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         subagentCount,
         listSubagents: readSubagents,
         webPush,
+        ...(cloudflareAccess ? { cloudflareAccess } : {}),
         ...(pwaDir ? { assetsDir: pwaDir } : {})
       });
       await new Promise<void>((resolve, reject) => {

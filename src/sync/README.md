@@ -11,13 +11,14 @@ Núcleo del daemon local: mantiene el registro de sesiones, descubre sesiones en
 - `subagents.ts`: `defaultSubagentTasksDirectory`, `liveSubagentCount`.
 - `web-push.ts`: `createWebPushService`, `createPushSubscriptionStore`, `loadOrCreateVapidKeys`, `generateVapidKeys`, `createVapidAuthHeader`, `encryptWebPushPayload`, `validatePushSubscription`, `sendWebPushNotification`.
 - `notify-diff.ts`: `createSessionNotifier`.
+- `cloudflare-access.ts`: `createCloudflareAccessVerifier`, `CloudflareAccessJwk`, `CloudflareAccessVerifier`, `CloudflareAccessVerifierOptions`.
 
 ## Imports permitidos
 - Biblioteca estándar de Node (`node:*`), `../shared/config.js`, `../shared/types.js` y módulos hermanos de `src/sync/`.
 - Prohibido importar `src/extension/`, `src/helper/`, `src/cli/` o `client/`.
 
 ## Invariantes
-- Toda ruta de API en `server.ts` (excepto `/health` y estáticos PWA) exige autenticación con token en tiempo constante (`timingSafeEqual`).
+- Toda ruta de API en `server.ts` (excepto `/health` y estáticos PWA) exige autenticación con token en tiempo constante (`timingSafeEqual`) o, en rutas de PWA cuando se configura Cloudflare Access, JWT RS256 verificado contra el JWKS del equipo (`/publish` y `/retire` exigen siempre token Bearer).
 - El daemon nunca inventa sesiones ni subagentes: solo agrega lo publicado por extensiones o leído de disco.
 - Cualquier ruta `GET` nueva de API en `server.ts` debe quedar excluida de caché en `API_PATHS` de `client/scripts/deploy.mjs`.
 
