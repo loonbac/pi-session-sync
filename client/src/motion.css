@@ -285,10 +285,19 @@
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 
-/* Mientras se mantiene, el botón va de borde a borde sin radio propio: el
-   relleno arranca en el borde izquierdo de la fila y la fila lo recorta. */
+/* Mientras se mantiene, el botón va de borde a borde sin radio propio ni
+   margen: el relleno arranca en el borde izquierdo de la fila y la fila lo
+   recorta (un padding de la fila dejaría visible la franja oscura). */
 .workspace-row:has([data-state="holding"]) button {
   border-radius: 0;
+  margin: 0;
+}
+
+/* La fila acorta su padding para que el botón llegue al borde: así el
+   relleno rojo toca la esquina izquierda sin hueco oscuro. */
+.workspace-row:has([data-state="holding"]) > div {
+  padding-left: 0;
+  padding-right: 0;
 }
 
 /* roam.css no está en capas, así que gana sobre las utilidades: el icono
