@@ -323,4 +323,9 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
     /\.workspace-row:has\(\[data-state="holding"\]\) button\s*\{[^}]*border-radius:\s*0/,
     "sin radio propio mientras se mantiene: el relleno arranca en el borde de la fila"
   );
+  assert.match(
+    css,
+    /\.workspace-row:has\(\[data-state="holding"\]\) > div\s*\{[^}]*padding-left:\s*0/,
+    "el padding de la fila se anula mientras se mantiene para que no quede franja oscura a la izquierda"
+  );
 });
