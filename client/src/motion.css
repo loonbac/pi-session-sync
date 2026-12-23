@@ -280,6 +280,10 @@
   }
 }
 
+.workspace-row {
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
 .workspace-row:has([data-state="holding"]) {
   animation: workspace-shake 320ms ease-in-out infinite;
   border-color: rgb(220 38 38 / 0.6);
