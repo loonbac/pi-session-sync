@@ -262,27 +262,32 @@ test("el rail no repite un botón Actualizar: las sesiones ya se refrescan solas
   assert.match(main, /Nueva versión lista — Actualizar/, "se conserva el aviso de versión nueva");
 });
 
-test("slow hold: 2.5 s de pulsación llenan la barra, luego éxito y se elimina", () => {
+test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knockout)", () => {
   const section = source("components/WorkspacesSection.tsx");
   assert.match(section, /const HOLD_MS = 2500;/, "mantener 2.5 s antes de borrar (slow hold)");
   assert.match(section, /const RESET_AFTER_MS = 1400;/, "estado de éxito de 1.4 s antes de colapsar");
-  assert.match(section, /Mantén presionado…/, "etiqueta mientras se mantiene presionado");
-  assert.match(section, /Eliminado/, "etiqueta de éxito");
-  assert.match(section, /onPointerDown/, "la fila escucha la pulsación");
-  assert.match(section, /workspace-armed/, "la fila armada usa la clase de temblor/rojo");
-  assert.match(section, /workspace-deleted/, "estado de éxito en verde");
+  assert.match(section, /import HoldButton from "\.\/atoms\/HoldButton"/, "usa el HoldButton local");
+  assert.match(section, /<HoldButton[\s\S]*duration=\{HOLD_MS\}/, "pasa la duración del slow hold");
+  assert.match(section, /holdingLabel=\{HOLD_LABEL\}/, "etiqueta mientras se mantiene");
+  assert.match(section, /successLabel=\{SUCCESS_LABEL\}/, "etiqueta de éxito");
+  assert.match(section, /onConfirm=\{\(\) => void confirmDelete\(workspace\)\}/, "confirmar borra el workspace");
   assert.match(section, /method: "DELETE"/, "borra con DELETE ./workspaces/:id");
-  assert.match(section, /Escape/, "Escape cancela");
-  assert.match(section, /addEventListener\("pointerup"/, "soltar (aunque sea fuera) aborta");
-  assert.match(section, /event\.key === " " \|\| event\.key === "Enter"/, "Espacio o Enter mantienen desde teclado");
-  assert.ok(
-    !/Eliminar workspace/.test(section),
-    "sin botón de confirmar: la eliminación ocurre por seguir presionando"
-  );
+
+  const hold = source("components/atoms/HoldButton.tsx");
+  assert.match(hold, /requestAnimationFrame\(tick\)/, "el relleno avanza con requestAnimationFrame");
+  assert.match(hold, /const DRAIN_MS = 260;/, "vacía el relleno al soltar antes");
+  assert.match(hold, /data-state=\{state\}/, "expone el estado para el estilo de la fila");
+  assert.match(hold, /onLostPointerCapture=\{cancelHold\}/, "soltar fuera también aborta");
+  assert.match(hold, /animate\?\./, "sacude el botón al abortar");
+  assert.match(hold, /e\.key === " " \|\| e\.key === "Enter"/, "Espacio o Enter mantienen desde teclado");
+  assert.match(hold, /bg-red/, "relleno rojo");
+  assert.match(hold, /text-white/, "etiqueta knockout invertida dentro del relleno");
+
   const css = source("motion.css");
   assert.match(css, /@keyframes workspace-shake/, "animación de temblor");
-  assert.match(css, /\.workspace-armed\s*\{[^}]*animation:\s*workspace-shake/, "la clase armada tiembla");
-  assert.match(css, /\.workspace-armed\s*\{[^}]*border-color:\s*rgb\(220 38 38/, "la clase armada se pinta en rojo");
-  assert.match(css, /workspace-delete-fill 2500ms linear/, "la línea se llena en 2.5 s");
-  assert.match(css, /prefers-reduced-motion[\s\S]*workspace-armed/, "respeta reduced motion");
+  assert.match(css, /\.workspace-row:has\(\[data-state="holding"\]\)\s*\{[^}]*animation:\s*workspace-shake/, "la fila tiembla mientras se mantiene");
+  assert.match(css, /\.workspace-row:has\(\[data-state="holding"\]\)\s*\{[^}]*rgb\(220 38 38/, "la fila se pinta en rojo mientras se mantiene");
+  assert.match(css, /\.workspace-row:has\(\[data-state="success"\]\)/, "estado de éxito en verde");
+  assert.match(css, /@keyframes workspace-collapse/, "colapso al desaparecer");
+  assert.match(css, /prefers-reduced-motion[\s\S]*workspace-row:has/, "respeta reduced motion");
 });

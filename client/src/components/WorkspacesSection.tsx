@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import HoldButton from "./atoms/HoldButton";
 import { authHeaders } from "../lib/auth-headers";
 import {
   describeCallFailure,
@@ -43,11 +44,8 @@ export default function WorkspacesSection({
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeError, setResumeError] = useState("");
   const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
-  const [armedId, setArmedId] = useState<string | null>(null);
-  const [successId, setSuccessId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
-  const holdTimer = useRef<number | null>(null);
-  const successTimer = useRef<number | null>(null);
+  const [resetKeys, setResetKeys] = useState<Record<string, number>>({});
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -132,22 +130,7 @@ export default function WorkspacesSection({
     }
   };
 
-  const clearHoldTimer = useCallback(() => {
-    if (holdTimer.current !== null) {
-      window.clearTimeout(holdTimer.current);
-      holdTimer.current = null;
-    }
-  }, []);
-
-  const abortHold = useCallback(() => {
-    clearHoldTimer();
-    setArmedId(null);
-  }, [clearHoldTimer]);
-
   const confirmDelete = async (workspace: Workspace) => {
-    clearHoldTimer();
-    setArmedId(null);
-    setSuccessId(workspace.id);
     setBusyKey(`delete:${workspace.id}`);
     setError("");
     try {
@@ -157,13 +140,11 @@ export default function WorkspacesSection({
       });
       if (!response.ok && response.status !== 204) {
         setError(await readCallFailure(response, "no se pudo eliminar el workspace"));
-        setSuccessId(null);
+        setResetKeys((current) => ({ ...current, [workspace.id]: (current[workspace.id] ?? 0) + 1 }));
         return;
       }
-      successTimer.current = window.setTimeout(() => {
-        successTimer.current = null;
+      window.setTimeout(() => {
         setLeavingId(workspace.id);
-        setSuccessId(null);
         window.setTimeout(() => {
           setWorkspaces((current) => current.filter((item) => item.id !== workspace.id));
           setLeavingId(null);
@@ -172,59 +153,11 @@ export default function WorkspacesSection({
       }, RESET_AFTER_MS);
     } catch {
       setError("sin conexión — no se pudo eliminar el workspace");
-      setSuccessId(null);
+      setResetKeys((current) => ({ ...current, [workspace.id]: (current[workspace.id] ?? 0) + 1 }));
     } finally {
       setBusyKey("");
     }
   };
-
-  const startHold = useCallback(
-    (workspace: Workspace) => {
-      if (busyKey !== "" || successId === workspace.id) return;
-      clearHoldTimer();
-      setResumeFor(null);
-      setArmedId(workspace.id);
-      holdTimer.current = window.setTimeout(() => {
-        holdTimer.current = null;
-        void confirmDelete(workspace);
-      }, HOLD_MS);
-    },
-    [busyKey, clearHoldTimer, successId]
-  );
-
-  const beginPress = (workspace: Workspace) => (event: ReactPointerEvent<HTMLLIElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    if ((event.target as HTMLElement).closest("button")) return;
-    startHold(workspace);
-  };
-
-  const onRowKeyDown = (workspace: Workspace) => (event: React.KeyboardEvent<HTMLLIElement>) => {
-    if (event.repeat) return;
-    if (event.key === " " || event.key === "Enter") {
-      event.preventDefault();
-      startHold(workspace);
-    }
-  };
-
-  const onRowKeyUp = (event: React.KeyboardEvent<HTMLLIElement>) => {
-    if (event.key === " " || event.key === "Enter") abortHold();
-  };
-
-  useEffect(() => {
-    if (armedId === null) return;
-    const onPointerUp = () => abortHold();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") abortHold();
-    };
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerUp);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [armedId, abortHold]);
 
   if (!loaded && workspaces.length === 0) {
     return (
@@ -258,24 +191,11 @@ export default function WorkspacesSection({
         {workspaces.map((workspace) => {
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
-          const armed = armedId === workspace.id;
-          const success = successId === workspace.id;
           return (
             <li
               key={workspace.id}
-              tabIndex={0}
-              aria-label={`Workspace ${workspace.name}`}
-              onPointerDown={beginPress(workspace)}
-              onKeyDown={onRowKeyDown(workspace)}
-              onKeyUp={onRowKeyUp}
-              className={`rounded-[10px] border border-line bg-surface outline-none ${
-                leavingId === workspace.id
-                  ? "workspace-leaving"
-                  : armed
-                  ? "workspace-armed border-red"
-                  : success
-                  ? "workspace-deleted"
-                  : ""
+              className={`workspace-row rounded-[10px] border border-line bg-surface ${
+                leavingId === workspace.id ? "workspace-leaving" : ""
               }`}
             >
               <div className="flex items-center gap-1 pl-2 pr-1">
@@ -293,12 +213,17 @@ export default function WorkspacesSection({
                     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
                   </svg>
                 </span>
-                <span
-                  className="min-w-0 flex-1 truncate text-[14px] text-ink"
+                <HoldButton
+                  key={`hold:${workspace.id}:${resetKeys[workspace.id] ?? 0}`}
+                  duration={HOLD_MS}
+                  resetAfter={RESET_AFTER_MS}
+                  label={workspace.name}
+                  holdingLabel={HOLD_LABEL}
+                  successLabel={SUCCESS_LABEL}
                   title={workspace.path}
-                >
-                  {success ? SUCCESS_LABEL : armed ? HOLD_LABEL : workspace.name}
-                </span>
+                  aria-label={`Workspace ${workspace.name}`}
+                  onConfirm={() => void confirmDelete(workspace)}
+                />
                 <button
                   type="button"
                   onClick={() => void startSession(workspace.id)}
@@ -348,12 +273,6 @@ export default function WorkspacesSection({
                   </svg>
                 </button>
               </div>
-              {(armed || success) && (
-                <span
-                  className={`workspace-delete-progress mx-2 mb-1.5 ${success ? "is-done" : ""}`}
-                  aria-hidden="true"
-                />
-              )}
               {newBusy && (
                 <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
               )}
