@@ -42,6 +42,7 @@ export default function WorkspacesSection({
   const [resumeError, setResumeError] = useState("");
   const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
   const [armedId, setArmedId] = useState<string | null>(null);
+  const [leavingId, setLeavingId] = useState<string | null>(null);
   const armTimer = useRef<number | null>(null);
   const deleteTimer = useRef<number | null>(null);
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);
@@ -182,8 +183,12 @@ export default function WorkspacesSection({
         return;
       }
       setArmedId(null);
-      setWorkspaces((current) => current.filter((item) => item.id !== workspace.id));
-      onChanged?.();
+      setLeavingId(workspace.id);
+      window.setTimeout(() => {
+        setWorkspaces((current) => current.filter((item) => item.id !== workspace.id));
+        setLeavingId(null);
+        onChanged?.();
+      }, 220);
     } catch {
       setError("sin conexión — no se pudo eliminar el workspace");
     } finally {
@@ -242,7 +247,11 @@ export default function WorkspacesSection({
               onPointerLeave={clearPress}
               onPointerCancel={clearPress}
               className={`rounded-[10px] border border-line bg-surface ${
-                armed ? "workspace-armed border-red" : ""
+                leavingId === workspace.id
+                  ? "workspace-leaving"
+                  : armed
+                  ? "workspace-armed border-red"
+                  : ""
               }`}
             >
               <div className="flex items-center gap-1 pl-2 pr-1">
@@ -315,6 +324,9 @@ export default function WorkspacesSection({
                   </svg>
                 </button>
               </div>
+              {armed && (
+                <span className="workspace-delete-progress mx-2 mb-1.5" aria-hidden="true" />
+              )}
               {newBusy && (
                 <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
               )}
