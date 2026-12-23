@@ -262,17 +262,22 @@ test("el rail no repite un botón Actualizar: las sesiones ya se refrescan solas
   assert.match(main, /Nueva versión lista — Actualizar/, "se conserva el aviso de versión nueva");
 });
 
-test("mantener presionado un workspace lo arma para eliminar con temblor y rojo", () => {
+test("mantener presionado un workspace lo arma y, si se sigue manteniendo, lo elimina", () => {
   const section = source("components/WorkspacesSection.tsx");
   assert.match(section, /onPointerDown/, "la fila escucha la pulsación larga");
   assert.match(section, /workspace-armed/, "la fila armada usa la clase de temblor/rojo");
-  assert.match(section, /aria-label=\{`Eliminar workspace \$\{workspace\.name\}`\}/, "botón de confirmar eliminación con nombre accesible");
-  assert.match(section, /aria-label=\{`Cancelar eliminación de \$\{workspace\.name\}`\}/, "botón de cancelar con nombre accesible");
-  assert.match(section, /method: "DELETE"/, "confirma con DELETE ./workspaces/:id");
+  assert.match(section, /LONG_PRESS_MS/, "primer umbral: arma la card");
+  assert.match(section, /DELETE_HOLD_MS/, "segundo umbral: si se sigue presionando, borra");
+  assert.match(section, /method: "DELETE"/, "borra con DELETE ./workspaces/:id");
   assert.match(section, /Escape/, "Escape cancela la eliminación armada");
+  assert.match(section, /onPointerUp=\{clearPress\}/, "soltar antes de tiempo desarma");
+  assert.ok(
+    !/Eliminar workspace/.test(section),
+    "sin botón de confirmar: la eliminación ocurre por seguir presionando"
+  );
   const css = source("motion.css");
   assert.match(css, /@keyframes workspace-shake/, "animación de temblor");
   assert.match(css, /\.workspace-armed\s*\{[^}]*animation:\s*workspace-shake/, "la clase armada tiembla");
-  assert.match(css, /\.workspace-armed\s*\{[^}]*red|border-color:\s*rgb\(220 38 38/, "la clase armada se pinta en rojo");
+  assert.match(css, /\.workspace-armed\s*\{[^}]*border-color:\s*rgb\(220 38 38/, "la clase armada se pinta en rojo");
   assert.match(css, /prefers-reduced-motion[\s\S]*workspace-armed/, "respeta reduced motion");
 });
