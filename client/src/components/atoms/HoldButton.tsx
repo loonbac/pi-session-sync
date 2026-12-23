@@ -69,7 +69,6 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
     ref
   ) => {
     const [state, setState] = React.useState<HoldState>("idle");
-    const [width, setWidth] = React.useState(0);
 
     const buttonRef = React.useRef<HTMLButtonElement | null>(null);
     const fillRef = React.useRef<HTMLSpanElement | null>(null);
@@ -85,18 +84,6 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
       if (typeof ref === "function") ref(node);
       else if (ref) ref.current = node;
     };
-
-    // Keep the knockout label sized to the full button width so the reveal
-    // wipes cleanly left-to-right without distorting the text.
-    React.useEffect(() => {
-      const node = buttonRef.current;
-      if (!node || typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(([entry]) => {
-        setWidth(entry.contentRect.width + 32);
-      });
-      observer.observe(node);
-      return () => observer.disconnect();
-    }, []);
 
     React.useEffect(() => {
       return () => {
@@ -196,7 +183,7 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
     const content = (
       <>
         {isSuccess ? <CheckIcon /> : null}
-        <span className="truncate">{isSuccess ? successLabel : isHolding ? holdingLabel : label}</span>
+        <span className="whitespace-nowrap">{isSuccess ? successLabel : isHolding ? holdingLabel : label}</span>
       </>
     );
 
@@ -255,8 +242,7 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
           className="absolute inset-y-0 left-0 z-20 w-0 overflow-hidden bg-red"
         >
           <span
-            className="absolute inset-y-0 left-0 inline-flex items-center gap-1.5 px-2 text-white"
-            style={{ width: width ? `${width}px` : "100%" }}
+            className="absolute inset-y-0 left-0 inline-flex items-center gap-1.5 whitespace-nowrap pl-2 pr-2 text-white"
           >
             {content}
           </span>
