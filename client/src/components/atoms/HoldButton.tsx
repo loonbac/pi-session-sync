@@ -243,7 +243,7 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
         <span
           ref={fillRef}
           aria-hidden
-          className="absolute inset-y-0 left-0 z-20 w-0 overflow-hidden bg-red"
+          className="workspace-hold-fill absolute inset-y-0 left-0 z-20 w-0 overflow-hidden bg-red"
         >
           <span
             className="absolute inset-y-0 left-0 inline-flex items-center gap-1.5 whitespace-nowrap pl-2 pr-2 text-white"

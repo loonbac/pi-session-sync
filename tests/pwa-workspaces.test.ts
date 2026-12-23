@@ -283,6 +283,7 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   assert.match(hold, /e\.key === " " \|\| e\.key === "Enter"/, "Espacio o Enter mantienen desde teclado");
   assert.match(hold, /bg-red/, "relleno rojo");
   assert.match(hold, /text-white/, "etiqueta knockout invertida dentro del relleno");
+  assert.match(hold, /workspace-hold-fill/, "el relleno lleva una clase propia para forzar el icono blanco");
   assert.match(
     hold,
     /style=\{\{ color: "var\(--ink\)" \}\}/,
@@ -312,4 +313,14 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   assert.match(css, /\.workspace-row:has\(\[data-state="success"\]\)/, "estado de éxito en verde");
   assert.match(css, /@keyframes workspace-collapse/, "colapso al desaparecer");
   assert.match(css, /prefers-reduced-motion[\s\S]*workspace-row:has/, "respeta reduced motion");
+  assert.match(
+    css,
+    /\.workspace-hold-fill \.roam-lead\s*\{[^}]*color:\s*#ffffff/,
+    "el icono de carpeta dentro del relleno también se pinta blanco"
+  );
+  assert.match(
+    css,
+    /\.workspace-row:has\(\[data-state="holding"\]\) button\s*\{[^}]*border-radius:\s*0/,
+    "sin radio propio mientras se mantiene: el relleno arranca en el borde de la fila"
+  );
 });

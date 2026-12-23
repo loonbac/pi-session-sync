@@ -281,7 +281,20 @@
 }
 
 .workspace-row {
+  overflow: hidden;
   transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+/* Mientras se mantiene, el botón va de borde a borde sin radio propio: el
+   relleno arranca en el borde izquierdo de la fila y la fila lo recorta. */
+.workspace-row:has([data-state="holding"]) button {
+  border-radius: 0;
+}
+
+/* roam.css no está en capas, así que gana sobre las utilidades: el icono
+   knockout del relleno se fuerza blanco aquí, igual que su etiqueta. */
+.workspace-hold-fill .roam-lead {
+  color: #ffffff;
 }
 
 .workspace-row:has([data-state="holding"]) {
