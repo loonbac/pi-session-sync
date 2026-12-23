@@ -252,3 +252,12 @@ test("WorkspacesSection lists workspaces with Nueva sesión and Reanudar", () =>
   assert.match(section, /preview/, "muestra el preview de las sesiones previas");
   assert.match(section, /role="alert"/, "errores inline con role alert");
 });
+
+test("el rail no repite un botón Actualizar: las sesiones ya se refrescan solas", () => {
+  const main = source("main.tsx");
+  assert.ok(
+    !/roam-name">Actualizar</.test(main),
+    "sin botón Actualizar en el rail (la lista se refresca por polling y SSE)"
+  );
+  assert.match(main, /Nueva versión lista — Actualizar/, "se conserva el aviso de versión nueva");
+});
