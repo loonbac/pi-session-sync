@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { authHeaders } from "../lib/auth-headers";
 import {
   describeCallFailure,
@@ -18,6 +18,8 @@ import {
  * lista los workspaces del daemon, arranca sesión nueva con «Nueva sesión»
  * y ofrece «Reanudar» con las sesiones previas del workspace.
  */
+const LONG_PRESS_MS = 600;
+
 export default function WorkspacesSection({
   token,
   refreshKey,
@@ -38,6 +40,9 @@ export default function WorkspacesSection({
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeError, setResumeError] = useState("");
   const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
+  const [armedId, setArmedId] = useState<string | null>(null);
+  const pressTimer = useRef<number | null>(null);
+  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -122,6 +127,64 @@ export default function WorkspacesSection({
     }
   };
 
+  const clearPress = useCallback(() => {
+    if (pressTimer.current !== null) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+    pressOrigin.current = null;
+  }, []);
+
+  const beginPress = (workspaceId: string) => (event: ReactPointerEvent<HTMLLIElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    clearPress();
+    pressOrigin.current = { x: event.clientX, y: event.clientY };
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = null;
+      setResumeFor(null);
+      setArmedId(workspaceId);
+    }, LONG_PRESS_MS);
+  };
+
+  const movePress = (event: ReactPointerEvent<HTMLLIElement>) => {
+    const origin = pressOrigin.current;
+    if (!origin) return;
+    if (Math.abs(event.clientX - origin.x) > 10 || Math.abs(event.clientY - origin.y) > 10) {
+      clearPress();
+    }
+  };
+
+  const deleteWorkspace = async (workspace: Workspace) => {
+    setBusyKey(`delete:${workspace.id}`);
+    setError("");
+    try {
+      const response = await fetch(`./workspaces/${encodeURIComponent(workspace.id)}`, {
+        method: "DELETE",
+        headers: authHeaders(tokenRef.current)
+      });
+      if (!response.ok && response.status !== 204) {
+        setError(await readCallFailure(response, "no se pudo eliminar el workspace"));
+        return;
+      }
+      setArmedId(null);
+      setWorkspaces((current) => current.filter((item) => item.id !== workspace.id));
+      onChanged?.();
+    } catch {
+      setError("sin conexión — no se pudo eliminar el workspace");
+    } finally {
+      setBusyKey("");
+    }
+  };
+
+  useEffect(() => {
+    if (armedId === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setArmedId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [armedId]);
+
   if (!loaded && workspaces.length === 0) {
     return (
       <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
@@ -154,8 +217,20 @@ export default function WorkspacesSection({
         {workspaces.map((workspace) => {
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
+          const armed = armedId === workspace.id;
+          const deleteBusy = busyKey === `delete:${workspace.id}`;
           return (
-            <li key={workspace.id} className="rounded-[10px] border border-line bg-surface">
+            <li
+              key={workspace.id}
+              onPointerDown={beginPress(workspace.id)}
+              onPointerMove={movePress}
+              onPointerUp={clearPress}
+              onPointerLeave={clearPress}
+              onPointerCancel={clearPress}
+              className={`rounded-[10px] border border-line bg-surface ${
+                armed ? "workspace-armed border-red" : ""
+              }`}
+            >
               <div className="flex items-center gap-1 pl-2 pr-1">
                 <span className="roam-lead shrink-0" aria-hidden="true">
                   <svg
@@ -177,54 +252,106 @@ export default function WorkspacesSection({
                 >
                   {workspace.name}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void startSession(workspace.id)}
-                  disabled={busyKey !== ""}
-                  aria-label={`Nueva sesión en ${workspace.name}`}
-                  title="Nueva sesión"
-                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    resumeOpen ? setResumeFor(null) : void loadResumeSessions(workspace.id)
-                  }
-                  disabled={busyKey !== ""}
-                  aria-expanded={resumeOpen}
-                  aria-label={`Reanudar sesión en ${workspace.name}`}
-                  title="Reanudar sesión"
-                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3 12a9 9 0 1 0 2.64-6.36M3 3v6h6" />
-                    <path d="M12 8v4l3 2" />
-                  </svg>
-                </button>
+                {armed ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void deleteWorkspace(workspace)}
+                      disabled={busyKey !== ""}
+                      aria-label={`Eliminar workspace ${workspace.name}`}
+                      title="Eliminar workspace"
+                      className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control bg-red text-white hover:brightness-105 disabled:opacity-40"
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13" />
+                        <path d="M10 11v6M14 11v6" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArmedId(null)}
+                      disabled={deleteBusy}
+                      aria-label={`Cancelar eliminación de ${workspace.name}`}
+                      title="Cancelar"
+                      className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </svg>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void startSession(workspace.id)}
+                      disabled={busyKey !== ""}
+                      aria-label={`Nueva sesión en ${workspace.name}`}
+                      title="Nueva sesión"
+                      className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        resumeOpen ? setResumeFor(null) : void loadResumeSessions(workspace.id)
+                      }
+                      disabled={busyKey !== ""}
+                      aria-expanded={resumeOpen}
+                      aria-label={`Reanudar sesión en ${workspace.name}`}
+                      title="Reanudar sesión"
+                      className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 12a9 9 0 1 0 2.64-6.36M3 3v6h6" />
+                        <path d="M12 8v4l3 2" />
+                      </svg>
+                    </button>
+                  </>
+                )}
               </div>
               {newBusy && (
                 <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
