@@ -117,10 +117,12 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           closed = true;
           return new Promise<void>((resolve, reject) => {
             server.close((error) => (error ? reject(error) : resolve()));
-            // Open SSE streams would otherwise hold the stop until systemd
-            // gives up and SIGKILLs, leaving the app down for the whole
-            // TimeoutStopSec window on every deploy restart.
-            server.closeAllConnections();
+            // In-flight requests get a short grace period to finish; anything
+            // still open after it (an SSE stream never ends on its own) would
+            // otherwise hold the stop until systemd SIGKILLs at TimeoutStopSec.
+            const force = setTimeout(() => server.closeAllConnections(), 1000);
+            force.unref();
+            server.once("close", () => clearTimeout(force));
           });
         }
       };
