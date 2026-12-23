@@ -270,6 +270,7 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   assert.match(section, /<HoldButton[\s\S]*duration=\{HOLD_MS\}/, "pasa la duración del slow hold");
   assert.match(section, /holdingLabel=\{HOLD_LABEL\}/, "etiqueta mientras se mantiene");
   assert.match(section, /successLabel=\{SUCCESS_LABEL\}/, "etiqueta de éxito");
+  assert.match(section, /leading=\{/, "el icono de carpeta va dentro del HoldButton (el relleno arranca desde la izquierda)");
   assert.match(section, /onConfirm=\{\(\) => void confirmDelete\(workspace\)\}/, "confirmar borra el workspace");
   assert.match(section, /method: "DELETE"/, "borra con DELETE ./workspaces/:id");
 
