@@ -26,6 +26,8 @@ export interface HoldButtonProps
   holdingLabel?: React.ReactNode;
   /** Label shown once the action completes. */
   successLabel?: React.ReactNode;
+  /** Leading glyph rendered before the label (inside the fill too). */
+  leading?: React.ReactNode;
   /** Fired when the hold reaches 100%. */
   onConfirm?: () => void;
   /** Fired when the hold is released early. Receives the progress (0-1) reached. */
@@ -57,6 +59,7 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
       label = "Hold to delete",
       holdingLabel = "Keep holding…",
       successLabel = "Deleted",
+      leading,
       onConfirm,
       onAbort,
       onBlur,
@@ -182,6 +185,7 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
 
     const content = (
       <>
+        {leading}
         {isSuccess ? <CheckIcon /> : null}
         <span className="whitespace-nowrap">{isSuccess ? successLabel : isHolding ? holdingLabel : label}</span>
       </>

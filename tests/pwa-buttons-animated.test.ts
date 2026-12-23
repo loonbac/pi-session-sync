@@ -64,7 +64,7 @@ const INJECT = `
   if (hold) {
     hold.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
     await wait(400);
-    const fill = hold.querySelector('span[aria-hidden]');
+    const fill = hold.querySelector(':scope > span[aria-hidden]');
     progress = {
       present: hold.getAttribute("data-state") === "holding",
       animation: fill ? getComputedStyle(fill).backgroundColor : "",
