@@ -330,12 +330,12 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   );
   assert.match(
     css,
-    /\.workspace-row:has\(\[data-state="holding"\]\) \.workspace-hold-fill\s*\{[^}]*left:\s*-1px[^}]*border-radius:\s*10px 0 0 10px/,
-    "el relleno cubre el borde y la esquina izquierda con el radio de la fila"
+    /\.workspace-row:has\(\[data-state="holding"\]\)\s*\{[^}]*border-width:\s*0[^}]*overflow:\s*hidden[^}]*box-shadow:\s*0 0 0 1px/,
+    "la fila quita su borde y recorta el relleno con su propio radio"
   );
   assert.match(
     css,
-    /\.workspace-row:has\(\[data-state="holding"\]\)\s*\{[^}]*border-color:\s*transparent/,
-    "el borde de la fila se vuelve transparente mientras se mantiene"
+    /\.workspace-row:has\(\[data-state="holding"\]\) \.workspace-hold-fill\s*\{[^}]*left:\s*0[^}]*border-radius:\s*0/,
+    "el relleno arranca en el borde de la fila sin radio propio"
   );
 });
