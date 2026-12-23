@@ -335,6 +335,11 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   );
   assert.match(
     css,
+    /\.workspace-row button\[data-state="holding"\]:active,[\s\S]*?\{[^}]*transform:\s*none/,
+    "el botón no se encoge al presionarlo: el relleno toca los bordes de la fila"
+  );
+  assert.match(
+    css,
     /\.workspace-row:has\(\[data-state="holding"\]\) \.workspace-hold-fill\s*\{[^}]*left:\s*0[^}]*border-radius:\s*0/,
     "el relleno arranca en el borde de la fila sin radio propio"
   );
