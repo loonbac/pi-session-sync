@@ -224,6 +224,7 @@ export default function WorkspacesSection({
                   aria-label={`Workspace ${workspace.name}`}
                   onConfirm={() => void confirmDelete(workspace)}
                 />
+                <span className="workspace-actions flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => void startSession(workspace.id)}
@@ -272,6 +273,7 @@ export default function WorkspacesSection({
                     <path d="M12 8v4l3 2" />
                   </svg>
                 </button>
+                </span>
               </div>
               {newBusy && (
                 <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>

@@ -283,7 +283,23 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
   assert.match(hold, /bg-red/, "relleno rojo");
   assert.match(hold, /text-white/, "etiqueta knockout invertida dentro del relleno");
 
+  assert.match(section, /workspace-actions/, "los dos iconos van en su propio grupo");
+  assert.ok(
+    !/focus-visible:ring-2/.test(hold),
+    "sin anillo azul de foco en el HoldButton (el foco por teclado conserva el outline global)"
+  );
+
   const css = source("motion.css");
+  assert.match(
+    css,
+    /\.workspace-row:has\(\[data-state="holding"\]\) \.workspace-actions\s*\{[^}]*display:\s*none/,
+    "mientras se mantiene, los iconos se ocultan y el botón ocupa la fila"
+  );
+  assert.match(
+    css,
+    /button\[data-state="holding"\]:focus-visible\s*\{[^}]*outline:\s*none/,
+    "sin anillo de foco mientras se mantiene presionado"
+  );
   assert.match(css, /@keyframes workspace-shake/, "animación de temblor");
   assert.match(css, /\.workspace-row:has\(\[data-state="holding"\]\)\s*\{[^}]*animation:\s*workspace-shake/, "la fila tiembla mientras se mantiene");
   assert.match(css, /\.workspace-row:has\(\[data-state="holding"\]\)\s*\{[^}]*rgb\(220 38 38/, "la fila se pinta en rojo mientras se mantiene");

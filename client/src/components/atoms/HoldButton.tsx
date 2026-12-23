@@ -235,7 +235,7 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
         onContextMenu={(e) => e.preventDefault()}
         className={cn(
           "relative inline-flex min-h-11 min-w-0 flex-1 cursor-pointer items-center overflow-hidden rounded-control px-2 text-left text-[14px] font-medium text-ink outline-none select-none",
-          "touch-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50",
+          "touch-none focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         {...props}

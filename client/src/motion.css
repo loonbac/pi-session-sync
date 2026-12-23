@@ -286,6 +286,16 @@
   background-color: rgb(220 38 38 / 0.12);
 }
 
+/* Mientras se mantiene presionado, el botón ocupa toda la fila para que la
+   etiqueta quepa y desaparezca el anillo de foco azul. */
+.workspace-row:has([data-state="holding"]) .workspace-actions {
+  display: none;
+}
+
+.workspace-row button[data-state="holding"]:focus-visible {
+  outline: none;
+}
+
 .workspace-row:has([data-state="success"]) {
   border-color: rgb(22 163 74 / 0.6);
   background-color: rgb(22 163 74 / 0.12);
