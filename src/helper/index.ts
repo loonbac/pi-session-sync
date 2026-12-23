@@ -117,6 +117,10 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           closed = true;
           return new Promise<void>((resolve, reject) => {
             server.close((error) => (error ? reject(error) : resolve()));
+            // Open SSE streams would otherwise hold the stop until systemd
+            // gives up and SIGKILLs, leaving the app down for the whole
+            // TimeoutStopSec window on every deploy restart.
+            server.closeAllConnections();
           });
         }
       };

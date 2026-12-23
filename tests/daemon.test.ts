@@ -86,3 +86,27 @@ test("a stopped daemon answers nothing and a second stop is safe", async () => {
   await close();
   await assert.rejects(fetch(`${base}/health`), /fetch failed|ECONNREFUSED|socket/i);
 });
+
+test("closing the daemon resolves while an SSE client is still connected", async () => {
+  const config = resolveSyncConfig(env({ PI_SYNC_TOKEN: "secreto" }));
+  const daemon = createSyncDaemon({ config });
+  const { base, close } = await daemon.start();
+  const controller = new AbortController();
+  const stream = await fetch(`${base}/events`, {
+    headers: { Authorization: "Bearer secreto" },
+    signal: controller.signal
+  });
+  assert.equal(stream.status, 200);
+  const reader = stream.body?.getReader();
+  void reader?.read().catch(() => {});
+  try {
+    await Promise.race([
+      close(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("close hung with an SSE client")), 2000)
+      )
+    ]);
+  } finally {
+    controller.abort();
+  }
+});
