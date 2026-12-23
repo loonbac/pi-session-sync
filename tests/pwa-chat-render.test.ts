@@ -59,6 +59,12 @@ test("the session list uses compact group headers and a smaller empty state", ()
   const main = readFileSync(mainPath, "utf8");
   assert.match(main, /<h2[^>]*text-\[1[012]\.?[0-9]?px\][^>]*>[^<]*\{group\.name\}/, "encabezados de grupo compactos");
   assert.match(main, /Sin sesiones publicando[\s\S]*reinicia tus sesiones/i, "estado vacío guía al usuario");
+  const emptyState = main.match(/Sin sesiones publicando<\/h2>[\s\S]*?<\/p>/);
+  assert.ok(emptyState, "el estado vacío está presente");
+  assert.ok(
+    !/token/i.test(emptyState[0]),
+    "el estado vacío no menciona un token: la entrada puede ser sin token (Cloudflare Access)"
+  );
   assert.ok(!main.includes('rounded-card bg-surface p-4 shadow-card">\n          <h2 className="text-[15px]'), "el estado vacío no desperdicia padding de 4");
 });
 
