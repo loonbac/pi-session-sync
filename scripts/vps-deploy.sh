@@ -27,18 +27,33 @@ if [ "$deployed_rev" = "$remote_rev" ]; then
   exit 0
 fi
 
+# A commit that keeps failing is retried on a 15-minute window instead of
+# rebuilding on every two-minute tick.
+if [ "$(cat "$APP_DIR/.failed-rev" 2>/dev/null || true)" = "$remote_rev" ] \
+  && [ "$(date +%s)" -lt "$(cat "$APP_DIR/.failed-until" 2>/dev/null || echo 0)" ]; then
+  echo "skipping $remote_rev: failed recently, retrying later"
+  exit 0
+fi
+
 # The clone is a scratch build tree: a failed build must leave no dirty file
 # behind, and must not mark the revision as deployed (that file is the only
 # record of what is live, written after the health check). A failure inside
 # the swap below rolls the live directories back before exiting.
 swapping=0
+deploying=0
 on_exit() {
+  rc=$?
   if [ "$swapping" = 1 ]; then rollback; fi
   git -C "$SRC_DIR" restore --source=HEAD -- client/src/version.ts 2>/dev/null || true
+  if [ "$rc" -ne 0 ] && [ "$deploying" = 1 ]; then
+    echo "$remote_rev" > "$APP_DIR/.failed-rev"
+    echo "$(( $(date +%s) + 900 ))" > "$APP_DIR/.failed-until"
+  fi
 }
 trap on_exit EXIT
 
 echo "deploying ${deployed_rev:-none} -> $remote_rev"
+deploying=1
 git checkout --quiet --detach --force "$remote_rev"
 npm ci --no-audit --no-fund
 npm run build
@@ -99,3 +114,5 @@ if ! cmp -s scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy; then
   echo "deploy script updated"
 fi
 echo "$remote_rev" > "$APP_DIR/.deployed-rev"
+deploying=0
+rm -f "$APP_DIR/.failed-rev" "$APP_DIR/.failed-until"
