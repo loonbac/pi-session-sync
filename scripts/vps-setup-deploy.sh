@@ -34,9 +34,15 @@ cat "$KEY.pub"
 if [ ! -d "$SRC_DIR/.git" ]; then
   sudo mkdir -p "$SRC_DIR"
   sudo chown "$(id -u):$(id -g)" "$SRC_DIR"
-  GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git clone --quiet "$REPO_URL" "$SRC_DIR"
+  if ! GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git clone --quiet "$REPO_URL" "$SRC_DIR"; then
+    echo "clone failed: register the deploy key above on GitHub (read-only) and rerun this script" >&2
+    exit 1
+  fi
 else
-  GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git -C "$SRC_DIR" fetch --quiet origin main
+  if ! GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git -C "$SRC_DIR" fetch --quiet origin main; then
+    echo "fetch failed: is the deploy key above still registered on GitHub (read-only)?" >&2
+    exit 1
+  fi
   git -C "$SRC_DIR" checkout --quiet --detach --force origin/main
 fi
 
