@@ -9,7 +9,7 @@ import type { SessionPublish, SubagentSummary } from "../shared/types.js";
 import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
-import type { WorkspaceStore } from "./workspaces.js";
+import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
 import { SessionManagerError, type SessionManager } from "./session-manager.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
@@ -791,7 +791,13 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                 return;
               }
               const isNew = !store.list().some((workspace) => workspace.path === dir);
-              const workspace = store.add(dir);
+              let workspace: WorkspaceRecord;
+              try {
+                workspace = store.add(dir);
+              } catch {
+                res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "persist_failed" }));
+                return;
+              }
               sendJson(req, res, isNew ? 201 : 200, JSON.stringify({ workspace }));
             },
             () => {
@@ -833,7 +839,14 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "session_live" }));
           return;
         }
-        if (!store.remove(id)) {
+        let removed: WorkspaceRecord | undefined;
+        try {
+          removed = store.remove(id);
+        } catch {
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "persist_failed" }));
+          return;
+        }
+        if (!removed) {
           res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
           return;
         }

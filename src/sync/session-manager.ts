@@ -85,7 +85,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
     let child: ChildProcess;
     try {
-      child = spawn(options.piBin, args, { cwd: input.path, env: options.baseEnv, stdio: ["pipe", "pipe", "pipe"] });
+      // stdout is ignored on purpose: `pi --mode rpc` writes its event stream
+      // there and nothing here reads it, so a pipe would fill and freeze the
+      // child; control goes through the extension's Unix socket instead.
+      child = spawn(options.piBin, args, { cwd: input.path, env: options.baseEnv, stdio: ["pipe", "ignore", "pipe"] });
     } catch (error) {
       throw new SessionManagerError("spawn_failed", error instanceof Error ? error.message : String(error));
     }
