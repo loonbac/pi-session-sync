@@ -285,24 +285,25 @@
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 
-/* Mientras se mantiene, el botón se sale 1px por cada lado y tapa el borde
-   de la fila: el relleno rojo llega al borde exterior y su esquina izquierda
-   lleva el radio de la fila. El borde de la fila se vuelve transparente para
-   que no quede ninguna línea oscura entre el fondo de la página y el relleno. */
+/* Mientras se mantiene, la fila quita su borde (el contorno rojo se dibuja con
+   box-shadow, que no reserva caja) y recorta con su propio radio: el relleno
+   rojo llena la fila de borde a borde y su esquina la marca el radio de la
+   fila, sin franja oscura entre la página y el rojo. */
 .workspace-row:has([data-state="holding"]) {
-  border-color: transparent;
-  overflow: visible;
+  border-width: 0;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgb(220 38 38 / 0.6);
 }
 
 .workspace-row:has([data-state="holding"]) button {
   border-radius: 0;
-  margin: -1px;
-  overflow: visible;
+  margin: 0;
+  overflow: hidden;
 }
 
 .workspace-row:has([data-state="holding"]) .workspace-hold-fill {
-  left: -1px;
-  border-radius: 10px 0 0 10px;
+  left: 0;
+  border-radius: 0;
 }
 
 /* La fila acorta su padding para que el botón llegue al borde: así el
