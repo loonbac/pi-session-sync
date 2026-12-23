@@ -49,3 +49,11 @@ test("interactive buttons and toggles use tactile spring and icon-pop animations
   assert.match(source("main.tsx"), /anim-view-enter/);
   assert.match(source("main.tsx"), /anim-panel-enter/);
 });
+
+test("every interactive control gets a movement baseline even without a utility class", () => {
+  const css = source("motion.css");
+  assert.match(css, /button,\s*\na,\s*\nsummary,/, "la línea base cubre button/a/summary/[role=button]");
+  assert.match(css, /button:active:not\(:disabled\)[\s\S]*transform:\s*scale\(0\.96\)/, "todo botón responde al toque con un resorte");
+  assert.match(css, /transition:\s*\n?\s*transform 140ms/, "todo control transiciona transform");
+  assert.match(css, /button:focus-visible/, "el foco también se anima/visible");
+});
