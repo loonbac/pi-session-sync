@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
 import { createSyncServer } from "../sync/server.js";
+import { createWorkspaceStore } from "../sync/workspaces.js";
+import { createSessionManager } from "../sync/session-manager.js";
 import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
 import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
@@ -93,12 +95,19 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           subscriptionsFilePath: join(config.stateDir, "push-subscriptions.json"),
           subject: config.vapidSubject
         });
+      const sessionManager = createSessionManager({ piBin: config.piBin, baseEnv: process.env });
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
         subagentCount,
         listSubagents: readSubagents,
         webPush,
+        // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
+        // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,
+        // así que cada hijo hereda la publicación de vuelta a este daemon.
+        fsRoot: config.fsRoot,
+        workspaces: createWorkspaceStore({ file: config.workspacesFile }),
+        sessionManager,
         ...(cloudflareAccess ? { cloudflareAccess } : {}),
         ...(pwaDir ? { assetsDir: pwaDir } : {})
       });
@@ -115,15 +124,20 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         close: () => {
           if (closed) return Promise.resolve();
           closed = true;
-          return new Promise<void>((resolve, reject) => {
-            server.close((error) => (error ? reject(error) : resolve()));
-            // In-flight requests get a short grace period to finish; anything
-            // still open after it (an SSE stream never ends on its own) would
-            // otherwise hold the stop until systemd SIGKILLs at TimeoutStopSec.
-            const force = setTimeout(() => server.closeAllConnections(), 1000);
-            force.unref();
-            server.once("close", () => clearTimeout(force));
-          });
+          // S2: al apagarse el daemon se cierran todos los hijos gestionados.
+          const childrenStopped = sessionManager.stopAll().catch(() => undefined);
+          return Promise.all([
+            new Promise<void>((resolve, reject) => {
+              server.close((error) => (error ? reject(error) : resolve()));
+              // In-flight requests get a short grace period to finish; anything
+              // still open after it (an SSE stream never ends on its own) would
+              // otherwise hold the stop until systemd SIGKILLs at TimeoutStopSec.
+              const force = setTimeout(() => server.closeAllConnections(), 1000);
+              force.unref();
+              server.once("close", () => clearTimeout(force));
+            }),
+            childrenStopped
+          ]).then(() => undefined);
         }
       };
     }

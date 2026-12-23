@@ -154,3 +154,30 @@ test("forwardControl: rejected response returns rejected error", async () => {
     cleanupSocket(sockPath);
   }
 });
+
+test("forwardControl: the `send` command carries its text payload", async () => {
+  const sockPath = tempSocketPath();
+  let received: { command?: string; text?: string } | null = null;
+  const server = net.createServer((socket) => {
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      if (!buffer.includes("\n")) return;
+      received = JSON.parse(buffer.split("\n")[0]);
+      socket.write(`${JSON.stringify({ version: 1, kind: "control-result", id: (received as { id?: string }).id, ok: true })}\n`);
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+
+  try {
+    const result = await forwardControl(sockPath, "send", { text: "mensaje de prueba" });
+    assert.equal(result.ok, true);
+    assert.ok(received !== null, "el frame llegó al socket");
+    assert.equal(received?.command, "send");
+    assert.equal(received?.text, "mensaje de prueba");
+  } finally {
+    server.close();
+    cleanupSocket(sockPath);
+  }
+});

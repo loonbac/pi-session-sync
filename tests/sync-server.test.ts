@@ -102,7 +102,9 @@ test("a session publishes over the wire and shows up in the aggregate", async ()
     assert.equal(aggregate.sessions.length, 1);
     assert.equal(aggregate.sessions[0].name, "mdm-gestor");
     assert.equal(aggregate.sessions[0].source, "published");
-    assert.equal(typeof aggregate.sessions[0].reachable, "boolean");
+    // S1: sin detección ya no se calcula `reachable` (era un dato del
+    // descubrimiento); la sesión publicada se considera alcanzable.
+    assert.equal(aggregate.sessions[0].reachable, undefined);
     assert.equal(aggregate.subagents, 2);
   });
 });
@@ -384,4 +386,285 @@ test("GET /subagents requires auth and forwards limit/sessionId filters", async 
     };
     assert.deepEqual(active.subagents.map((item) => item.id), ["sub-1"]);
   });
+});
+
+/* ---------------------------------------------------------------------------
+ * S2-S4 de odd/tasks/pi-session-manager.md: explorador de carpetas,
+ * workspaces gestionados y arranque/parada de sesiones Pi.
+ * ------------------------------------------------------------------------- */
+
+import { createWorkspaceStore } from "../src/sync/workspaces.js";
+import { createSessionManager } from "../src/sync/session-manager.js";
+import { setTimeout as delay } from "node:timers/promises";
+
+interface FullHarness {
+  base: string;
+  scratch: string;
+  workspace: string;
+  sessionsDir: string;
+  presenceDir: string;
+}
+
+/**
+ * Server with the session-manager wiring: a private scratch fsRoot, a
+ * workspace directory (git), a fake `pi` binary that stays alive and records
+ * its invocations, and transcript/presence scratch directories.
+ */
+async function withFullServer(
+  run: (context: FullHarness & { store: ReturnType<typeof createWorkspaceStore> }) => Promise<void>,
+  options: { killTimeoutMs?: number } = {}
+): Promise<void> {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-ws-"));
+  const sessionsDir = path.join(scratch, "sessions");
+  const presenceDir = path.join(scratch, "presence");
+  const workspace = path.join(scratch, "workspace");
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  fs.mkdirSync(presenceDir, { recursive: true });
+  fs.mkdirSync(path.join(workspace, ".git"), { recursive: true });
+
+  const piBin = path.join(scratch, "fake-pi.mjs");
+  fs.writeFileSync(
+    piBin,
+    `#!/usr/bin/env node
+process.on("SIGTERM", () => process.exit(0));
+setInterval(() => {}, 1000);
+`
+  );
+  fs.chmodSync(piBin, 0o755);
+
+  const registry = createSessionRegistry({ sessionTtlMs: 0 });
+  const store = createWorkspaceStore({ file: path.join(scratch, "state", "workspaces.json") });
+  const manager = createSessionManager({
+    piBin,
+    baseEnv: process.env,
+    ...(options.killTimeoutMs === undefined ? {} : { killTimeoutMs: options.killTimeoutMs })
+  });
+  const server: Server = createSyncServer({
+    registry,
+    token: TOKEN,
+    fsRoot: scratch,
+    workspaces: store,
+    sessionManager: manager,
+    sessionsDir,
+    presenceDir
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("listening", () => resolve());
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1");
+  });
+  const port = (server.address() as AddressInfo).port;
+  try {
+    await run({ base: `http://127.0.0.1:${port}`, scratch, workspace, sessionsDir, presenceDir, store });
+  } finally {
+    await manager.stopAll();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+test("the new session-manager routes demand the token like every other API route", async () => {
+  await withFullServer(async ({ base }) => {
+    for (const [path, init] of [
+      ["/folders", undefined],
+      ["/workspaces", undefined],
+      ["/sessions/start", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }],
+      ["/sessions/stop", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }]
+    ] as const) {
+      const res = await fetch(`${base}${path}`, init);
+      assert.equal(res.status, 401, `${path} sin token no se sirve`);
+    }
+  });
+});
+
+test("GET /folders lists the daemon filesystem with git markers and clamps the parent", async () => {
+  await withFullServer(async ({ base, scratch, workspace }) => {
+    fs.mkdirSync(path.join(scratch, "plain-dir"));
+    fs.writeFileSync(path.join(scratch, "file.txt"), "no es directorio");
+
+    const root = (await (await fetch(`${base}/folders`, { headers: auth })).json()) as {
+      path: string;
+      parent: string | null;
+      entries: Array<{ name: string; path: string; isGit: boolean }>;
+    };
+    assert.equal(root.path, scratch);
+    assert.equal(root.parent, null);
+    const names = root.entries.map((e) => e.name);
+    assert.ok(names.includes("workspace"));
+    assert.ok(!names.some((n) => n.startsWith(".")), "ocultos fuera");
+
+    const inside = (await (await fetch(`${base}/folders?path=${encodeURIComponent(workspace)}`, { headers: auth })).json()) as {
+      parent: string | null;
+      entries: unknown[];
+    };
+    assert.equal(inside.parent, scratch);
+    assert.deepEqual(inside.entries, [], "el workspace vacío no lista nada");
+
+    const escape = await fetch(`${base}/folders?path=${encodeURIComponent(path.join(scratch, ".."))}`, { headers: auth });
+    assert.equal(escape.status, 403, "salir de la raíz es 403");
+
+    const file = await fetch(`${base}/folders?path=${encodeURIComponent(path.join(scratch, "file.txt"))}`, { headers: auth });
+    assert.equal(file.status, 400, "un archivo no es un directorio");
+  });
+});
+
+test("workspaces CRUD: 201 new, 200 existing, 400 not-git, 204 delete, 404 unknown", async () => {
+  await withFullServer(async ({ base, scratch, workspace }) => {
+    const headers = { "content-type": "application/json", ...auth };
+
+    const notGit = await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: path.join(scratch, "plain") }) });
+    assert.equal(notGit.status, 400, "una carpeta sin .git no es un workspace");
+
+    const created = await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) });
+    assert.equal(created.status, 201);
+    const ws = (await created.json()) as { workspace: { id: string; name: string; path: string } };
+    assert.equal(ws.workspace.path, workspace);
+    assert.equal(ws.workspace.name, "workspace");
+
+    const again = await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) });
+    assert.equal(again.status, 200, "la misma ruta devuelve el workspace existente");
+    assert.equal(((await again.json()) as { workspace: { id: string } }).workspace.id, ws.workspace.id);
+
+    const list = (await (await fetch(`${base}/workspaces`, { headers: auth })).json()) as { workspaces: unknown[] };
+    assert.equal(list.workspaces.length, 1);
+
+    const deleted = await fetch(`${base}/workspaces/${ws.workspace.id}`, { method: "DELETE", headers: auth });
+    assert.equal(deleted.status, 204);
+    const deletedAgain = await fetch(`${base}/workspaces/${ws.workspace.id}`, { method: "DELETE", headers: auth });
+    assert.equal(deletedAgain.status, 404);
+  });
+});
+
+test("sessions/start + sessions/stop: lifecycle with the fake pi, including conflict and validation", async () => {
+  await withFullServer(async ({ base, workspace }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    const ws = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) })).json()) as { workspace: { id: string } }).workspace;
+
+    const missing = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({}) });
+    assert.equal(missing.status, 400, "falta workspaceId");
+
+    const unknown = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: "no-existe" }) });
+    assert.equal(unknown.status, 404, "workspace desconocido");
+
+    const started = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id }) });
+    assert.equal(started.status, 200);
+    const startedBody = (await started.json()) as { sessionId: string; workspaceId: string; mode: string };
+    assert.equal(startedBody.workspaceId, ws.id);
+    assert.equal(startedBody.mode, "new");
+
+    const conflict = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id }) });
+    assert.equal(conflict.status, 409, "un segundo arranque vivo en el mismo workspace es conflicto");
+
+    const resumed = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id, resumeSessionId: startedBody.sessionId }) });
+    assert.equal(resumed.status, 409, "reanudar tampoco puede mientras haya sesión viva");
+
+    const stopped = await fetch(`${base}/sessions/stop`, { method: "POST", headers, body: JSON.stringify({ sessionId: startedBody.sessionId }) });
+    assert.equal(stopped.status, 204);
+
+    await delay(700); // el hijo muere por SIGTERM (plazo 300ms); el workspace queda libre
+    const restart = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id, resumeSessionId: "old-session" }) });
+    assert.equal(restart.status, 200);
+    const restarted = (await restart.json()) as { sessionId: string; mode: string };
+    assert.equal(restarted.mode, "resume");
+
+    const stopUnknown = await fetch(`${base}/sessions/stop`, { method: "POST", headers, body: JSON.stringify({ sessionId: "fantasma" }) });
+    assert.equal(stopUnknown.status, 404);
+
+    await fetch(`${base}/sessions/stop`, { method: "POST", headers, body: JSON.stringify({ sessionId: restarted.sessionId }) });
+
+    // Con el workspace libre otra vez, borrarlo vuelve a funcionar.
+    const deleted = await fetch(`${base}/workspaces/${ws.id}`, { method: "DELETE", headers: auth });
+    assert.equal(deleted.status, 204);
+  }, { killTimeoutMs: 300 });
+});
+
+test("DELETE /workspaces/:id refuses while a managed session is live there", async () => {
+  await withFullServer(async ({ base, workspace }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    const ws = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) })).json()) as { workspace: { id: string } }).workspace;
+    const started = (await (await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id }) })).json()) as { sessionId: string };
+
+    const busy = await fetch(`${base}/workspaces/${ws.id}`, { method: "DELETE", headers: auth });
+    assert.equal(busy.status, 400, "no se borra un workspace con sesión gestionada viva");
+
+    await fetch(`${base}/sessions/stop`, { method: "POST", headers, body: JSON.stringify({ sessionId: started.sessionId }) });
+  }, { killTimeoutMs: 300 });
+});
+
+function writeWorkspaceTranscript(sessionsDir: string, project: string, sessionId: string, timestampIso: string, cwd: string, userText: string): void {
+  const projDir = path.join(sessionsDir, project);
+  fs.mkdirSync(projDir, { recursive: true });
+  const lines = [
+    { type: "session", version: 3, id: sessionId, timestamp: timestampIso, cwd },
+    { type: "message", id: "u1", timestamp: timestampIso, message: { role: "user", content: [{ type: "text", text: userText }] } }
+  ];
+  fs.writeFileSync(path.join(projDir, `${timestampIso.replace(/:/g, "-")}_${sessionId}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+}
+
+test("GET /workspaces/:id/sessions lists resumable transcripts of that workspace, newest first", async () => {
+  await withFullServer(async ({ base, workspace, sessionsDir }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    const ws = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) })).json()) as { workspace: { id: string } }).workspace;
+
+    writeWorkspaceTranscript(sessionsDir, "proj-a", "older-1", "2026-01-01T10:00:00.000Z", workspace, "arreglo del login");
+    writeWorkspaceTranscript(sessionsDir, "proj-a", "newer-2", "2026-01-02T10:00:00.000Z", workspace, "migra la tabla a audit");
+    writeWorkspaceTranscript(sessionsDir, "proj-b", "elsewhere-3", "2026-01-03T10:00:00.000Z", "/otra/carpeta", "no es de este workspace");
+
+    const res = await fetch(`${base}/workspaces/${ws.id}/sessions`, { headers: auth });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { sessions: Array<{ sessionId: string; name: string; updatedAt: number; preview: string }> };
+    assert.deepEqual(body.sessions.map((s) => s.sessionId), ["newer-2", "older-1"], "más recientes primero");
+    assert.equal(body.sessions[0].preview, "migra la tabla a audit");
+    assert.equal(body.sessions[0].name, "workspace");
+    assert.equal(typeof body.sessions[0].updatedAt, "number");
+
+    const unknown = await fetch(`${base}/workspaces/no-existe/sessions`, { headers: auth });
+    assert.equal(unknown.status, 404);
+  });
+});
+
+test("POST /send falls back to the control endpoint when there is no presence record", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-send-fallback-"));
+  const sockPath = path.join(dir, "control.sock");
+  const received: Array<{ command?: string; text?: string }> = [];
+  const mockControl = net.createServer((socket) => {
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      if (!buffer.includes("\n")) return;
+      const frame = JSON.parse(buffer.split("\n")[0]) as { id?: string; command?: string; text?: string };
+      received.push(frame);
+      // The session refuses what it does not want: that answer must surface.
+      const ok = frame.text !== "rechaza-esto";
+      socket.write(`${JSON.stringify({ version: 1, kind: "control-result", id: frame.id, ok })}\n`);
+    });
+  });
+  await new Promise<void>((resolve) => mockControl.listen(sockPath, resolve));
+
+  try {
+    await withFullServer(async ({ base }) => {
+      const headers = { "content-type": "application/json", ...auth };
+      await fetch(`${base}/publish`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(session({ sessionId: "with-control", control: { endpoint: sockPath } }))
+      });
+
+      const ok = await fetch(`${base}/send`, { method: "POST", headers, body: JSON.stringify({ sessionId: "with-control", message: "hola desde el daemon" }) });
+      assert.equal(ok.status, 200, "sin registro de presencia, el texto viaja por el socket de control");
+      assert.equal(received[0]?.command, "send");
+      assert.equal(received[0]?.text, "hola desde el daemon");
+
+      received.length = 0;
+      const rejected = await fetch(`${base}/send`, { method: "POST", headers, body: JSON.stringify({ sessionId: "with-control", message: "rechaza-esto" }) });
+      assert.equal(rejected.status, 502, "un rechazo del canal de control se mapea como el resto de las rutas");
+      assert.equal(received[0]?.command, "send");
+    });
+  } finally {
+    mockControl.close();
+    try {
+      fs.unlinkSync(sockPath);
+      fs.rmdirSync(dir);
+    } catch {}
+  }
 });
