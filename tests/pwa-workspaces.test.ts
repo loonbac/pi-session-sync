@@ -262,15 +262,19 @@ test("el rail no repite un botón Actualizar: las sesiones ya se refrescan solas
   assert.match(main, /Nueva versión lista — Actualizar/, "se conserva el aviso de versión nueva");
 });
 
-test("mantener presionado un workspace lo arma y, si se sigue manteniendo, lo elimina", () => {
+test("slow hold: 2.5 s de pulsación llenan la barra, luego éxito y se elimina", () => {
   const section = source("components/WorkspacesSection.tsx");
-  assert.match(section, /onPointerDown/, "la fila escucha la pulsación larga");
+  assert.match(section, /const HOLD_MS = 2500;/, "mantener 2.5 s antes de borrar (slow hold)");
+  assert.match(section, /const RESET_AFTER_MS = 1400;/, "estado de éxito de 1.4 s antes de colapsar");
+  assert.match(section, /Mantén presionado…/, "etiqueta mientras se mantiene presionado");
+  assert.match(section, /Eliminado/, "etiqueta de éxito");
+  assert.match(section, /onPointerDown/, "la fila escucha la pulsación");
   assert.match(section, /workspace-armed/, "la fila armada usa la clase de temblor/rojo");
-  assert.match(section, /LONG_PRESS_MS/, "primer umbral: arma la card");
-  assert.match(section, /DELETE_HOLD_MS/, "segundo umbral: si se sigue presionando, borra");
+  assert.match(section, /workspace-deleted/, "estado de éxito en verde");
   assert.match(section, /method: "DELETE"/, "borra con DELETE ./workspaces/:id");
-  assert.match(section, /Escape/, "Escape cancela la eliminación armada");
-  assert.match(section, /onPointerUp=\{clearPress\}/, "soltar antes de tiempo desarma");
+  assert.match(section, /Escape/, "Escape cancela");
+  assert.match(section, /addEventListener\("pointerup"/, "soltar (aunque sea fuera) aborta");
+  assert.match(section, /event\.key === " " \|\| event\.key === "Enter"/, "Espacio o Enter mantienen desde teclado");
   assert.ok(
     !/Eliminar workspace/.test(section),
     "sin botón de confirmar: la eliminación ocurre por seguir presionando"
@@ -279,15 +283,6 @@ test("mantener presionado un workspace lo arma y, si se sigue manteniendo, lo el
   assert.match(css, /@keyframes workspace-shake/, "animación de temblor");
   assert.match(css, /\.workspace-armed\s*\{[^}]*animation:\s*workspace-shake/, "la clase armada tiembla");
   assert.match(css, /\.workspace-armed\s*\{[^}]*border-color:\s*rgb\(220 38 38/, "la clase armada se pinta en rojo");
+  assert.match(css, /workspace-delete-fill 2500ms linear/, "la línea se llena en 2.5 s");
   assert.match(css, /prefers-reduced-motion[\s\S]*workspace-armed/, "respeta reduced motion");
-});
-
-test("la eliminación del workspace muestra una línea de carga y colapsa la card", () => {
-  const section = source("components/WorkspacesSection.tsx");
-  assert.match(section, /workspace-delete-progress/, "línea de carga de izquierda a derecha");
-  assert.match(section, /workspace-leaving/, "la card se colapsa en vez de desaparecer de golpe");
-  const css = source("motion.css");
-  assert.match(css, /@keyframes workspace-delete-fill/, "define el llenado de la línea");
-  assert.match(css, /\.workspace-delete-progress\s*\{[^}]*transform-origin:\s*left/, "la línea crece desde la izquierda");
-  assert.match(css, /@keyframes workspace-collapse/, "define el colapso de la card");
 });
