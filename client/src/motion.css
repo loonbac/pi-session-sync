@@ -303,7 +303,18 @@
   border-radius: 999px;
   background-color: rgb(220 38 38 / 0.85);
   transform-origin: left center;
-  animation: workspace-delete-fill 1500ms linear forwards;
+  animation: workspace-delete-fill 2500ms linear forwards;
+}
+
+.workspace-delete-progress.is-done {
+  animation: none;
+  transform: scaleX(1);
+  background-color: rgb(22 163 74 / 0.9);
+}
+
+.workspace-deleted {
+  border-color: rgb(22 163 74 / 0.6);
+  background-color: rgb(22 163 74 / 0.12);
 }
 
 /* La card no desaparece de golpe: se colapsa y se desvanece. */

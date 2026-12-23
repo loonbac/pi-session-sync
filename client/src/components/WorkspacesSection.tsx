@@ -18,8 +18,10 @@ import {
  * lista los workspaces del daemon, arranca sesión nueva con «Nueva sesión»
  * y ofrece «Reanudar» con las sesiones previas del workspace.
  */
-const LONG_PRESS_MS = 600;
-const DELETE_HOLD_MS = 1500;
+const HOLD_MS = 2500;
+const RESET_AFTER_MS = 1400;
+const HOLD_LABEL = "Mantén presionado…";
+const SUCCESS_LABEL = "Eliminado";
 
 export default function WorkspacesSection({
   token,
@@ -42,10 +44,10 @@ export default function WorkspacesSection({
   const [resumeError, setResumeError] = useState("");
   const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
   const [armedId, setArmedId] = useState<string | null>(null);
+  const [successId, setSuccessId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
-  const armTimer = useRef<number | null>(null);
-  const deleteTimer = useRef<number | null>(null);
-  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const holdTimer = useRef<number | null>(null);
+  const successTimer = useRef<number | null>(null);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -130,47 +132,22 @@ export default function WorkspacesSection({
     }
   };
 
-  const clearTimers = useCallback(() => {
-    if (armTimer.current !== null) {
-      window.clearTimeout(armTimer.current);
-      armTimer.current = null;
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimer.current !== null) {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = null;
     }
-    if (deleteTimer.current !== null) {
-      window.clearTimeout(deleteTimer.current);
-      deleteTimer.current = null;
-    }
-    pressOrigin.current = null;
   }, []);
 
-  const clearPress = useCallback(() => {
-    clearTimers();
+  const abortHold = useCallback(() => {
+    clearHoldTimer();
     setArmedId(null);
-  }, [clearTimers]);
+  }, [clearHoldTimer]);
 
-  const beginPress = (workspace: Workspace) => (event: ReactPointerEvent<HTMLLIElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    clearTimers();
-    pressOrigin.current = { x: event.clientX, y: event.clientY };
-    armTimer.current = window.setTimeout(() => {
-      armTimer.current = null;
-      setResumeFor(null);
-      setArmedId(workspace.id);
-      deleteTimer.current = window.setTimeout(() => {
-        deleteTimer.current = null;
-        void deleteWorkspace(workspace);
-      }, DELETE_HOLD_MS);
-    }, LONG_PRESS_MS);
-  };
-
-  const movePress = (event: ReactPointerEvent<HTMLLIElement>) => {
-    const origin = pressOrigin.current;
-    if (!origin) return;
-    if (Math.abs(event.clientX - origin.x) > 10 || Math.abs(event.clientY - origin.y) > 10) {
-      clearPress();
-    }
-  };
-
-  const deleteWorkspace = async (workspace: Workspace) => {
+  const confirmDelete = async (workspace: Workspace) => {
+    clearHoldTimer();
+    setArmedId(null);
+    setSuccessId(workspace.id);
     setBusyKey(`delete:${workspace.id}`);
     setError("");
     try {
@@ -180,30 +157,74 @@ export default function WorkspacesSection({
       });
       if (!response.ok && response.status !== 204) {
         setError(await readCallFailure(response, "no se pudo eliminar el workspace"));
+        setSuccessId(null);
         return;
       }
-      setArmedId(null);
-      setLeavingId(workspace.id);
-      window.setTimeout(() => {
-        setWorkspaces((current) => current.filter((item) => item.id !== workspace.id));
-        setLeavingId(null);
-        onChanged?.();
-      }, 220);
+      successTimer.current = window.setTimeout(() => {
+        successTimer.current = null;
+        setLeavingId(workspace.id);
+        setSuccessId(null);
+        window.setTimeout(() => {
+          setWorkspaces((current) => current.filter((item) => item.id !== workspace.id));
+          setLeavingId(null);
+          onChanged?.();
+        }, 220);
+      }, RESET_AFTER_MS);
     } catch {
       setError("sin conexión — no se pudo eliminar el workspace");
+      setSuccessId(null);
     } finally {
       setBusyKey("");
     }
   };
 
+  const startHold = useCallback(
+    (workspace: Workspace) => {
+      if (busyKey !== "" || successId === workspace.id) return;
+      clearHoldTimer();
+      setResumeFor(null);
+      setArmedId(workspace.id);
+      holdTimer.current = window.setTimeout(() => {
+        holdTimer.current = null;
+        void confirmDelete(workspace);
+      }, HOLD_MS);
+    },
+    [busyKey, clearHoldTimer, successId]
+  );
+
+  const beginPress = (workspace: Workspace) => (event: ReactPointerEvent<HTMLLIElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("button")) return;
+    startHold(workspace);
+  };
+
+  const onRowKeyDown = (workspace: Workspace) => (event: React.KeyboardEvent<HTMLLIElement>) => {
+    if (event.repeat) return;
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      startHold(workspace);
+    }
+  };
+
+  const onRowKeyUp = (event: React.KeyboardEvent<HTMLLIElement>) => {
+    if (event.key === " " || event.key === "Enter") abortHold();
+  };
+
   useEffect(() => {
     if (armedId === null) return;
+    const onPointerUp = () => abortHold();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") clearPress();
+      if (event.key === "Escape") abortHold();
     };
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [armedId, clearPress]);
+    return () => {
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [armedId, abortHold]);
 
   if (!loaded && workspaces.length === 0) {
     return (
@@ -238,19 +259,22 @@ export default function WorkspacesSection({
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
           const armed = armedId === workspace.id;
+          const success = successId === workspace.id;
           return (
             <li
               key={workspace.id}
+              tabIndex={0}
+              aria-label={`Workspace ${workspace.name}`}
               onPointerDown={beginPress(workspace)}
-              onPointerMove={movePress}
-              onPointerUp={clearPress}
-              onPointerLeave={clearPress}
-              onPointerCancel={clearPress}
-              className={`rounded-[10px] border border-line bg-surface ${
+              onKeyDown={onRowKeyDown(workspace)}
+              onKeyUp={onRowKeyUp}
+              className={`rounded-[10px] border border-line bg-surface outline-none ${
                 leavingId === workspace.id
                   ? "workspace-leaving"
                   : armed
                   ? "workspace-armed border-red"
+                  : success
+                  ? "workspace-deleted"
                   : ""
               }`}
             >
@@ -273,7 +297,7 @@ export default function WorkspacesSection({
                   className="min-w-0 flex-1 truncate text-[14px] text-ink"
                   title={workspace.path}
                 >
-                  {workspace.name}
+                  {success ? SUCCESS_LABEL : armed ? HOLD_LABEL : workspace.name}
                 </span>
                 <button
                   type="button"
@@ -324,8 +348,11 @@ export default function WorkspacesSection({
                   </svg>
                 </button>
               </div>
-              {armed && (
-                <span className="workspace-delete-progress mx-2 mb-1.5" aria-hidden="true" />
+              {(armed || success) && (
+                <span
+                  className={`workspace-delete-progress mx-2 mb-1.5 ${success ? "is-done" : ""}`}
+                  aria-hidden="true"
+                />
               )}
               {newBusy && (
                 <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
