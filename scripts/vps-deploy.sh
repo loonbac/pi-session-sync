@@ -16,7 +16,7 @@ APP_DIR="${PI_SYNC_APP_DIR:-/opt/pi-session-sync}"
 DEPLOY_KEY="${PI_SYNC_DEPLOY_KEY:-$HOME/.ssh/id_ed25519_pi_session_sync}"
 NODE_BIN_DIR="${PI_SYNC_NODE_BIN_DIR:-$HOME/.local/share/pi-node/current/bin}"
 export PATH="$NODE_BIN_DIR:$PATH"
-export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
 
 cd "$SRC_DIR"
 git fetch --quiet origin main
@@ -33,7 +33,7 @@ fi
 trap 'git -C "$SRC_DIR" restore --source=HEAD -- client/src/version.ts 2>/dev/null || true' EXIT
 
 echo "deploying ${deployed_rev:-none} -> $remote_rev"
-git checkout --quiet --detach "$remote_rev"
+git checkout --quiet --detach --force "$remote_rev"
 npm ci --no-audit --no-fund
 npm run build
 (cd client && npm ci --no-audit --no-fund && npm run deploy)
@@ -46,22 +46,42 @@ cp -a pwa "$stage/pwa"
 cp -a src "$stage/src"
 install -m755 bin/pi-session-sync "$stage/bin/pi-session-sync"
 
+rollback() {
+  for entry in dist pwa src bin; do
+    if [ -d "$APP_DIR/$entry.old" ]; then
+      rm -rf "$APP_DIR/$entry"
+      mv "$APP_DIR/$entry.old" "$APP_DIR/$entry"
+    fi
+  done
+  if [ -f "$APP_DIR/package.json.old" ]; then
+    mv "$APP_DIR/package.json.old" "$APP_DIR/package.json"
+  fi
+  rm -rf "$stage"
+  sudo /usr/bin/systemctl restart pi-session-sync.service || true
+}
+
 for entry in dist pwa src bin; do
   rm -rf "$APP_DIR/$entry.old"
   mv "$APP_DIR/$entry" "$APP_DIR/$entry.old"
   mv "$stage/$entry" "$APP_DIR/$entry"
-  rm -rf "$APP_DIR/$entry.old"
 done
+cp -a "$APP_DIR/package.json" "$APP_DIR/package.json.old"
 install -m644 package.json "$APP_DIR/package.json"
 rm -rf "$stage"
 
-sudo systemctl restart pi-session-sync.service
-curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:42771/health >/dev/null
-echo "$remote_rev" > "$APP_DIR/.deployed-rev"
+if ! sudo /usr/bin/systemctl restart pi-session-sync.service \
+  || ! curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:42771/health >/dev/null; then
+  echo "deploy of $remote_rev failed its health check; restoring the previous version" >&2
+  rollback
+  exit 1
+fi
+rm -rf "$APP_DIR/dist.old" "$APP_DIR/pwa.old" "$APP_DIR/src.old" "$APP_DIR/bin.old" "$APP_DIR/package.json.old"
 echo "deployed $remote_rev"
 
 # Self-update: the running copy is the old inode, so replacing it is safe.
+# Recording the revision comes after it, so a failed install is retried.
 if ! cmp -s scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy; then
-  sudo install -m755 scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy
+  sudo /usr/bin/install -m755 "$SRC_DIR/scripts/vps-deploy.sh" /usr/local/bin/pi-session-sync-deploy
   echo "deploy script updated"
 fi
+echo "$remote_rev" > "$APP_DIR/.deployed-rev"

@@ -20,7 +20,13 @@ if [ ! -f "$KEY" ]; then
   echo "created $KEY"
 fi
 if ! ssh-keygen -F github.com >/dev/null 2>&1; then
-  ssh-keyscan -t ed25519 github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
+  scanned="$(ssh-keyscan -t ed25519 github.com 2>/dev/null)"
+  actual="$(printf '%s\n' "$scanned" | ssh-keygen -lf - | awk '{print $2}')"
+  if [ "$actual" != "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" ]; then
+    echo "github.com host key fingerprint mismatch (got '$actual'); refusing to trust it" >&2
+    exit 1
+  fi
+  printf '%s\n' "$scanned" >> "$HOME/.ssh/known_hosts"
 fi
 echo "deploy key (register read-only on GitHub):"
 cat "$KEY.pub"
@@ -60,6 +66,11 @@ Unit=pi-session-sync-deploy.service
 [Install]
 WantedBy=timers.target
 UNIT
+
+sudo tee /etc/sudoers.d/pi-session-sync-deploy >/dev/null <<UNIT
+$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart pi-session-sync.service, /usr/bin/install -m755 $SRC_DIR/scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy
+UNIT
+sudo chmod 440 /etc/sudoers.d/pi-session-sync-deploy
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now pi-session-sync-deploy.timer
