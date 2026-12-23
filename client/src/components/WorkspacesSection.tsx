@@ -150,27 +150,54 @@ export default function WorkspacesSection({
           {error}
         </p>
       )}
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex flex-col gap-1">
         {workspaces.map((workspace) => {
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
           return (
-            <li
-              key={workspace.id}
-              className="rounded-[10px] border border-line bg-surface px-2.5 py-2"
-            >
-              <p className="truncate text-[14px] font-medium text-ink">{workspace.name}</p>
-              <p className="truncate font-mono text-[11px] text-ink-3" title={workspace.path}>
-                {workspace.path}
-              </p>
-              <div className="mt-2 flex gap-2">
+            <li key={workspace.id} className="rounded-[10px] border border-line bg-surface">
+              <div className="flex items-center gap-1 pl-2 pr-1">
+                <span className="roam-lead shrink-0" aria-hidden="true">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                  </svg>
+                </span>
+                <span
+                  className="min-w-0 flex-1 truncate text-[14px] text-ink"
+                  title={workspace.path}
+                >
+                  {workspace.name}
+                </span>
                 <button
                   type="button"
                   onClick={() => void startSession(workspace.id)}
                   disabled={busyKey !== ""}
-                  className="btn-spring inline-flex min-h-11 flex-1 items-center justify-center rounded-control bg-accent px-2.5 text-[13px] font-semibold text-white hover:brightness-105 disabled:opacity-50"
+                  aria-label={`Nueva sesión en ${workspace.name}`}
+                  title="Nueva sesión"
+                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
-                  {newBusy ? "Iniciando…" : "Nueva sesión"}
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
                 </button>
                 <button
                   type="button"
@@ -179,13 +206,31 @@ export default function WorkspacesSection({
                   }
                   disabled={busyKey !== ""}
                   aria-expanded={resumeOpen}
-                  className="btn-spring inline-flex min-h-11 flex-1 items-center justify-center rounded-control border border-line bg-canvas px-2.5 text-[13px] text-ink hover:bg-hover disabled:opacity-50"
+                  aria-label={`Reanudar sesión en ${workspace.name}`}
+                  title="Reanudar sesión"
+                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
-                  Reanudar
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 12a9 9 0 1 0 2.64-6.36M3 3v6h6" />
+                    <path d="M12 8v4l3 2" />
+                  </svg>
                 </button>
               </div>
+              {newBusy && (
+                <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
+              )}
               {resumeOpen && (
-                <div className="mt-2 border-t border-line pt-2">
+                <div className="mx-2 border-t border-line pb-2 pt-1.5">
                   {resumeError !== "" && (
                     <p role="alert" className="py-1 text-[13px] leading-[1.45] text-red">
                       {resumeError}
