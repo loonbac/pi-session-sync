@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+TOKEN_FILE="${PI_SYNC_TOKEN_FILE:-$HOME/.config/pi-sync/token}"
+if [ -z "${PI_SYNC_TOKEN:-}" ] && [ -r "$TOKEN_FILE" ]; then
+  PI_SYNC_TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
+  export PI_SYNC_TOKEN
+fi
+NODE_BIN="${PI_SYNC_NODE_BIN:-$HOME/.local/share/pi-node/current/bin/node}"
+if [ ! -x "$NODE_BIN" ]; then
+  NODE_BIN="$(command -v node)"
+fi
+exec "$NODE_BIN" /opt/pi-session-sync/dist/cli/run-helper.js "$@"
