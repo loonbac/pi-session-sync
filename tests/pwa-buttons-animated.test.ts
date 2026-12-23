@@ -59,26 +59,21 @@ const INJECT = `
   if (cerrar) cerrar.click();
   await wait(200);
 
-  const row = Array.from(document.querySelectorAll("li")).find((li) =>
-    (li.textContent || "").includes("port")
-  );
+  const hold = document.querySelector('button[aria-label="Workspace port"]');
   let progress = null;
-  if (row) {
-    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", clientX: 5, clientY: 5 }));
-    await wait(750);
-    const bar = document.querySelector(".workspace-delete-progress");
-    if (bar) {
-      const cs = getComputedStyle(bar);
-      progress = {
-        present: true,
-        animation: cs.animationName,
-        duration: parseFloat(cs.animationDuration),
-        origin: cs.transformOrigin
-      };
-    } else {
-      progress = { present: false, animation: "", duration: 0, origin: "" };
-    }
-    row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", clientX: 5, clientY: 5 }));
+  if (hold) {
+    hold.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
+    await wait(400);
+    const fill = hold.querySelector('span[aria-hidden]');
+    progress = {
+      present: hold.getAttribute("data-state") === "holding",
+      animation: fill ? getComputedStyle(fill).backgroundColor : "",
+      duration: fill ? fill.getBoundingClientRect().width : 0,
+      origin: hold.getAttribute("data-state") || "",
+      label: (hold.textContent || "").trim().slice(0, 60),
+      hasFill: Boolean(fill)
+    };
+    hold.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", button: 0, pointerId: 1 }));
   }
 
   const out = document.createElement("pre");
@@ -96,7 +91,14 @@ interface ButtonReport {
 interface Probe {
   list: ButtonReport[];
   picker: ButtonReport[];
-  progress: { present: boolean; animation: string; duration: number; origin: string } | null;
+  progress: {
+    present: boolean;
+    animation: string;
+    duration: number;
+    origin: string;
+    label: string;
+    hasFill: boolean;
+  } | null;
 }
 
 let harness: Awaited<ReturnType<typeof serveShell>> | null = null;
@@ -146,11 +148,12 @@ test("every button of the workspace picker is animated", async () => {
   assert.deepEqual(still, [], `botones sin animación en el selector: ${JSON.stringify(still)}`);
 });
 
-test("holding a workspace shows the left-to-right delete progress line", async () => {
+test("holding a workspace starts the HoldButton fill (holding state, red overlay, growing width)", async () => {
   const probe = await measure();
   assert.ok(probe.progress, "el workspace port está en la lista");
-  assert.equal(probe.progress.present, true, "la línea de carga aparece al mantener presionado");
-  assert.equal(probe.progress.animation, "workspace-delete-fill", "anima el llenado");
-  assert.ok(probe.progress.duration >= 1, "dura el tiempo de mantener presionado");
-  assert.match(probe.progress.origin, /^0(px|%)/, "crece desde la izquierda");
+  assert.equal(probe.progress.present, true, "el botón entra en estado holding al mantener presionado");
+  assert.equal(probe.progress.origin, "holding");
+  assert.match(probe.progress.animation, /oklch\(0\.4815 0\.1571 25\)|rgb\(220, 38, 38\)/, "el relleno es rojo");
+  assert.equal(probe.progress.hasFill, true, "el relleno knockout está montado");
+  assert.match(probe.progress.label, /Mantén presionado…/, "muestra la etiqueta de mantener presionado");
 });
