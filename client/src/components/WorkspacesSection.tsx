@@ -198,22 +198,24 @@ export default function WorkspacesSection({
                 leavingId === workspace.id ? "workspace-leaving" : ""
               }`}
             >
-              <div className="flex items-center gap-1 pl-2 pr-1">
-                <span className="roam-lead shrink-0" aria-hidden="true">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                  </svg>
-                </span>
+              <div className="flex items-center gap-1 pr-1">
                 <HoldButton
+                  leading={
+                    <span className="roam-lead shrink-0" aria-hidden="true">
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                      </svg>
+                    </span>
+                  }
                   key={`hold:${workspace.id}:${resetKeys[workspace.id] ?? 0}`}
                   duration={HOLD_MS}
                   resetAfter={RESET_AFTER_MS}
