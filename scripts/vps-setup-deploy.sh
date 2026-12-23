@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# One-time provisioning of the VPS auto-deploy (idempotent; run as loonbac).
+#
+# Creates the read-only deploy key and the clone at /opt/pi-session-sync-src,
+# installs scripts/vps-deploy.sh at /usr/local/bin/pi-session-sync-deploy and
+# the systemd service+timer that run it every two minutes. The key has to be
+# registered on GitHub once, from a machine with gh logged in:
+#   gh repo deploy-key add ~/.ssh/id_ed25519_pi_session_sync.pub \
+#     --title "vps-hostbrr auto-deploy" --allow-write=false
+set -euo pipefail
+
+SRC_DIR="${PI_SYNC_SRC_DIR:-/opt/pi-session-sync-src}"
+KEY="$HOME/.ssh/id_ed25519_pi_session_sync"
+REPO_URL="git@github.com:loonbac/pi-session-sync.git"
+
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+if [ ! -f "$KEY" ]; then
+  ssh-keygen -t ed25519 -N "" -C "vps-hostbrr pi-session-sync auto-deploy" -f "$KEY" >/dev/null
+  echo "created $KEY"
+fi
+if ! ssh-keygen -F github.com >/dev/null 2>&1; then
+  ssh-keyscan -t ed25519 github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
+fi
+echo "deploy key (register read-only on GitHub):"
+cat "$KEY.pub"
+
+if [ ! -d "$SRC_DIR/.git" ]; then
+  sudo mkdir -p "$SRC_DIR"
+  sudo chown "$(id -u):$(id -g)" "$SRC_DIR"
+  GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git clone --quiet "$REPO_URL" "$SRC_DIR"
+fi
+
+sudo install -m755 "$SRC_DIR/scripts/vps-deploy.sh" /usr/local/bin/pi-session-sync-deploy
+
+sudo tee /etc/systemd/system/pi-session-sync-deploy.service >/dev/null <<'UNIT'
+[Unit]
+Description=Deploy the latest main of pi-session-sync to /opt/pi-session-sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=loonbac
+Group=loonbac
+Environment=HOME=/home/loonbac
+ExecStart=/usr/local/bin/pi-session-sync-deploy
+UNIT
+
+sudo tee /etc/systemd/system/pi-session-sync-deploy.timer >/dev/null <<'UNIT'
+[Unit]
+Description=Poll GitHub main for pi-session-sync every two minutes
+
+[Timer]
+OnBootSec=1min
+OnCalendar=*:0/2
+AccuracySec=30s
+Unit=pi-session-sync-deploy.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now pi-session-sync-deploy.timer
+echo "auto-deploy armed"
