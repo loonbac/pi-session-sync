@@ -281,3 +281,13 @@ test("mantener presionado un workspace lo arma y, si se sigue manteniendo, lo el
   assert.match(css, /\.workspace-armed\s*\{[^}]*border-color:\s*rgb\(220 38 38/, "la clase armada se pinta en rojo");
   assert.match(css, /prefers-reduced-motion[\s\S]*workspace-armed/, "respeta reduced motion");
 });
+
+test("la eliminación del workspace muestra una línea de carga y colapsa la card", () => {
+  const section = source("components/WorkspacesSection.tsx");
+  assert.match(section, /workspace-delete-progress/, "línea de carga de izquierda a derecha");
+  assert.match(section, /workspace-leaving/, "la card se colapsa en vez de desaparecer de golpe");
+  const css = source("motion.css");
+  assert.match(css, /@keyframes workspace-delete-fill/, "define el llenado de la línea");
+  assert.match(css, /\.workspace-delete-progress\s*\{[^}]*transform-origin:\s*left/, "la línea crece desde la izquierda");
+  assert.match(css, /@keyframes workspace-collapse/, "define el colapso de la card");
+});
