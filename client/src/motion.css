@@ -403,6 +403,14 @@ summary:focus-visible,
   outline-offset: 2px;
 }
 
+/* El HoldButton no se encoge al presionarlo: mientras se mantiene, el
+   escalado :active lo hundiría unos píxeles dentro de la fila y el relleno
+   dejaría una franja oscura a cada borde. */
+.workspace-row button[data-state="holding"]:active,
+.workspace-row button[data-state="success"]:active {
+  transform: none;
+}
+
 /**
  * The OS setting wins over every animation in the app: when the phone asks
  * for reduced motion, transitions and animations collapse to instant (the
