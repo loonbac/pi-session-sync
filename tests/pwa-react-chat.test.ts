@@ -167,8 +167,10 @@ test("the messages ride up with the composer, never hidden behind it", () => {
 
 test("the view polls for what is new and shows typing honestly", () => {
   const chat = source("chat.tsx");
+  const auth = source("lib/auth-headers.ts");
   assert.match(chat, /since/, "pide solo lo nuevo con cursor");
-  assert.match(chat, /Authorization/, "con el token del dispositivo");
+  assert.match(chat, /authHeaders\(token\)/, "envía cabecera de autenticación cuando hay token");
+  assert.match(auth, /Authorization:\s*`Bearer \$\{token\}`/, "authHeaders construye Bearer token cuando existe");
   // El pedido del usuario reemplazó la línea "escribiendo…" por el indicador de
   // trabajo en el hilo. La intención del marcador se conserva: la UI sigue
   // diciendo que trabaja, atada a la actividad viva.

@@ -8,6 +8,8 @@
  * prevent duplicate alerts (iOS requires every push event to call showNotification).
  */
 
+import { authHeaders } from "./auth-headers";
+
 export type NotificationKind = "approval" | "done" | "error";
 
 export type NotificationsState = "unsupported" | "denied" | "default" | "enabled" | "disabled";
@@ -194,7 +196,6 @@ export async function requestNotificationsPermission(): Promise<NotificationsSta
 
 export async function syncPushSubscription(token: string): Promise<boolean> {
   if (
-    !token ||
     typeof window === "undefined" ||
     !("serviceWorker" in navigator) ||
     !("PushManager" in window)
@@ -208,7 +209,7 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
 
   try {
     const keyRes = await fetch("./push/public-key", {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: authHeaders(token)
     });
     if (isStale()) return false;
     if (!keyRes.ok) {
@@ -254,7 +255,7 @@ export async function syncPushSubscription(token: string): Promise<boolean> {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        Authorization: `Bearer ${token}`
+        ...authHeaders(token)
       },
       body: JSON.stringify({
         endpoint: subJson.endpoint,
@@ -296,13 +297,13 @@ export async function unsubscribePush(token: string): Promise<void> {
       endpoints.add(pendingSubscribe.endpoint);
       await pendingSubscribe.promise.catch(() => {});
     }
-    if (seq !== pushSyncSeq || !token || endpoints.size === 0) return;
+    if (seq !== pushSyncSeq || endpoints.size === 0) return;
     for (const endpoint of endpoints) {
       await fetch("./push/unsubscribe", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          Authorization: `Bearer ${token}`
+          ...authHeaders(token)
         },
         body: JSON.stringify({ endpoint })
       }).catch(() => {});
