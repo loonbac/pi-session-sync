@@ -1,0 +1,244 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { authHeaders } from "../lib/auth-headers";
+import {
+  describeCallFailure,
+  formatWorkspaceSessionDate,
+  normalizeWorkspaceSessions,
+  normalizeWorkspaces,
+  readCallFailure,
+  type StartSessionResult,
+  type Workspace,
+  type WorkspaceSession
+} from "../lib/workspaces";
+
+/**
+ * Sección «Workspaces» del rail (S3/S4 de odd/tasks/pi-session-manager.md):
+ * lista los workspaces del daemon, arranca sesión nueva con «Nueva sesión»
+ * y ofrece «Reanudar» con las sesiones previas del workspace.
+ */
+export default function WorkspacesSection({
+  token,
+  refreshKey,
+  onStarted,
+  onChanged
+}: {
+  token: string;
+  refreshKey: number;
+  onStarted: (sessionId: string) => void;
+  onChanged?: () => void;
+}) {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [busyKey, setBusyKey] = useState("");
+  const [resumeFor, setResumeFor] = useState<string | null>(null);
+  const [resumeSessions, setResumeSessions] = useState<WorkspaceSession[]>([]);
+  const [resumeLoading, setResumeLoading] = useState(false);
+  const [resumeError, setResumeError] = useState("");
+  const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
+
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+
+  const loadWorkspaces = useCallback(async () => {
+    try {
+      const response = await fetch("./workspaces", {
+        headers: authHeaders(tokenRef.current),
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        setError(await readCallFailure(response, "no se pudieron cargar los workspaces"));
+        return;
+      }
+      const body = (await response.json()) as { workspaces?: unknown };
+      setWorkspaces(normalizeWorkspaces(body?.workspaces));
+      setError("");
+    } catch {
+      setError("sin conexión — no se pudieron cargar los workspaces");
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWorkspaces();
+  }, [loadWorkspaces, refreshKey]);
+
+  const loadResumeSessions = useCallback(async (workspaceId: string) => {
+    setResumeFor(workspaceId);
+    setResumeSessions([]);
+    setResumeError("");
+    setResumeLoading(true);
+    try {
+      const response = await fetch(`./workspaces/${encodeURIComponent(workspaceId)}/sessions`, {
+        headers: authHeaders(tokenRef.current),
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        setResumeError(await readCallFailure(response, "no se pudieron cargar las sesiones previas"));
+        return;
+      }
+      const body = (await response.json()) as { sessions?: unknown };
+      setResumeSessions(normalizeWorkspaceSessions(body?.sessions));
+    } catch {
+      setResumeError("sin conexión — no se pudieron cargar las sesiones previas");
+    } finally {
+      setResumeLoading(false);
+    }
+  }, []);
+
+  const startSession = async (workspaceId: string, resumeSessionId?: string) => {
+    setBusyKey(resumeSessionId ? `resume:${resumeSessionId}` : `new:${workspaceId}`);
+    setStartingSessionId(resumeSessionId ?? null);
+    setError("");
+    try {
+      const payload: { workspaceId: string; resumeSessionId?: string } = { workspaceId };
+      if (resumeSessionId) payload.resumeSessionId = resumeSessionId;
+      const response = await fetch("./sessions/start", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(tokenRef.current) },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) {
+        setError(await readCallFailure(response, "no se pudo iniciar la sesión"));
+        return;
+      }
+      const result = (await response.json().catch(() => null)) as Partial<StartSessionResult> | null;
+      if (!result || typeof result.sessionId !== "string" || result.sessionId === "") {
+        setError(describeCallFailure(500, "respuesta inesperada al iniciar la sesión"));
+        return;
+      }
+      setResumeFor(null);
+      setResumeSessions([]);
+      onStarted(result.sessionId);
+      onChanged?.();
+    } catch {
+      setError("sin conexión — no se pudo iniciar la sesión");
+    } finally {
+      setBusyKey("");
+      setStartingSessionId(null);
+    }
+  };
+
+  if (!loaded && workspaces.length === 0) {
+    return (
+      <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
+        <h2 className="roam-section-title px-0">Workspaces</h2>
+        <p className="px-0 py-1 text-[13px] text-ink-3">Cargando workspaces…</p>
+      </section>
+    );
+  }
+
+  if (workspaces.length === 0) {
+    return error !== "" ? (
+      <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
+        <h2 className="roam-section-title px-0">Workspaces</h2>
+        <p role="alert" className="px-0 py-1 text-[13px] leading-[1.45] text-red">
+          {error}
+        </p>
+      </section>
+    ) : null;
+  }
+
+  return (
+    <section aria-label="Workspaces" className="roam-section px-2.5 pb-2">
+      <h2 className="roam-section-title px-1">Workspaces</h2>
+      {error !== "" && (
+        <p role="alert" className="px-1 py-1 text-[13px] leading-[1.45] text-red">
+          {error}
+        </p>
+      )}
+      <ul className="flex flex-col gap-1.5">
+        {workspaces.map((workspace) => {
+          const resumeOpen = resumeFor === workspace.id;
+          const newBusy = busyKey === `new:${workspace.id}`;
+          return (
+            <li
+              key={workspace.id}
+              className="rounded-[10px] border border-line bg-surface px-2.5 py-2"
+            >
+              <p className="truncate text-[14px] font-medium text-ink">{workspace.name}</p>
+              <p className="truncate font-mono text-[11px] text-ink-3" title={workspace.path}>
+                {workspace.path}
+              </p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void startSession(workspace.id)}
+                  disabled={busyKey !== ""}
+                  className="btn-spring inline-flex min-h-11 flex-1 items-center justify-center rounded-control bg-accent px-2.5 text-[13px] font-semibold text-white hover:brightness-105 disabled:opacity-50"
+                >
+                  {newBusy ? "Iniciando…" : "Nueva sesión"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    resumeOpen ? setResumeFor(null) : void loadResumeSessions(workspace.id)
+                  }
+                  disabled={busyKey !== ""}
+                  aria-expanded={resumeOpen}
+                  className="btn-spring inline-flex min-h-11 flex-1 items-center justify-center rounded-control border border-line bg-canvas px-2.5 text-[13px] text-ink hover:bg-hover disabled:opacity-50"
+                >
+                  Reanudar
+                </button>
+              </div>
+              {resumeOpen && (
+                <div className="mt-2 border-t border-line pt-2">
+                  {resumeError !== "" && (
+                    <p role="alert" className="py-1 text-[13px] leading-[1.45] text-red">
+                      {resumeError}
+                    </p>
+                  )}
+                  {resumeLoading && (
+                    <p className="py-1 text-[13px] text-ink-3">Cargando sesiones previas…</p>
+                  )}
+                  {!resumeLoading && resumeError === "" && resumeSessions.length === 0 && (
+                    <p className="py-1 text-[13px] text-ink-3">
+                      Sin sesiones previas en este workspace.
+                    </p>
+                  )}
+                  {resumeSessions.length > 0 && (
+                    <ul className="flex flex-col gap-1">
+                      {resumeSessions.map((session) => {
+                        const busy = startingSessionId === session.sessionId;
+                        return (
+                          <li key={session.sessionId}>
+                            <button
+                              type="button"
+                              onClick={() => void startSession(workspace.id, session.sessionId)}
+                              disabled={busyKey !== ""}
+                              className="btn-row-spring flex min-h-11 w-full flex-col items-start gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-hover disabled:opacity-50"
+                            >
+                              <span className="flex w-full items-baseline gap-2">
+                                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                                  {session.name}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-ink-3">
+                                  {formatWorkspaceSessionDate(session.updatedAt)}
+                                </span>
+                              </span>
+                              {session.preview !== "" && (
+                                <span className="line-clamp-2 w-full text-[12px] leading-[1.4] text-ink-2">
+                                  {session.preview}
+                                </span>
+                              )}
+                              {busy && (
+                                <span className="text-[11px] text-ink-3">Reanudando…</span>
+                              )}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
