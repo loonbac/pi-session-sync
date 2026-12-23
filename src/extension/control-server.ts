@@ -24,7 +24,8 @@ const ADMITTED_COMMANDS: ReadonlySet<string> = new Set([
   "compact",
   "reload",
   "send-image",
-  "answer"
+  "answer",
+  "send"
 ]);
 
 // One frame can carry one base64 image (T6); every other command is tiny.
@@ -199,7 +200,7 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         typeof frame.text === "string" && frame.text.trim().length > 0 && frame.text.length <= 8192
           ? frame.text
           : null;
-      if (frame.command === "answer" && answerText === null) {
+      if ((frame.command === "answer" || frame.command === "send") && answerText === null) {
         reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "invalid_frame" });
         return;
       }

@@ -9,7 +9,7 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
-export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer";
+export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer" | "send";
 
 export interface ControlRequestFrame {
   version: 1;

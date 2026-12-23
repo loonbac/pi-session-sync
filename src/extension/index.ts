@@ -414,7 +414,7 @@ export default function (pi: PiHost): void {
     try {
       controlServer = await startControlServer({
         sessionId,
-        onCommand: async (command, model, image, answerText) => {
+        onCommand: async (command, model, image, text) => {
           if (command === "abort") {
             if (typeof latestCtx?.abort === "function") {
               await latestCtx.abort();
@@ -461,10 +461,20 @@ export default function (pi: PiHost): void {
             );
             return true;
           }
+          if (command === "send") {
+            if (!text) return { ok: false, error: "invalid_frame" };
+            if (typeof pi.sendUserMessage !== "function") {
+              return { ok: false, error: "no_send_handler" };
+            }
+            // El texto que la PWA manda por el daemon llega como un turno del
+            // usuario, en cola (followUp): no interrumpe un turno en curso.
+            await pi.sendUserMessage([{ type: "text", text }], { deliverAs: "followUp" });
+            return true;
+          }
           if (command === "answer") {
-            if (!answerText) return { ok: false, error: "invalid_frame" };
+            if (!text) return { ok: false, error: "invalid_frame" };
             if (pendingConfirm) {
-              const normalized = answerText.trim().toLowerCase();
+              const normalized = text.trim().toLowerCase();
               const granted = ["yes", "y", "si", "sí", "allow", "approve", "aprobar", "permitir"].includes(normalized);
               const pending = pendingConfirm;
               pendingConfirm = null;
@@ -477,11 +487,11 @@ export default function (pi: PiHost): void {
             // La sesión destinataria es esta misma: quien escuche en el bus
             // (la tool bloqueada de gentle-pi, cuando exponga el hook de
             // respuesta externa) resuelve su prompt pendiente con este texto.
-            pi.events.emit("gentle-pi:external-answer", { text: answerText });
+            pi.events.emit("gentle-pi:external-answer", { text });
             if (pendingPhoneAnswer) {
               const resolve = pendingPhoneAnswer;
               pendingPhoneAnswer = null;
-              resolve(answerText);
+              resolve(text);
             }
             return true;
           }

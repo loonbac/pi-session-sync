@@ -6,9 +6,11 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries, readTodoState } from "./thread.js";
 import type { SessionPublish, SubagentSummary } from "../shared/types.js";
-import { discoverSessions, type SessionRegistry } from "./registry.js";
+import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
-import { resolveSyncConfig } from "../shared/config.js";
+import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
+import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
+import { SessionManagerError, type SessionManager } from "./session-manager.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
 import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
@@ -35,14 +37,16 @@ export interface SyncServerOptions {
   presenceDir?: string;
   /**
    * Directory with the session transcripts (`<project>/`*_<sessionId>.jsonl`).
-   * Defaults to this machine's agent directory; tests point it at a scratch
-   * directory instead.
+   * Read for `/thread` and the resumable list of a workspace; tests point it
+   * at a scratch directory instead.
    */
   sessionsDir?: string;
-  /** Window for recent transcript discovery in milliseconds. */
-  discoveryWindowMs?: number;
-  /** Custom clock for discovery testing. */
-  now?: () => number;
+  /** Filesystem root the folder explorer may list (S3). Defaults to the home directory. */
+  fsRoot?: string;
+  /** The managed-workspace store for `/workspaces` (S3). Absent, those routes answer 503. */
+  workspaces?: WorkspaceStore;
+  /** The managed-session spawner for `/sessions/start` and `/sessions/stop` (S2). */
+  sessionManager?: SessionManager;
   /** Optional Web Push service for closed-app / locked-screen notifications. */
   webPush?: WebPushService;
 }
@@ -213,6 +217,97 @@ function parsePublish(value: unknown): SessionPublish | null {
 }
 
 
+const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+/** Tope del listado de reanudables de un workspace (S4). */
+const WORKSPACE_SESSIONS_LIMIT = 50;
+const MAX_PREVIEW_CHARS = 200;
+
+interface WorkspaceSessionSummary {
+  sessionId: string;
+  name: string;
+  updatedAt: number;
+  preview: string;
+}
+
+/** El `cwd` que la cabecera `type:"session"` del transcript declara, o null. */
+function transcriptHeadCwd(filePath: string): string | null {
+  let raw: string;
+  try {
+    raw = readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+  for (const line of raw.split("\n", 20)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null) continue;
+    const record = parsed as Record<string, unknown>;
+    if (record.type === "session" && typeof record.cwd === "string") return record.cwd;
+  }
+  return null;
+}
+
+/**
+ * Las sesiones reanudables de un workspace (S4): transcripts cuyo
+ * `type:"session"` declara el cwd de ese workspace, más recientes primero y
+ * con tope, cada uno con un vistazo de su primer mensaje de usuario.
+ */
+function listWorkspaceSessions(sessionsDir: string, workspacePath: string): WorkspaceSessionSummary[] {
+  const wanted = resolve(workspacePath);
+  const candidates: Array<{ sessionId: string; cwd: string; updatedAt: number }> = [];
+  let projects: string[];
+  try {
+    projects = readdirSync(sessionsDir);
+  } catch {
+    return [];
+  }
+  for (const project of projects) {
+    const dir = join(sessionsDir, project);
+    let files: string[];
+    try {
+      if (!statSync(dir).isDirectory()) continue;
+      files = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      if (!file.endsWith(".jsonl")) continue;
+      const underscore = file.indexOf("_");
+      if (underscore <= 0) continue;
+      const sessionId = file.slice(underscore + 1, -".jsonl".length);
+      if (!SESSION_ID_PATTERN.test(sessionId)) continue;
+      const filePath = join(dir, file);
+      let updatedAt: number;
+      try {
+        updatedAt = statSync(filePath).mtimeMs;
+      } catch {
+        continue;
+      }
+      const cwd = transcriptHeadCwd(filePath);
+      if (cwd === null || resolve(cwd) !== wanted) continue;
+      candidates.push({ sessionId, cwd, updatedAt });
+    }
+  }
+  candidates.sort((a, b) => b.updatedAt - a.updatedAt);
+  return candidates.slice(0, WORKSPACE_SESSIONS_LIMIT).map((candidate) => {
+    const entries = readThreadEntries(sessionsDir, candidate.sessionId);
+    const firstUser = entries?.find((entry) => entry.role === "user");
+    const text = firstUser?.text.replace(/\s+/g, " ").trim() ?? "";
+    return {
+      sessionId: candidate.sessionId,
+      name: basename(candidate.cwd) || candidate.sessionId,
+      updatedAt: Math.floor(candidate.updatedAt),
+      preview: text.length > MAX_PREVIEW_CHARS ? `${text.slice(0, MAX_PREVIEW_CHARS)}…` : text
+    };
+  });
+}
+
 /** Weak ETag over the raw response bytes (identity representation), enough for a 304. */
 function etagOf(body: Buffer): string {
   return `W/"${createHash("sha1").update(body).digest("base64url")}"`;
@@ -320,8 +415,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     options.presenceDir ?? (process.env.PI_SYNC_PRESENCE_DIR?.trim() || defaultPresenceDir);
   const effectiveSessionsDir =
     options.sessionsDir ?? (process.env.PI_SYNC_SESSIONS_DIR?.trim() || defaultSessionsDir);
-  const discoveryWindow =
-    options.discoveryWindowMs ?? resolveSyncConfig().discoveryWindowMs;
+  const fsRoot = options.fsRoot ?? homedir();
 
   // SSE clients: the aggregate is computed once per change and pushed to every
   // open stream, so the PWA no longer polls /sessions every 5 seconds.
@@ -332,14 +426,9 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   let lastPingAt = 0;
 
   const sessionsBody = (): string => {
-    const aggregate = registry.aggregate();
-    const sessions = discoverSessions(aggregate.sessions, {
-      presenceDir: effectivePresenceDir,
-      sessionsDir: effectiveSessionsDir,
-      discoveryWindowMs: discoveryWindow,
-      now: options.now
-    });
-    return JSON.stringify({ sessions, subagents: subagentCount() });
+    // S1: la lista viva es exactamente lo publicado por las extensiones; ni
+    // registros de presencia ni transcripts de disco entran aquí.
+    return JSON.stringify({ sessions: registry.aggregate().sessions, subagents: subagentCount() });
   };
 
   const broadcastSessions = (force = false): void => {
@@ -640,6 +729,212 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
+    if (path === "/folders") {
+      if (req.method !== "GET") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
+      const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const requested = query.get("path") ?? undefined;
+      if (requested !== undefined && requested.length > 1024) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_path" }));
+        return;
+      }
+      try {
+        sendJson(req, res, 200, JSON.stringify(listFolders({ root: fsRoot, ...(requested !== undefined ? { path: requested } : {}) })), { "cache-control": "no-cache" });
+      } catch (error) {
+        if (error instanceof FolderListError) {
+          const status = error.code === "outside_root" ? 403 : error.code === "not_directory" ? 400 : 404;
+          res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+          return;
+        }
+        res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "io_error" }));
+      }
+      return;
+    }
+
+    if (path === "/workspaces" || path.startsWith("/workspaces/")) {
+      const store = options.workspaces;
+      const manager = options.sessionManager;
+      if (!store || !manager) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
+        return;
+      }
+      if (path === "/workspaces") {
+        if (req.method === "GET") {
+          sendJson(req, res, 200, JSON.stringify({ workspaces: store.list() }), { "cache-control": "no-cache" });
+          return;
+        }
+        if (req.method === "POST") {
+          readBody(req).then(
+            (text) => {
+              let value: unknown;
+              try {
+                value = JSON.parse(text);
+              } catch {
+                res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_json" }));
+                return;
+              }
+              if (!isRecord(value) || typeof value.path !== "string" || value.path.trim().length === 0 || value.path.length > 1024) {
+                res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "missing_path" }));
+                return;
+              }
+              const dir = resolve(value.path.trim());
+              let isDirectory = false;
+              try {
+                isDirectory = statSync(dir).isDirectory();
+              } catch {
+                isDirectory = false;
+              }
+              if (!isDirectory || !isGitDirectory(dir)) {
+                res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_git_directory" }));
+                return;
+              }
+              const isNew = !store.list().some((workspace) => workspace.path === dir);
+              let workspace: WorkspaceRecord;
+              try {
+                workspace = store.add(dir);
+              } catch {
+                res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "persist_failed" }));
+                return;
+              }
+              sendJson(req, res, isNew ? 201 : 200, JSON.stringify({ workspace }));
+            },
+            () => {
+              res.writeHead(400).end("Bad Request");
+            }
+          );
+          return;
+        }
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
+      const rest = path.slice("/workspaces/".length);
+      if (req.method === "GET" && rest.endsWith("/sessions")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/sessions".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        const sessionsDir = effectiveSessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
+        sendJson(req, res, 200, JSON.stringify({ sessions: listWorkspaceSessions(sessionsDir, workspace.path) }), { "cache-control": "no-cache" });
+        return;
+      }
+      if (req.method === "DELETE") {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest);
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        if (manager.list().some((session) => session.workspaceId === id)) {
+          res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "session_live" }));
+          return;
+        }
+        let removed: WorkspaceRecord | undefined;
+        try {
+          removed = store.remove(id);
+        } catch {
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "persist_failed" }));
+          return;
+        }
+        if (!removed) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        res.writeHead(204).end();
+        return;
+      }
+      res.writeHead(405).end("Method Not Allowed");
+      return;
+    }
+
+    if (path === "/sessions/start" || path === "/sessions/stop") {
+      const store = options.workspaces;
+      const manager = options.sessionManager;
+      if (!store || !manager) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
+        return;
+      }
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_json" }));
+            return;
+          }
+          if (!isRecord(value)) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (path === "/sessions/stop") {
+            if (typeof value.sessionId !== "string" || value.sessionId.length === 0 || value.sessionId.length > 128) {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            const wanted = value.sessionId;
+            manager.stop(wanted).then(
+              () => {
+                res.writeHead(204).end();
+              },
+              (error: unknown) => {
+                if (error instanceof SessionManagerError && error.code === "not_found") {
+                  res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+                  return;
+                }
+                res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "stop_failed" }));
+              }
+            );
+            return;
+          }
+          if (typeof value.workspaceId !== "string" || value.workspaceId.length === 0) {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "missing_workspace" }));
+            return;
+          }
+          if (value.resumeSessionId !== undefined && (typeof value.resumeSessionId !== "string" || value.resumeSessionId.length === 0)) {
+            res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_resume" }));
+            return;
+          }
+          const workspace = store.get(value.workspaceId);
+          if (!workspace) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          manager.start({
+            workspaceId: value.workspaceId,
+            path: workspace.path,
+            ...(typeof value.resumeSessionId === "string" ? { resumeSessionId: value.resumeSessionId } : {})
+          }).then(
+            (result) => {
+              sendJson(req, res, 200, JSON.stringify(result));
+            },
+            (error: unknown) => {
+              if (error instanceof SessionManagerError) {
+                const status = error.code === "conflict" ? 409 : error.code === "not_found" ? 404 : 500;
+                res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+                return;
+              }
+              res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "spawn_failed" }));
+            }
+          );
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+        }
+      );
+      return;
+    }
+
     if (path === "/thread") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;
       const sessionId = query.get("sessionId") ?? "";
@@ -751,16 +1046,38 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           // same way it answers another session. Its consent gate lives in
           // the sender's tool, not on the wire, so this endpoint IS the gate:
           // no token, no delivery.
+          // S2: sin registro de presencia, la sesión gestionada por este
+          // daemon sigue alcanzable por su propio socket de control — el
+          // texto viaja como el comando `send` de la extensión.
+          const target = value.sessionId;
+          const message = value.message;
           forwardMessage({
             ...(effectivePresenceDir !== undefined ? { presenceDir: effectivePresenceDir } : {}),
-            sessionId: value.sessionId,
-            message: value.message
+            sessionId: target,
+            message
           }).then(
             (result) => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
             },
             (error: unknown) => {
               const code = error instanceof ForwardError ? error.code : "io_error";
+              const endpoint = registry.controlEndpoint(target);
+              if (code === "not_found" && endpoint) {
+                forwardControl(endpoint, "send", { text: message }).then(
+                  (result) => {
+                    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
+                  },
+                  (controlError: unknown) => {
+                    const controlCode = controlError instanceof ControlError ? controlError.code : "io_error";
+                    const status =
+                      controlCode === "timeout" ? 504
+                      : controlCode === "no_socket" ? 503
+                      : 502;
+                    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: controlCode }));
+                  }
+                );
+                return;
+              }
               const status =
                 code === "not_found" ? 404
                 : code === "empty" || code === "too_large" ? 400
@@ -1066,8 +1383,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/push/public-key" ||
       path === "/push/subscribe" ||
       path === "/push/unsubscribe" ||
+      path === "/folders" ||
+      path === "/workspaces" ||
+      path.startsWith("/workspaces/") ||
       (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")

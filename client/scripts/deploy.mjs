@@ -18,8 +18,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
-const WORKER_VERSION = "pi-chat-v18";
-const API_PATHS = ["/sessions", "/thread", "/subagents", "/send", "/publish", "/retire", "/health", "/events", "/files", "/push/public-key", "/push/subscribe", "/push/unsubscribe"];
+const WORKER_VERSION = "pi-chat-v19";
+const API_PATHS = ["/sessions", "/thread", "/subagents", "/send", "/publish", "/retire", "/health", "/events", "/files", "/folders", "/workspaces", "/workspaces/", "/push/public-key", "/push/subscribe", "/push/unsubscribe"];
 
 function workerSource(shellFiles) {
   return `/**
@@ -53,7 +53,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const path = new URL(event.request.url).pathname;
-  if (API_PATHS.some((api) => path === api || path.endsWith(api))) return;
+  if (API_PATHS.some((api) => path === api || path.endsWith(api) || path.startsWith(api.endsWith("/") ? api : api + "/"))) return;
   // The document (navigations, /, index.html) goes to the network first so a
   // deploy arrives by just opening the app; without a connection it falls
   // back to the last cached copy. Hashed assets are immutable and stay

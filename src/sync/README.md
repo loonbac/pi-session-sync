@@ -1,11 +1,14 @@
 # `src/sync/`
 
 ## Responsabilidad
-Núcleo del daemon local: mantiene el registro de sesiones, descubre sesiones en disco, lee transcripts JSONL, reenvía mensajes/comandos por socket Unix, cuenta subagentes activos y expone la API HTTP y estáticos PWA.
+Núcleo del daemon local: mantiene el registro de sesiones publicadas, gestiona workspaces y sesiones Pi lanzadas por el daemon, lee transcripts JSONL, reenvía mensajes/comandos por socket Unix, cuenta subagentes activos y expone la API HTTP y estáticos PWA.
 
 ## API pública
 - `server.ts`: `createSyncServer`, `SyncServerOptions`.
-- `registry.ts`: `createSessionRegistry`, `discoverSessions`, `SessionRegistry`, `SessionRegistryOptions`, `DiscoveryOptions`.
+- `registry.ts`: `createSessionRegistry`, `SessionRegistry`, `SessionRegistryOptions`.
+- `workspaces.ts`: `createWorkspaceStore`, `Workspace`, `WorkspaceStore`.
+- `folders.ts`: `listFolders`, `isGitDirectory`, `FolderListing`, `FolderEntry`.
+- `session-manager.ts`: `createSessionManager`, `SessionManager`.
 - `thread.ts`: `findTranscript`, `readThreadEntries`, `readTodoState` y tipos `Thread*`.
 - `forward.ts`: `forwardMessage`, `forwardControl`, `defaultPresenceDirectory`, `readLivePresenceRecord`, `findLivePresenceRecord`, `listLivePresenceRecords`, `ForwardError`, `ControlError`.
 - `subagents.ts`: `defaultSubagentTasksDirectory`, `liveSubagentCount`.

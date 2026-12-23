@@ -47,6 +47,8 @@ test("un token aceptado entra al listado y no muestra ningún aviso", async () =
   const harness = await serveShell((path) =>
     path === "/sessions"
       ? { status: 200, body: { sessions: [SESSION], subagents: 0 } }
+      : path === "/workspaces"
+      ? { status: 200, body: { workspaces: [] } }
       : path === "/thread"
       ? { status: 200, body: { entries: [] } }
       : null
@@ -65,6 +67,8 @@ test("sin token pero con sesión aceptada por Cloudflare Access entra directo si
   const harness = await serveShell((path) =>
     path === "/sessions"
       ? { status: 200, body: { sessions: [SESSION], subagents: 0 } }
+      : path === "/workspaces"
+      ? { status: 200, body: { workspaces: [] } }
       : path === "/thread"
       ? { status: 200, body: { entries: [] } }
       : null
