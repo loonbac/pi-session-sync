@@ -232,6 +232,20 @@ test("WorkspacesSection lists workspaces with Nueva sesión and Reanudar", () =>
   );
   assert.match(section, /Nueva sesión/, "acción de sesión nueva");
   assert.match(section, /Reanudar/, "acción de reanudar");
+  assert.match(
+    section,
+    /aria-label=\{`Nueva sesión en \$\{workspace\.name\}`\}/,
+    "la acción de sesión nueva es un icono con nombre accesible"
+  );
+  assert.match(
+    section,
+    /aria-label=\{`Reanudar sesión en \$\{workspace\.name\}`\}/,
+    "la acción de reanudar es un icono con nombre accesible"
+  );
+  assert.ok(
+    !/flex-1 items-center justify-center rounded-control bg-accent/.test(section),
+    "la card del workspace es una fila compacta, sin botones grandes de texto"
+  );
   assert.match(section, /\.\/sessions\/start/, "llama a POST ./sessions/start");
   assert.match(section, /resumeSessionId/, "pasa resumeSessionId al reanudar");
   assert.match(section, /updatedAt/, "muestra la fecha de las sesiones previas");
