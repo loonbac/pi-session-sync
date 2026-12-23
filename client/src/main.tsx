@@ -755,14 +755,6 @@ function App() {
               </span>
               <span className="roam-name">Nuevo workspace</span>
             </button>
-            <button type="button" className="roam-line has-lead" onClick={() => void refresh()}>
-              <span className="roam-lead" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />
-                </svg>
-              </span>
-              <span className="roam-name">Actualizar</span>
-            </button>
             <button
               type="button"
               className="roam-line has-lead"
