@@ -60,3 +60,38 @@ test("un token aceptado entra al listado y no muestra ningún aviso", async () =
     await harness.close();
   }
 });
+
+test("sin token pero con sesión aceptada por Cloudflare Access entra directo sin pedir token", async () => {
+  const harness = await serveShell((path) =>
+    path === "/sessions"
+      ? { status: 200, body: { sessions: [SESSION], subagents: 0 } }
+      : path === "/thread"
+      ? { status: 200, body: { entries: [] } }
+      : null
+  );
+  try {
+    const dom = await openApp({ base: harness.base });
+    assert.ok(!dom.includes('id="tokenbox"'), "sin token en URL ni localStorage, no muestra la puerta si el edge ya autenticó");
+    assert.match(dom, /sesion de prueba/, "y muestra las sesiones directamente");
+    assert.equal(alertText(dom), null, "sin aviso de rechazo");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("sin token y con 401 del servidor muestra la puerta del token sin falso aviso de rechazo", async () => {
+  const harness = await serveShell((path) =>
+    path === "/sessions"
+      ? { status: 401, body: { error: "unauthorized" } }
+      : path === "/thread"
+      ? { status: 200, body: { entries: [] } }
+      : null
+  );
+  try {
+    const dom = await openApp({ base: harness.base });
+    assert.match(dom, /id="tokenbox"/, "sin sesión en el edge, pide el token normalmente");
+    assert.equal(alertText(dom), null, "sin mostrar error antes de que el usuario intente un token");
+  } finally {
+    await harness.close();
+  }
+});

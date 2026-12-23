@@ -5,7 +5,7 @@ Contratos de datos y resolución de configuración compartidos entre la extensi�
 
 ## API pública
 - `types.ts`: `SessionActivity`, `SessionSource`, `ControlCommand`, `ControlRequestFrame`, `ControlResponseFrame`, `SessionCommandInfo`, `SessionModelInfo`, `ApprovalQuestionPayload`, `SessionApproval`, `LivePartial`, `SessionPublish`, `SessionSnapshot`, `SessionAggregate`.
-- `config.ts`: `SyncConfig`, `resolveSyncConfig(env?)`.
+- `config.ts`: `CloudflareAccessConfig`, `SyncConfig`, `resolveSyncConfig(env?)`.
 
 ## Imports permitidos
 - Ningún import de otros módulos del repo (`src/extension/`, `src/sync/`, `src/helper/`, `src/cli/`, `client/`).

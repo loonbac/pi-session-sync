@@ -27,7 +27,14 @@ import {
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject, sortGroupsByOpenTime } from "../../pwa/group.js";
+import { authHeaders } from "./lib/auth-headers";
 import { pickPrefetchIds, prefetchThreads, shouldPrefetchConnection } from "./lib/prefetch";
+
+type AuthState =
+  | { kind: "probing" }
+  | { kind: "authenticated"; mode: "token"; token: string }
+  | { kind: "authenticated"; mode: "edge" }
+  | { kind: "token-required"; error: string };
 
 type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | "idle" | "error" | "unknown";
 type SessionSource = "published" | "attached" | "transcript";
@@ -169,7 +176,12 @@ function UpdatePill() {
 }
 
 function App() {
-  const [token, setToken] = useState(readToken);
+  const [authState, setAuthState] = useState<AuthState>(() => {
+    const initial = readToken();
+    return initial ? { kind: "authenticated", mode: "token", token: initial } : { kind: "probing" };
+  });
+  const isAuthenticated = authState.kind === "authenticated";
+  const token = authState.kind === "authenticated" && authState.mode === "token" ? authState.token : "";
   const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [subagentCount, setSubagentCount] = useState(0);
@@ -188,7 +200,6 @@ function App() {
   const selectedIdRef = useRef<string | null>(selectedId);
   const prevSessionsRef = useRef<Map<string, SessionNotificationMemory> | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
-  const [authError, setAuthError] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const [isNarrow, setIsNarrow] = useState(() =>
@@ -198,15 +209,59 @@ function App() {
   const saveToken = () => {
     const value = tokenDraft.trim();
     if (!value) return;
-    setAuthError("");
     try {
       localStorage.setItem("piToken", value);
     } catch {
       // Sin almacenamiento se sigue con lo que dure la sesión.
     }
     setTokenDraft("");
-    setToken(value);
+    setAuthState({ kind: "authenticated", mode: "token", token: value });
   };
+
+  const applySessions = useCallback((aggregate: Aggregate) => {
+    const nextSessions = aggregate.sessions || [];
+    setGroups(sortGroupsByOpenTime(groupByProject(nextSessions)));
+    const openIds = nextSessions
+      .filter((s) => (s.source ?? "published") !== "transcript")
+      .map((s) => s.sessionId);
+    setBotColors((prev) => {
+      const next = reconcileBotColors(prev, openIds);
+      if (botColorsEqual(prev, next)) return prev;
+      saveStoredBotColors(next);
+      return next;
+    });
+    setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
+    setError("");
+  }, []);
+
+  useEffect(() => {
+    if (authState.kind !== "probing") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("./sessions", { cache: "no-store" });
+        if (cancelled) return;
+        const contentType = response.headers.get("content-type") ?? "";
+        if (response.ok && contentType.includes("application/json")) {
+          const aggregate = (await response.json()) as Aggregate;
+          if (cancelled) return;
+          if (Array.isArray(aggregate?.sessions)) {
+            applySessions(aggregate);
+            setAuthState({ kind: "authenticated", mode: "edge" });
+            return;
+          }
+        }
+      } catch {
+        // Sin sesión en el edge o sin red: se muestra la puerta del token sin falso rechazo.
+      }
+      if (!cancelled) {
+        setAuthState({ kind: "token-required", error: "" });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authState.kind, applySessions]);
 
   const visualHeight = useVisualHeight();
   useEffect(() => {
@@ -221,10 +276,10 @@ function App() {
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     try {
       const response = await fetch("./sessions", {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: authHeaders(token)
       });
       if (!response.ok) {
         if (response.status === 401) {
@@ -237,39 +292,35 @@ function App() {
           // explicación se ve igual que un botón que no hace nada. El valor
           // intentado vuelve al campo para corregirlo, no para repetirlo de
           // memoria.
-          setTokenDraft((current) => current || token);
-          setAuthError("el servidor rechazó ese token — revísalo y guárdalo de nuevo");
-          setToken("");
+          if (token) {
+            setTokenDraft((current) => current || token);
+            setAuthState({
+              kind: "token-required",
+              error: "el servidor rechazó ese token — revísalo y guárdalo de nuevo"
+            });
+          } else {
+            setAuthState({
+              kind: "token-required",
+              error: "la sesión expiró — recarga para autenticarte o pega un token"
+            });
+          }
           return;
         }
         throw new Error(`http ${response.status}`);
       }
       const aggregate = (await response.json()) as Aggregate;
-      const nextSessions = aggregate.sessions || [];
-      setGroups(sortGroupsByOpenTime(groupByProject(nextSessions)));
-      const openIds = nextSessions
-        .filter((s) => (s.source ?? "published") !== "transcript")
-        .map((s) => s.sessionId);
-      setBotColors((prev) => {
-        const next = reconcileBotColors(prev, openIds);
-        if (botColorsEqual(prev, next)) return prev;
-        saveStoredBotColors(next);
-        return next;
-      });
-      setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
-      setError("");
-      setAuthError("");
+      applySessions(aggregate);
     } catch {
       setError("sin conexión — revisa VPN y token");
     }
-  }, [token]);
+  }, [isAuthenticated, token, applySessions]);
 
   const fetchSubagents = useCallback(async () => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     setSubagentsLoading(true);
     try {
       const response = await fetch("./subagents?active=true&limit=40", {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: authHeaders(token)
       });
       if (!response.ok) throw new Error(`http ${response.status}`);
       const payload = (await response.json()) as { subagents?: SubagentSummary[] };
@@ -280,17 +331,17 @@ function App() {
     } finally {
       setSubagentsLoading(false);
     }
-  }, [token]);
+  }, [isAuthenticated, token]);
 
   useEffect(() => {
-    if (!token || !subagentsOpen) return;
+    if (!isAuthenticated || !subagentsOpen) return;
     void fetchSubagents();
     const timer = setInterval(() => void fetchSubagents(), 4000);
     return () => clearInterval(timer);
-  }, [token, subagentsOpen, subagentCount, fetchSubagents]);
+  }, [isAuthenticated, subagentsOpen, subagentCount, fetchSubagents]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     let active: AbortController | null = null;
     let cancelled = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -308,28 +359,12 @@ function App() {
       void refresh();
       fallbackTimer = setInterval(() => void refresh(), 5000);
     };
-    const applyAggregate = (aggregate: Aggregate) => {
-      const nextSessions = aggregate.sessions || [];
-      setGroups(sortGroupsByOpenTime(groupByProject(nextSessions)));
-      const openIds = nextSessions
-        .filter((s) => (s.source ?? "published") !== "transcript")
-        .map((s) => s.sessionId);
-      setBotColors((prev) => {
-        const next = reconcileBotColors(prev, openIds);
-        if (botColorsEqual(prev, next)) return prev;
-        saveStoredBotColors(next);
-        return next;
-      });
-      setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
-      setError("");
-      setAuthError("");
-    };
     const connect = async () => {
       const attempt = new AbortController();
       active = attempt;
       try {
         const response = await fetch("./events", {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: authHeaders(token),
           signal: attempt.signal
         });
         if (!response.ok || !response.body) throw new Error("events");
@@ -354,7 +389,7 @@ function App() {
             const dataLine = frame.split("\n").find((line) => line.startsWith("data:"));
             if (dataLine) {
               try {
-                applyAggregate(JSON.parse(dataLine.slice(5).trim()) as Aggregate);
+                applySessions(JSON.parse(dataLine.slice(5).trim()) as Aggregate);
               } catch {
                 // Un frame incompleto no rompe el stream; el siguiente lo corrige.
               }
@@ -382,14 +417,14 @@ function App() {
       if (retryTimer) clearTimeout(retryTimer);
       stopFallback();
     };
-  }, [token, refresh]);
+  }, [isAuthenticated, token, refresh, applySessions]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     const flat = groups.flatMap((group) =>
       group.sessions.map((session) => ({
         sessionId: session.sessionId,
@@ -410,12 +445,12 @@ function App() {
     for (const event of events) {
       void showSessionNotification(event);
     }
-  }, [token, groups]);
+  }, [isAuthenticated, groups]);
 
   useEffect(() => {
-    if (!token || readNotificationsState() !== "enabled") return;
+    if (!isAuthenticated || readNotificationsState() !== "enabled") return;
     void syncPushSubscription(token);
-  }, [token]);
+  }, [isAuthenticated, token]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -432,7 +467,7 @@ function App() {
   useEffect(() => {
     // Idle prefetch: warm ./thread for unopened sessions without touching
     // visible state. Respects data-saver and 2g-class links; failures vanish.
-    if (!token || selectedId) return;
+    if (!isAuthenticated || selectedId) return;
     const ids = groups.flatMap((group) => group.sessions.map((s) => s.sessionId));
     const targets = pickPrefetchIds(ids, selectedId);
     if (targets.length === 0) return;
@@ -444,7 +479,7 @@ function App() {
       void prefetchThreads(async (id) => {
         const params = new URLSearchParams({ sessionId: id });
         const response = await fetch(`./thread?${params.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: authHeaders(token)
         });
         if (!response.ok) throw new Error(`http ${response.status}`);
         await response.json().catch(() => {});
@@ -463,7 +498,7 @@ function App() {
       if (handle !== undefined) ric.cancelIdleCallback?.(handle);
       if (fallback !== undefined) clearTimeout(fallback);
     };
-  }, [token, groups, selectedId]);
+  }, [isAuthenticated, token, groups, selectedId]);
 
   useEffect(() => {
     // The phone resumes the PWA without navigating, so without this it would
@@ -528,83 +563,88 @@ function App() {
     };
   }, []);
 
-  if (!token) {
-    return (
-      <div className="roam-app" style={rootStyle}>
-        <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
-          <div className="roam-topbar-title">
-            <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
-            <span>Ressy-Agents</span>
-          </div>
-          <div className="roam-topbar-actions">
-            <ThemeToggle />
-          </div>
-        </header>
-        <main className="roam-auth anim-panel-enter">
-          <h1
-            data-probe="title"
-            className="mt-5 text-[clamp(24px,3.6vw,32px)] font-semibold leading-[1.25] text-ink"
-          >
-            Ressy-Agents
-          </h1>
-          <p data-probe="lede" className="mt-2 max-w-[52ch] text-[16px] leading-[1.6] text-ink-2">
-            Ressy-Agents se conecta a tus sesiones activas. Pega el token del dispositivo una vez y queda guardado aquí.
-          </p>
+  switch (authState.kind) {
+    case "probing":
+      return <div className="roam-app" style={rootStyle} />;
+    case "token-required":
+      return (
+        <div className="roam-app" style={rootStyle}>
+          <header className="roam-topbar" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+            <div className="roam-topbar-title">
+              <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
+              <span>Ressy-Agents</span>
+            </div>
+            <div className="roam-topbar-actions">
+              <ThemeToggle />
+            </div>
+          </header>
+          <main className="roam-auth anim-panel-enter">
+            <h1
+              data-probe="title"
+              className="mt-5 text-[clamp(24px,3.6vw,32px)] font-semibold leading-[1.25] text-ink"
+            >
+              Ressy-Agents
+            </h1>
+            <p data-probe="lede" className="mt-2 max-w-[52ch] text-[16px] leading-[1.6] text-ink-2">
+              Ressy-Agents se conecta a tus sesiones activas. Pega el token del dispositivo una vez y queda guardado aquí.
+            </p>
 
-          <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[13px] font-medium text-ink-2">
-            Acceso
-          </p>
-          <div data-probe="panel" className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-card">
-            <div data-probe="row" className="p-4 focus-within:bg-hover">
-              <label htmlFor="tokenbox" className="block text-[15px] font-medium text-ink">
-                Token del dispositivo
-              </label>
-              <input
-                id="tokenbox"
-                type="password"
-                autoComplete="off"
-                value={tokenDraft}
-                onChange={(event) => {
-                  setTokenDraft(event.target.value);
-                  if (authError) setAuthError("");
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") saveToken();
-                }}
-                placeholder="pégalo aquí"
-                className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-3"
-              />
+            <p data-probe="section-label" className="mt-7 mb-2 px-1 text-[13px] font-medium text-ink-2">
+              Acceso
+            </p>
+            <div data-probe="panel" className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-card">
+              <div data-probe="row" className="p-4 focus-within:bg-hover">
+                <label htmlFor="tokenbox" className="block text-[15px] font-medium text-ink">
+                  Token del dispositivo
+                </label>
+                <input
+                  id="tokenbox"
+                  type="password"
+                  autoComplete="off"
+                  value={tokenDraft}
+                  onChange={(event) => {
+                    setTokenDraft(event.target.value);
+                    if (authState.error) setAuthState({ kind: "token-required", error: "" });
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") saveToken();
+                  }}
+                  placeholder="pégalo aquí"
+                  className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-3"
+                />
+              </div>
+
+              {authState.error && (
+                <p
+                  data-probe="row"
+                  role="alert"
+                  className="border-t border-line px-4 py-3 text-[14px] leading-[1.5] text-red"
+                >
+                  {authState.error}
+                </p>
+              )}
+
+              <div data-probe="row" className="border-t border-line p-3">
+                <button
+                  id="tokensave"
+                  type="button"
+                  onClick={saveToken}
+                  disabled={tokenDraft.trim().length === 0}
+                  className="btn-spring flex h-12 w-full items-center justify-center rounded-control bg-accent text-[15px] font-semibold text-white hover:brightness-105 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
+                >
+                  Guardar
+                </button>
+              </div>
             </div>
 
-            {authError && (
-              <p
-                data-probe="row"
-                role="alert"
-                className="border-t border-line px-4 py-3 text-[14px] leading-[1.5] text-red"
-              >
-                {authError}
-              </p>
-            )}
-
-            <div data-probe="row" className="border-t border-line p-3">
-              <button
-                id="tokensave"
-                type="button"
-                onClick={saveToken}
-                disabled={tokenDraft.trim().length === 0}
-                className="btn-spring flex h-12 w-full items-center justify-center rounded-control bg-accent text-[15px] font-semibold text-white hover:brightness-105 enabled:active:bg-accent-ink disabled:bg-hover-2 disabled:text-ink-3"
-              >
-                Guardar
-              </button>
-            </div>
-          </div>
-
-          <p className="mt-3 px-1 text-[14px] leading-[1.6] text-ink-3">
-            Queda en este teléfono; no se pide de nuevo.
-          </p>
-        </main>
-      </div>
-    );
+            <p className="mt-3 px-1 text-[14px] leading-[1.6] text-ink-3">
+              Queda en este teléfono; no se pide de nuevo.
+            </p>
+          </main>
+        </div>
+      );
+    case "authenticated":
+      break;
   }
 
   const allSessions = groups.flatMap((group) => group.sessions);

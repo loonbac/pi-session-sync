@@ -11,11 +11,14 @@ import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, f
 import { resolveSyncConfig } from "../shared/config.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
+import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
 
 export interface SyncServerOptions {
   registry: SessionRegistry;
   /** Device token every caller must present, except on `/health` and the shell. */
   token: string;
+  /** Optional Cloudflare Access JWT verifier for browser/PWA API routes (never `/publish` or `/retire`). */
+  cloudflareAccess?: CloudflareAccessVerifier;
   /** Live subagents behind the aggregate; 0 when there is no evidence of any. */
   subagentCount?: () => number;
   /** Bounded list of live and recent subagents for `/subagents`. */
@@ -401,55 +404,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     broadcastTimer.unref?.();
   };
 
-  return http.createServer((req, res) => {
-    if (req.method === "GET" && req.url === "/health") {
-      res.writeHead(204).end();
-      return;
-    }
-
-    // Fixed API routes carry their own auth: they must demand the token even
-    // when no shell is configured and even when the path matches no file. The
-    // shell is the fallback for anything else, so an unknown path never leaks
-    // whether it would need auth: without a shell it is a 404 either way.
-    const path = (req.url ?? "/").split("?", 1)[0];
-    const isApiRoute =
-      path === "/events" ||
-      path === "/push/public-key" ||
-      path === "/push/subscribe" ||
-      path === "/push/unsubscribe" ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
-    if (isApiRoute) {
-      const presented = req.headers.authorization?.startsWith("Bearer ")
-        ? req.headers.authorization.slice("Bearer ".length)
-        : "";
-      if (!safeEqual(presented, token)) {
-        res.writeHead(401).end("Unauthorized");
-        return;
-      }
-    } else if (req.method === "GET" && options.assetsDir) {
-      const file = resolveAsset(options.assetsDir, req.url ?? "/");
-      if (file !== null) {
-        try {
-          const data = readFileSync(file);
-          const extension = file.split(".").pop() ?? "";
-          const contentType = STATIC_CONTENT_TYPES[extension] ?? "application/octet-stream";
-          const hashedAsset = /\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(file);
-          sendBody(req, res, 200, contentType, data, {
-            "cache-control": hashedAsset ? "public, max-age=31536000, immutable" : "no-cache"
-          });
-          return;
-        } catch {
-          // A missing file is a 404 below, not a 500: the shell is static.
-        }
-      }
-      res.writeHead(404).end("Not Found");
-      return;
-    } else {
-      res.writeHead(404).end("Not Found");
-      return;
-    }
-
+  const handleAuthorizedRequest = (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    path: string
+  ): void => {
     if (path === "/events") {
       if (req.method !== "GET") {
         res.writeHead(405).end("Method Not Allowed");
@@ -1084,6 +1043,82 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           return;
         }
       );
+      return;
+    }
+
+    res.writeHead(404).end("Not Found");
+  };
+
+  return http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(204).end();
+      return;
+    }
+
+    // Fixed API routes carry their own auth: they must demand auth even when
+    // no shell is configured and even when the path matches no file. The shell
+    // is the fallback for anything else, so an unknown path never leaks
+    // whether it would need auth: without a shell it is a 404 either way.
+    const path = (req.url ?? "/").split("?", 1)[0];
+    const isExtensionRoute = req.method === "POST" && (path === "/publish" || path === "/retire");
+    const isApiRoute =
+      path === "/events" ||
+      path === "/push/public-key" ||
+      path === "/push/subscribe" ||
+      path === "/push/unsubscribe" ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents")) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer"));
+
+    if (isApiRoute) {
+      const presented = req.headers.authorization?.startsWith("Bearer ")
+        ? req.headers.authorization.slice("Bearer ".length)
+        : "";
+      if (safeEqual(presented, token)) {
+        handleAuthorizedRequest(req, res, path);
+        return;
+      }
+      if (!isExtensionRoute && options.cloudflareAccess) {
+        const assertion = req.headers["cf-access-jwt-assertion"];
+        if (typeof assertion === "string" && assertion.length > 0) {
+          void options.cloudflareAccess
+            .verify(assertion)
+            .then((ok) => {
+              if (res.writableEnded) return;
+              if (!ok) {
+                res.writeHead(401).end("Unauthorized");
+                return;
+              }
+              handleAuthorizedRequest(req, res, path);
+            })
+            .catch(() => {
+              if (!res.writableEnded && !res.headersSent) {
+                res.writeHead(401).end("Unauthorized");
+              }
+            });
+          return;
+        }
+      }
+      res.writeHead(401).end("Unauthorized");
+      return;
+    }
+
+    if (req.method === "GET" && options.assetsDir) {
+      const file = resolveAsset(options.assetsDir, req.url ?? "/");
+      if (file !== null) {
+        try {
+          const data = readFileSync(file);
+          const extension = file.split(".").pop() ?? "";
+          const contentType = STATIC_CONTENT_TYPES[extension] ?? "application/octet-stream";
+          const hashedAsset = /\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/.test(file);
+          sendBody(req, res, 200, contentType, data, {
+            "cache-control": hashedAsset ? "public, max-age=31536000, immutable" : "no-cache"
+          });
+          return;
+        } catch {
+          // A missing file is a 404 below, not a 500: the shell is static.
+        }
+      }
+      res.writeHead(404).end("Not Found");
       return;
     }
 

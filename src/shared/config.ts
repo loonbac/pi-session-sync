@@ -1,12 +1,19 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+export type CloudflareAccessConfig =
+  | { kind: "disabled" }
+  | { kind: "enabled"; teamDomain: string; aud: string }
+  | { kind: "invalid"; reason: string };
+
 export interface SyncConfig {
   serverHost: string;
   serverPort: number;
   /** Device token callers must present; empty means the daemon must not serve. */
   deviceToken: string;
   hasToken: boolean;
+  /** Optional Cloudflare Access JWT verification for browser/PWA requests. */
+  cloudflareAccess: CloudflareAccessConfig;
   /** How long a session stays live without reporting, in milliseconds. */
   sessionTtlMs: number;
   /** Where the subagent task records live, when it is not the machine default. */
@@ -24,6 +31,30 @@ export interface SyncConfig {
 }
 
 const DEFAULT_PORT = 42771;
+const TEAM_DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
+
+function resolveCloudflareAccess(
+  rawTeam: string | undefined,
+  rawAud: string | undefined
+): CloudflareAccessConfig {
+  const teamInput = rawTeam?.trim() ?? "";
+  const aud = rawAud?.trim() ?? "";
+  if (!teamInput && !aud) return { kind: "disabled" };
+  if (!teamInput || !aud) {
+    return {
+      kind: "invalid",
+      reason: "both PI_SYNC_CF_ACCESS_TEAM and PI_SYNC_CF_ACCESS_AUD must be set"
+    };
+  }
+  const normalized = teamInput.replace(/^https:\/\//i, "").replace(/\/+$/, "");
+  if (!TEAM_DOMAIN_PATTERN.test(normalized)) {
+    return {
+      kind: "invalid",
+      reason: "PI_SYNC_CF_ACCESS_TEAM must be a valid hostname (e.g. team.cloudflareaccess.com)"
+    };
+  }
+  return { kind: "enabled", teamDomain: normalized.toLowerCase(), aud };
+}
 
 function port(value: string | undefined): number {
   if (!value) return DEFAULT_PORT;
@@ -55,6 +86,7 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     serverPort: port(env.PI_SYNC_PORT?.trim()),
     deviceToken,
     hasToken: deviceToken.length > 0,
+    cloudflareAccess: resolveCloudflareAccess(env.PI_SYNC_CF_ACCESS_TEAM, env.PI_SYNC_CF_ACCESS_AUD),
     sessionTtlMs: positiveMs(env.PI_SYNC_SESSION_TTL_MS?.trim(), 300_000),
     subagentTasksDir: env.PI_SYNC_SUBAGENT_TASKS_DIR?.trim() || undefined,
     subagentRefreshMs: positiveMs(env.PI_SYNC_SUBAGENT_REFRESH_MS?.trim(), 15_000),

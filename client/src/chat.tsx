@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { authHeaders } from "./lib/auth-headers";
 import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
@@ -68,7 +69,7 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
   const params = new URLSearchParams({ sessionId });
   if (since) params.set("since", since);
   const response = await fetch(`./thread?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers: authHeaders(token)
   });
   if (!response.ok) throw new Error(`http ${response.status}`);
   const body = (await response.json()) as {
@@ -343,7 +344,7 @@ export default function ChatView({
     try {
       const response = await fetch("./answer", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId, text: granted ? "Yes" : "No" })
       });
       if (!response.ok) throw new Error(`answer ${response.status}`);
@@ -666,7 +667,7 @@ export default function ChatView({
     if (!sourcesOpen) return;
     let cancelled = false;
     fetch(`./files?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(filesPath)}`, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: authHeaders(token)
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(`files ${response.status}`);
@@ -700,7 +701,7 @@ export default function ChatView({
       try {
         const response = await fetch("./image", {
           method: "POST",
-          headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "content-type": "application/json", ...authHeaders(token) },
           body: JSON.stringify({
             sessionId,
             mediaType: image.mediaType,
@@ -727,7 +728,7 @@ export default function ChatView({
     try {
       const response = await fetch("./send", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId, message: text })
       });
       if (response.ok) {
@@ -754,7 +755,7 @@ export default function ChatView({
     try {
       const response = await fetch("./abort", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId })
       });
       setStopState(response.ok ? "stopped" : "failed");
@@ -775,7 +776,7 @@ export default function ChatView({
     try {
       const response = await fetch("./model", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId, provider: target.provider, id: target.id })
       });
       setModelState(response.ok ? "switched" : "failed");
@@ -792,7 +793,7 @@ export default function ChatView({
     try {
       const response = await fetch("./compact", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId })
       });
       setCommandNotice(
@@ -809,7 +810,7 @@ export default function ChatView({
     try {
       const response = await fetch("./reload", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId })
       });
       setCommandNotice(
@@ -897,7 +898,7 @@ export default function ChatView({
     try {
       const response = await fetch("./answer", {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId, text })
       });
       setCommandNotice(
