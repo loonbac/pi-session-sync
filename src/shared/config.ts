@@ -22,10 +22,14 @@ export interface SyncConfig {
   subagentRefreshMs: number;
   /** How often an open session re-publishes to stay live, in milliseconds. */
   heartbeatMs: number;
-  /** How recent a transcript must be to be discovered, in milliseconds. */
-  discoveryWindowMs: number;
   /** Directory outside git holding persistent daemon state (VAPID keys, push subscriptions). */
   stateDir: string;
+  /** Binario Pi que el daemon lanza para sesiones gestionadas (S2). */
+  piBin: string;
+  /** Raíz del sistema de archivos que el explorador de carpetas puede listar (S3). */
+  fsRoot: string;
+  /** Dónde persisten los workspaces gestionados (S3). */
+  workspacesFile: string;
   /** Contact URI (`mailto:` or `https://`) included in VAPID JWT `sub` claim. */
   vapidSubject: string;
 }
@@ -81,6 +85,9 @@ function positiveMs(value: string | undefined, fallback: number): number {
  */
 export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncConfig {
   const deviceToken = env.PI_SYNC_TOKEN?.trim() ?? "";
+  const stateDir =
+    env.PI_SYNC_STATE_DIR?.trim() ||
+    join(env.XDG_STATE_HOME?.trim() || join(homedir(), ".local", "state"), "pi-session-sync");
   return {
     serverHost: env.PI_SYNC_HOST?.trim() || "127.0.0.1",
     serverPort: port(env.PI_SYNC_PORT?.trim()),
@@ -91,10 +98,10 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     subagentTasksDir: env.PI_SYNC_SUBAGENT_TASKS_DIR?.trim() || undefined,
     subagentRefreshMs: positiveMs(env.PI_SYNC_SUBAGENT_REFRESH_MS?.trim(), 15_000),
     heartbeatMs: positiveMs(env.PI_SYNC_HEARTBEAT_MS?.trim(), 60_000),
-    discoveryWindowMs: positiveMs(env.PI_SYNC_DISCOVERY_WINDOW_MS?.trim(), 1_800_000),
-    stateDir:
-      env.PI_SYNC_STATE_DIR?.trim() ||
-      join(env.XDG_STATE_HOME?.trim() || join(homedir(), ".local", "state"), "pi-session-sync"),
+    stateDir,
+    piBin: env.PI_SYNC_PI_BIN?.trim() || "pi",
+    fsRoot: env.PI_SYNC_FS_ROOT?.trim() || homedir(),
+    workspacesFile: env.PI_SYNC_WORKSPACES_FILE?.trim() || join(stateDir, "workspaces.json"),
     vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync"
   };
 }

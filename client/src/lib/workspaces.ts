@@ -1,0 +1,152 @@
+/**
+ * Workspaces gestionados por el daemon (S3/S4 de
+ * odd/tasks/pi-session-manager.md): formas de datos, etiquetas y
+ * normalización de respuestas. La lógica de red vive en los componentes.
+ */
+
+import { workspaceNameFromPath } from "./folders";
+
+export interface Workspace {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: number;
+}
+
+export interface WorkspaceSession {
+  sessionId: string;
+  name: string;
+  updatedAt: number;
+  preview: string;
+}
+
+export interface StartSessionResult {
+  sessionId: string;
+  workspaceId: string;
+  mode: string;
+}
+
+/** Convierte un timestamp numérico (ms o segundos) o ISO a milisegundos; `0` si no es válido. */
+export function toEpochMs(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : 0;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return 0;
+}
+
+/**
+ * Normaliza un único workspace devuelto por `POST /workspaces`. Si la
+ * respuesta llega incompleta, rellena id/nombre/ruta con lo ya conocido
+ * (la ruta elegida) para que la UI pueda refrescar sin perder el elemento.
+ */
+export function normalizeWorkspace(raw: unknown, fallbackName: string, fallbackPath: string): Workspace {
+  const item = (raw && typeof raw === "object" ? (raw as Partial<Workspace>) : {}) ?? {};
+  const path = typeof item.path === "string" && item.path.trim() !== "" ? item.path : fallbackPath;
+  return {
+    id: typeof item.id === "string" && item.id.trim() !== "" ? item.id : path,
+    name:
+      typeof item.name === "string" && item.name.trim() !== ""
+        ? item.name.trim()
+        : workspaceNameFromPath(path) || fallbackName,
+    path,
+    createdAt: toEpochMs(item.createdAt)
+  };
+}
+
+/**
+ * Lista normalizada de workspaces: descarta entradas inválidas y ordena por
+ * `createdAt` ascendente (el orden que promete `GET /workspaces`).
+ */
+export function normalizeWorkspaces(raw: unknown): Workspace[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is Workspace =>
+        Boolean(item) &&
+        typeof (item as Workspace).id === "string" &&
+        typeof (item as Workspace).path === "string"
+    )
+    .map((item) => ({
+      id: item.id,
+      name:
+        typeof item.name === "string" && item.name.trim() !== ""
+          ? item.name.trim()
+          : workspaceNameFromPath(item.path),
+      path: item.path,
+      createdAt: toEpochMs(item.createdAt)
+    }))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** Lista normalizada de sesiones reanudables de un workspace. */
+export function normalizeWorkspaceSessions(raw: unknown): WorkspaceSession[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is WorkspaceSession =>
+        Boolean(item) &&
+        typeof (item as WorkspaceSession).sessionId === "string" &&
+        (item as WorkspaceSession).sessionId.length > 0
+    )
+    .map((item) => ({
+      sessionId: item.sessionId,
+      name: typeof item.name === "string" && item.name.trim() !== "" ? item.name : item.sessionId,
+      updatedAt: toEpochMs(item.updatedAt),
+      preview: typeof item.preview === "string" ? item.preview : ""
+    }));
+}
+
+/**
+ * Fecha corta legible para `updatedAt` (epoch en ms o segundos). Sin fecha
+ * válida devuelve cadena vacía; las fechas futuras se muestran como "ahora".
+ */
+export function formatWorkspaceSessionDate(updatedAt: number, nowMs: number = Date.now()): string {
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return "";
+  const ms = updatedAt < 1e12 ? updatedAt * 1000 : updatedAt;
+  const seconds = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  if (seconds < 60) return "ahora";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `hace ${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `hace ${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `hace ${days}d`;
+}
+
+/**
+ * Texto de error legible para una respuesta fallida del daemon. Los códigos
+ * con significado fijo (409, 403...) se explican solos; el resto conserva el
+ * respaldo y, si lo hay, el detalle textual del cuerpo.
+ */
+export function describeCallFailure(status: number, fallback: string, detail = ""): string {
+  if (status === 409) return "ya hay una sesión viva en este workspace";
+  if (status === 404) return "el recurso ya no existe";
+  if (status === 403) return "fuera de la carpeta permitida";
+  if (status === 400) return fallback || detail || "solicitud inválida";
+  if (status === 401) return "token rechazado — vuelve a autenticarte";
+  const extra = detail ? `: ${detail}` : "";
+  return `${fallback}${extra} (http ${status})`;
+}
+
+/** Extrae el campo `error` textual de un cuerpo JSON si está presente. */
+export function errorFieldFromBody(body: unknown): string {
+  if (!body || typeof body !== "object") return "";
+  const value = (body as { error?: unknown }).error;
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Lee el cuerpo de una respuesta fallida y devuelve un mensaje legible para
+ * mostrar inline (`role="alert"`), sin lanzar si el cuerpo no es JSON.
+ */
+export async function readCallFailure(response: Response, fallback: string): Promise<string> {
+  let detail = "";
+  try {
+    detail = errorFieldFromBody(await response.json());
+  } catch {
+    // El cuerpo no era JSON: queda el respaldo.
+  }
+  return describeCallFailure(response.status, fallback, detail);
+}

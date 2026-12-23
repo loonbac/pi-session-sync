@@ -130,3 +130,66 @@ test("extension control server: publishes control.endpoint, handles abort, rejec
     recorder.restore();
   }
 });
+
+test("extension control server: the daemon's `send` command becomes a follow-up user message", async () => {
+  const pi = createMockPi();
+  extension(pi.api as never);
+  const sent: Array<{ content: unknown; options: unknown }> = [];
+  (pi.api as { sendUserMessage?: unknown }).sendUserMessage = async (content: unknown, options: unknown) => {
+    sent.push({ content, options });
+  };
+  const recorder = interceptFetch();
+
+  const ctx = {
+    cwd: "/home/loonbac/Proyectos/pi-custom",
+    sessionManager: {
+      getSessionId: () => "session-send-1",
+      getSessionName: () => "pi-custom"
+    }
+  };
+
+  try {
+    await pi.handlers.get("session_start")!({}, ctx);
+    const publishes = recorder.calls.filter((c) => c.url.endsWith("/publish"));
+    const latest = publishes[publishes.length - 1].body;
+    const endpoint = (latest.control as { endpoint: string }).endpoint;
+
+    const res = await sendFrame(endpoint, {
+      version: 1,
+      kind: "control",
+      id: "send-1",
+      command: "send",
+      text: "hola desde la PWA"
+    });
+    assert.equal(res.ok, true, "un frame `send` con texto se acepta");
+    assert.deepEqual(sent[0].content, [{ type: "text", text: "hola desde la PWA" }]);
+    assert.deepEqual(sent[0].options, { deliverAs: "followUp" });
+
+    // Sin texto no hay mensaje: rechazo con la misma marca que el resto.
+    const empty = await sendFrame(endpoint, {
+      version: 1,
+      kind: "control",
+      id: "send-2",
+      command: "send"
+    });
+    assert.equal(empty.ok, false);
+    assert.equal(empty.error, "invalid_frame");
+    assert.equal(sent.length, 1, "el frame rechazado no invoca a sendUserMessage");
+
+    // Y una sesión sin sendUserMessage lo dice con su propio error.
+    (pi.api as { sendUserMessage?: unknown }).sendUserMessage = undefined;
+    const noHandler = await sendFrame(endpoint, {
+      version: 1,
+      kind: "control",
+      id: "send-3",
+      command: "send",
+      text: "hola"
+    });
+    assert.equal(noHandler.ok, false);
+    assert.equal(noHandler.error, "no_send_handler");
+
+    await pi.handlers.get("session_shutdown")!({}, ctx);
+  } finally {
+    recorder.restore();
+  }
+});

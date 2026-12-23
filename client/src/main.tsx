@@ -11,6 +11,8 @@ import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
 import SubagentsPanel, { type SubagentSummary } from "./components/SubagentsPanel";
+import WorkspacePicker from "./components/WorkspacePicker";
+import WorkspacesSection from "./components/WorkspacesSection";
 import {
   botColorsEqual,
   loadStoredBotColors,
@@ -189,6 +191,8 @@ function App() {
   const [subagentsOpen, setSubagentsOpen] = useState(false);
   const [subagentsLoading, setSubagentsLoading] = useState(false);
   const [subagentsError, setSubagentsError] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
@@ -198,6 +202,7 @@ function App() {
     }
   });
   const selectedIdRef = useRef<string | null>(selectedId);
+  const pendingSelectRef = useRef<string | null>(null);
   const prevSessionsRef = useRef<Map<string, SessionNotificationMemory> | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -421,7 +426,20 @@ function App() {
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
+    const pending = pendingSelectRef.current;
+    if (pending && pending === selectedId) pendingSelectRef.current = null;
   }, [selectedId]);
+
+  useEffect(() => {
+    const pending = pendingSelectRef.current;
+    if (!pending) return;
+    const match = groups.some((group) =>
+      group.sessions.some((session) => session.sessionId === pending)
+    );
+    if (!match) return;
+    pendingSelectRef.current = null;
+    setSelectedId(pending);
+  }, [groups]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -724,6 +742,19 @@ function App() {
             </div>
           </div>
           <div className="roam-rail-actions">
+            <button
+              type="button"
+              className="roam-line has-lead"
+              onClick={() => setPickerOpen(true)}
+            >
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                  <path d="M12 11v6M9 14h6" />
+                </svg>
+              </span>
+              <span className="roam-name">Nuevo workspace</span>
+            </button>
             <button type="button" className="roam-line has-lead" onClick={() => void refresh()}>
               <span className="roam-lead" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -775,13 +806,23 @@ function App() {
               {error}
             </p>
           )}
+          <WorkspacesSection
+            token={token}
+            refreshKey={workspacesRefresh}
+            onStarted={(sessionId) => {
+              pendingSelectRef.current = sessionId;
+              void refresh();
+            }}
+            onChanged={() => setWorkspacesRefresh((current) => current + 1)}
+          />
           <div className="roam-browse">
             {groups.length === 0 ? (
               <div className="roam-empty">
                 <h2 className="roam-empty-title">Sin sesiones publicando</h2>
                 <p className="roam-empty-text">
-                  Ninguna sesión está avisando. Reinicia tus sesiones pi para que aparezcan aquí:
-                  cargan el aviso al arrancar.
+                  Crea un workspace y pulsa «Nueva sesión» para abrir una pi aquí; también puedes
+                  reanudar una sesión previa. Si ya tenías una abierta, reinicia tus sesiones pi
+                  para que aparezcan.
                 </p>
               </div>
             ) : visibleGroups.length === 0 ? (
@@ -904,6 +945,13 @@ function App() {
           )}
         </div>
       </div>
+      {pickerOpen && (
+        <WorkspacePicker
+          token={token}
+          onClose={() => setPickerOpen(false)}
+          onCreated={() => setWorkspacesRefresh((current) => current + 1)}
+        />
+      )}
       {isNarrow && subagentsOpen && (
         <div
           className="anim-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
