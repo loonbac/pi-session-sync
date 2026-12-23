@@ -780,8 +780,8 @@ function App() {
               <div className="roam-empty">
                 <h2 className="roam-empty-title">Sin sesiones publicando</h2>
                 <p className="roam-empty-text">
-                  Tu token funciona, pero ninguna sesión está avisando. Reinicia tus sesiones pi
-                  para que aparezcan aquí: cargan el aviso al arrancar.
+                  Ninguna sesión está avisando. Reinicia tus sesiones pi para que aparezcan aquí:
+                  cargan el aviso al arrancar.
                 </p>
               </div>
             ) : visibleGroups.length === 0 ? (
