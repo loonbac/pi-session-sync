@@ -395,12 +395,13 @@ summary:active,
   transform: scale(0.96);
 }
 
+/* Sin anillo azul al tabular: el foco por teclado no pinta las opciones
+   (el botón se recortaba y solo se veía media línea azul). */
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
 [role="button"]:focus-visible {
-  outline: 2px solid var(--accent, #4f8ff7);
-  outline-offset: 2px;
+  outline: none;
 }
 
 /* El HoldButton no se encoge al presionarlo: mientras se mantiene, el
