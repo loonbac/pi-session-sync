@@ -241,7 +241,12 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
         {...props}
       >
         {/* Base label, visible where the fill has not yet covered. */}
-        <span className="relative z-10 inline-flex min-w-0 items-center gap-1.5">{content}</span>
+        <span
+          className="relative z-10 inline-flex min-w-0 items-center gap-1.5"
+          style={{ color: "var(--ink)" }}
+        >
+          {content}
+        </span>
 
         {/* Fill overlay that wipes across and reveals a knockout inverted label. */}
         <span
