@@ -19,8 +19,10 @@ import {
   errorFieldFromBody,
   formatWorkspaceSessionDate,
   normalizeWorkspace,
+  normalizeWorkspacePath,
   normalizeWorkspaceSessions,
-  normalizeWorkspaces
+  normalizeWorkspaces,
+  partitionSessionsByWorkspaces
 } from "../client/src/lib/workspaces.ts";
 
 const clientDir = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src");
@@ -166,6 +168,40 @@ test("formatWorkspaceSessionDate renders relative labels for ms and seconds", ()
   assert.equal(formatWorkspaceSessionDate(Number.NaN, now), "");
 });
 
+test("normalizeWorkspacePath trims spaces, strips trailing slashes and preserves root", () => {
+  assert.equal(normalizeWorkspacePath("/home/loon/Proyectos/port/"), "/home/loon/Proyectos/port");
+  assert.equal(normalizeWorkspacePath("  /home/loon/Proyectos/port//  "), "/home/loon/Proyectos/port");
+  assert.equal(normalizeWorkspacePath("/"), "/");
+  assert.equal(normalizeWorkspacePath(""), "");
+  assert.equal(normalizeWorkspacePath(null), "");
+});
+
+test("partitionSessionsByWorkspaces groups by normalized path, orders sessions and keeps unmatched", () => {
+  const workspaces = [
+    { id: "w1", name: "port", path: "/home/loon/Proyectos/port/", createdAt: 1 },
+    { id: "w2", name: "vacio", path: "/home/loon/Proyectos/vacio", createdAt: 2 }
+  ];
+  const sessions = [
+    { sessionId: "late", cwd: "/home/loon/Proyectos/port", startedAt: 300 },
+    { sessionId: "early", cwd: "  /home/loon/Proyectos/port/  ", startedAt: 100 },
+    { sessionId: "mid", cwd: "/home/loon/Proyectos/port", startedAt: 200 },
+    { sessionId: "outside", cwd: "/home/loon/Proyectos/otro", startedAt: 150 },
+    { sessionId: "nested", cwd: "/home/loon/Proyectos/port/sub", startedAt: 120 }
+  ];
+  const { byWorkspace, unmatched } = partitionSessionsByWorkspaces(workspaces, sessions);
+  assert.deepEqual(
+    byWorkspace.map((entry) => ({
+      id: entry.workspace.id,
+      sessions: entry.sessions.map((session) => session.sessionId)
+    })),
+    [
+      { id: "w1", sessions: ["early", "mid", "late"] },
+      { id: "w2", sessions: [] }
+    ]
+  );
+  assert.deepEqual(unmatched.map((session) => session.sessionId), ["outside", "nested"]);
+});
+
 test("describeCallFailure and errorFieldFromBody explain daemon rejections", () => {
   assert.match(describeCallFailure(409, "conflicto"), /sesión viva/i);
   assert.match(describeCallFailure(403, "x"), /permitida/i);
@@ -251,6 +287,28 @@ test("WorkspacesSection lists workspaces with Nueva sesión and Reanudar", () =>
   assert.match(section, /updatedAt/, "muestra la fecha de las sesiones previas");
   assert.match(section, /preview/, "muestra el preview de las sesiones previas");
   assert.match(section, /role="alert"/, "errores inline con role alert");
+});
+
+test("WorkspacesSection renders active sessions inside the workspace card with TaskRows and selection", () => {
+  const section = source("components/WorkspacesSection.tsx");
+  assert.match(section, /import TaskRows[\s\S]*from "\.\/primitives\/TaskRows"/, "usa TaskRows para las sesiones activas");
+  assert.match(section, /className="workspace-sessions border-t border-line"/, "las sesiones se separan con una hairline dentro de la card");
+  assert.match(section, /<TaskRows[\s\S]*rows=\{rows\}/, "pasa las filas de sesiones dentro de la card del workspace");
+  assert.match(section, /<TaskRows[\s\S]*selectedKey=\{selectedId\}/, "conserva selectedKey");
+  assert.match(section, /<TaskRows[\s\S]*onSelectSession\?\.\(key\)/, "seleccionar una sesión no dispara el HoldButton");
+  assert.match(section, /onWorkspacesChangeRef\.current\?\.\(workspaces\)/, "el fetch de workspaces comparte la lista con la app");
+});
+
+test("main.tsx partitions sessions by workspaces so a workspace is not duplicated in roam-browse", () => {
+  const main = source("main.tsx");
+  assert.match(main, /import \{ partitionSessionsByWorkspaces/, "usa el reparto puro");
+  assert.match(main, /partitionSessionsByWorkspaces<[\s\S]*SessionSnapshot[\s\S]*>\(workspaces, filteredSessions\)/, "reparte las sesiones filtradas por workspace");
+  assert.match(main, /unmatched: unmatchedSessions/, "las no emparejadas siguen en roam-browse");
+  assert.match(main, /sortGroupsByOpenTime\([\s\S]*groupByProject\(unmatchedSessions\)[\s\S]*\)/, "agrupa solo las sesiones no emparejadas");
+  assert.match(main, /rowsByWorkspace=\{rowsByWorkspace\}/, "pasa las filas ya formateadas a WorkspacesSection");
+  assert.match(main, /hasAnySessions = allSessions\.length > 0/, "distingue cero sesiones de sesiones dentro de workspaces");
+  assert.match(main, /byWorkspace\.every\(\(entry\) => entry\.sessions\.length === 0\)/, "la búsqueda muestra Sin resultados solo si ningún workspace ni sesión coincide");
+  assert.match(main, /className="roam-line has-fold"/, "los grupos sin workspace conservan el plegado");
 });
 
 test("el rail no repite un botón Actualizar: las sesiones ya se refrescan solas", () => {

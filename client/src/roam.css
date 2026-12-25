@@ -383,9 +383,19 @@
 }
 
 /* A session row has no lead; it starts under its project's name (one
- * rail step: 20px icon + 8px gap). */
+ * rail step: 20px icon + 8px gap). Inside a workspace card the session
+ * already lives under the workspace border, so it keeps the card's own
+ * padding instead of double-indenting. */
 .roam-session {
   padding-left: calc(14px + 28px);
+}
+
+.workspace-row .roam-session {
+  padding-left: 12px;
+}
+
+.workspace-row .workspace-sessions {
+  padding-left: 0;
 }
 
 .roam-foot {

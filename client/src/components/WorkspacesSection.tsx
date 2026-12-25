@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import HoldButton from "./atoms/HoldButton";
+import TaskRows, { type TaskRow } from "./primitives/TaskRows";
 import { authHeaders } from "../lib/auth-headers";
 import {
   describeCallFailure,
@@ -28,15 +29,31 @@ export default function WorkspacesSection({
   token,
   refreshKey,
   onStarted,
-  onChanged
+  onChanged,
+  onWorkspacesChange,
+  rowsByWorkspace,
+  selectedId = null,
+  onSelectSession,
+  query = ""
 }: {
   token: string;
   refreshKey: number;
   onStarted: (sessionId: string) => void;
   onChanged?: () => void;
+  onWorkspacesChange?: (workspaces: Workspace[]) => void;
+  rowsByWorkspace?: Record<string, TaskRow[]>;
+  selectedId?: string | null;
+  onSelectSession?: (sessionId: string) => void;
+  query?: string;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const onWorkspacesChangeRef = useRef(onWorkspacesChange);
+  onWorkspacesChangeRef.current = onWorkspacesChange;
+
+  useEffect(() => {
+    onWorkspacesChangeRef.current?.(workspaces);
+  }, [workspaces]);
   const [error, setError] = useState("");
   const [busyKey, setBusyKey] = useState("");
   const [resumeFor, setResumeFor] = useState<string | null>(null);
@@ -159,6 +176,14 @@ export default function WorkspacesSection({
     }
   };
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleWorkspaces = normalizedQuery
+    ? workspaces.filter((workspace) => {
+        const nameMatch = `${workspace.name} ${workspace.path}`.toLowerCase().includes(normalizedQuery);
+        return nameMatch || (rowsByWorkspace?.[workspace.id]?.length ?? 0) > 0;
+      })
+    : workspaces;
+
   if (!loaded && workspaces.length === 0) {
     return (
       <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
@@ -168,7 +193,7 @@ export default function WorkspacesSection({
     );
   }
 
-  if (workspaces.length === 0) {
+  if (visibleWorkspaces.length === 0) {
     return error !== "" ? (
       <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
         <h2 className="roam-section-title px-0">Workspaces</h2>
@@ -188,9 +213,10 @@ export default function WorkspacesSection({
         </p>
       )}
       <ul className="flex flex-col gap-1">
-        {workspaces.map((workspace) => {
+        {visibleWorkspaces.map((workspace) => {
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
+          const rows = rowsByWorkspace?.[workspace.id] ?? [];
           return (
             <li
               key={workspace.id}
@@ -277,6 +303,15 @@ export default function WorkspacesSection({
                 </button>
                 </span>
               </div>
+              {rows.length > 0 && (
+                <div className="workspace-sessions border-t border-line">
+                  <TaskRows
+                    rows={rows}
+                    selectedKey={selectedId}
+                    onToggleRow={(key) => onSelectSession?.(key)}
+                  />
+                </div>
+              )}
               {newBusy && (
                 <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
               )}
