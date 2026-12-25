@@ -19,6 +19,7 @@ import {
   reconcileBotColors,
   saveStoredBotColors
 } from "./lib/bot-colors";
+import { partitionSessionsByWorkspaces, type Workspace } from "./lib/workspaces";
 import {
   diffSessionNotifications,
   readNotificationsState,
@@ -154,6 +155,14 @@ function toRow(session: SessionSnapshot, botColor?: string): TaskRow {
   };
 }
 
+function matchesSessionQuery(session: SessionSnapshot, normalizedQuery: string): boolean {
+  return [session.name, session.sessionId, session.cwd, session.model, session.provider]
+    .join(" ")
+    .toLowerCase()
+    .includes(normalizedQuery);
+}
+
+
 let cleanupUpdateFlow = () => {};
 
 function UpdatePill() {
@@ -184,7 +193,8 @@ function App() {
   });
   const isAuthenticated = authState.kind === "authenticated";
   const token = authState.kind === "authenticated" && authState.mode === "token" ? authState.token : "";
-  const [groups, setGroups] = useState<{ name: string; sessions: SessionSnapshot[] }[]>([]);
+  const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [subagentCount, setSubagentCount] = useState(0);
   const [subagents, setSubagents] = useState<SubagentSummary[]>([]);
@@ -225,7 +235,11 @@ function App() {
 
   const applySessions = useCallback((aggregate: Aggregate) => {
     const nextSessions = aggregate.sessions || [];
-    setGroups(sortGroupsByOpenTime(groupByProject(nextSessions)));
+    setSessions(
+      sortGroupsByOpenTime(groupByProject(nextSessions)).flatMap(
+        (group: { name: string; sessions: SessionSnapshot[] }) => group.sessions
+      )
+    );
     const openIds = nextSessions
       .filter((s) => (s.source ?? "published") !== "transcript")
       .map((s) => s.sessionId);
@@ -433,24 +447,20 @@ function App() {
   useEffect(() => {
     const pending = pendingSelectRef.current;
     if (!pending) return;
-    const match = groups.some((group) =>
-      group.sessions.some((session) => session.sessionId === pending)
-    );
+    const match = sessions.some((session) => session.sessionId === pending);
     if (!match) return;
     pendingSelectRef.current = null;
     setSelectedId(pending);
-  }, [groups]);
+  }, [sessions]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    const flat = groups.flatMap((group) =>
-      group.sessions.map((session) => ({
-        sessionId: session.sessionId,
-        name: sessionLabel(session),
-        activity: session.activity,
-        approvals: session.approvals
-      }))
-    );
+    const flat = sessions.map((session) => ({
+      sessionId: session.sessionId,
+      name: sessionLabel(session),
+      activity: session.activity,
+      approvals: session.approvals
+    }));
     const { events, nextSnapshot } = diffSessionNotifications(prevSessionsRef.current, flat, {
       activeSessionId: selectedIdRef.current,
       docVisible: typeof document !== "undefined" && document.visibilityState === "visible"
@@ -463,7 +473,7 @@ function App() {
     for (const event of events) {
       void showSessionNotification(event);
     }
-  }, [isAuthenticated, groups]);
+  }, [isAuthenticated, sessions]);
 
   useEffect(() => {
     if (!isAuthenticated || readNotificationsState() !== "enabled") return;
@@ -486,7 +496,7 @@ function App() {
     // Idle prefetch: warm ./thread for unopened sessions without touching
     // visible state. Respects data-saver and 2g-class links; failures vanish.
     if (!isAuthenticated || selectedId) return;
-    const ids = groups.flatMap((group) => group.sessions.map((s) => s.sessionId));
+    const ids = sessions.map((s) => s.sessionId);
     const targets = pickPrefetchIds(ids, selectedId);
     if (targets.length === 0) return;
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
@@ -516,7 +526,7 @@ function App() {
       if (handle !== undefined) ric.cancelIdleCallback?.(handle);
       if (fallback !== undefined) clearTimeout(fallback);
     };
-  }, [isAuthenticated, token, groups, selectedId]);
+  }, [isAuthenticated, token, sessions, selectedId]);
 
   useEffect(() => {
     // The phone resumes the PWA without navigating, so without this it would
@@ -665,7 +675,7 @@ function App() {
       break;
   }
 
-  const allSessions = groups.flatMap((group) => group.sessions);
+  const allSessions = sessions;
   const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
 
   if (selected && isNarrow) {
@@ -713,19 +723,31 @@ function App() {
   }
 
   const normalizedQuery = query.trim().toLowerCase();
-  const visibleGroups = normalizedQuery
-    ? groups
-        .map((group) => ({
-          ...group,
-          sessions: group.sessions.filter((session) =>
-            [session.name, session.sessionId, session.cwd, session.model, session.provider]
-              .join(" ")
-              .toLowerCase()
-              .includes(normalizedQuery)
-          )
-        }))
-        .filter((group) => group.sessions.length > 0)
-    : groups;
+  const filteredSessions = normalizedQuery
+    ? allSessions.filter((session) => matchesSessionQuery(session, normalizedQuery))
+    : allSessions;
+  const { byWorkspace, unmatched: unmatchedSessions } = partitionSessionsByWorkspaces<
+    SessionSnapshot
+  >(workspaces, filteredSessions);
+  const visibleGroups: { name: string; sessions: SessionSnapshot[] }[] = sortGroupsByOpenTime(
+    groupByProject(unmatchedSessions)
+  );
+  const hasAnySessions = allSessions.length > 0;
+  const rowsByWorkspace: Record<string, TaskRow[]> = {};
+  for (const { workspace, sessions: workspaceSessions } of byWorkspace) {
+    if (workspaceSessions.length > 0) {
+      rowsByWorkspace[workspace.id] = workspaceSessions.map((session) =>
+        toRow(session, botColors[session.sessionId])
+      );
+    }
+  }
+  const showSearchEmpty =
+    normalizedQuery !== "" &&
+    visibleGroups.length === 0 &&
+    byWorkspace.every((entry) => entry.sessions.length === 0) &&
+    !workspaces.some((workspace) =>
+      `${workspace.name} ${workspace.path}`.toLowerCase().includes(normalizedQuery)
+    );
 
   return (
     <div className="roam-app" style={rootStyle}>
@@ -801,6 +823,11 @@ function App() {
           <WorkspacesSection
             token={token}
             refreshKey={workspacesRefresh}
+            onWorkspacesChange={setWorkspaces}
+            rowsByWorkspace={rowsByWorkspace}
+            selectedId={selectedId}
+            onSelectSession={setSelectedId}
+            query={query}
             onStarted={(sessionId) => {
               pendingSelectRef.current = sessionId;
               void refresh();
@@ -808,7 +835,7 @@ function App() {
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
           />
           <div className="roam-browse">
-            {groups.length === 0 ? (
+            {!hasAnySessions ? (
               <div className="roam-empty">
                 <h2 className="roam-empty-title">Sin sesiones publicando</h2>
                 <p className="roam-empty-text">
@@ -817,7 +844,7 @@ function App() {
                   para que aparezcan.
                 </p>
               </div>
-            ) : visibleGroups.length === 0 ? (
+            ) : showSearchEmpty ? (
               <div className="roam-empty">
                 <h2 className="roam-empty-title">Sin resultados</h2>
                 <p className="roam-empty-text">Ninguna sesión coincide con «{query.trim()}».</p>
