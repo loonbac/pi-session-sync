@@ -39,7 +39,7 @@ export default function WorkspacesSection({
 }: {
   token: string;
   refreshKey: number;
-  onStarted: (sessionId: string) => void;
+  onStarted: (sessionId: string, workspace?: Workspace) => void;
   onChanged?: () => void;
   onWorkspacesChange?: (workspaces: Workspace[]) => void;
   rowsByWorkspace?: Record<string, TaskRow[]>;
@@ -115,7 +115,8 @@ export default function WorkspacesSection({
     }
   }, []);
 
-  const startSession = async (workspaceId: string, resumeSessionId?: string) => {
+  const startSession = async (workspace: Workspace, resumeSessionId?: string) => {
+    const workspaceId = workspace.id;
     setBusyKey(resumeSessionId ? `resume:${resumeSessionId}` : `new:${workspaceId}`);
     setStartingSessionId(resumeSessionId ?? null);
     setError("");
@@ -138,7 +139,7 @@ export default function WorkspacesSection({
       }
       setResumeFor(null);
       setResumeSessions([]);
-      onStarted(result.sessionId);
+      onStarted(result.sessionId, workspace);
       onChanged?.();
     } catch {
       setError("sin conexión — no se pudo iniciar la sesión");
@@ -257,7 +258,7 @@ export default function WorkspacesSection({
                 <span className="workspace-actions flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => void startSession(workspace.id)}
+                  onClick={() => void startSession(workspace)}
                   disabled={busyKey !== ""}
                   aria-label={`Nueva sesión en ${workspace.name}`}
                   title="Nueva sesión"
@@ -273,6 +274,7 @@ export default function WorkspacesSection({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     aria-hidden="true"
+                    className={newBusy ? "anim-plus-starting" : undefined}
                   >
                     <path d="M12 5v14M5 12h14" />
                   </svg>
@@ -314,9 +316,6 @@ export default function WorkspacesSection({
                   />
                 </div>
               )}
-              {newBusy && (
-                <p className="px-3 pb-1 text-[12px] text-ink-3">Iniciando sesión…</p>
-              )}
               {resumeOpen && (
                 <div className="mx-2 border-t border-line pb-2 pt-1.5">
                   {resumeError !== "" && (
@@ -340,7 +339,7 @@ export default function WorkspacesSection({
                           <li key={session.sessionId}>
                             <button
                               type="button"
-                              onClick={() => void startSession(workspace.id, session.sessionId)}
+                              onClick={() => void startSession(workspace, session.sessionId)}
                               disabled={busyKey !== ""}
                               className="btn-row-spring flex min-h-11 w-full flex-col items-start gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-hover disabled:opacity-50"
                             >

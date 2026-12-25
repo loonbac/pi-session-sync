@@ -7,6 +7,7 @@ import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
 import WorkIndicator from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
+import BotIcon from "./components/BotIcon";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
 import { buildToolCodeBlock } from "./lib/code-diff";
 import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTasks";
@@ -86,6 +87,7 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
 /** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
 export function headerState(activity: string, source?: string, reachable?: boolean): string {
   if (source === "transcript" || reachable === false) return "solo lectura";
+  if (activity === "starting") return "conectando con pi…";
   if (source === "attached") return "alcanzable (silenciosa)";
   if (activity === "unknown") return "";
   if (activity === "blocked") return "espera tu respuesta";
@@ -293,7 +295,12 @@ export default function ChatView({
   const [pendingImage, setPendingImage] = useState<{ preview: string; mediaType: string; data: string } | null>(null);
   const composerExpanded = draft.includes("\n") || composerWrapped || Boolean(pendingImage);
   const [sendState, setSendState] = useState<
-    { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "closed" } | { kind: "failed"; status: string }
+    | { kind: "idle" }
+    | { kind: "queued" }
+    | { kind: "sending" }
+    | { kind: "sent" }
+    | { kind: "closed" }
+    | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
   const [commandsOpen, setCommandsOpen] = useState(false);
@@ -319,6 +326,9 @@ export default function ChatView({
   const msgsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const queuedSendsRef = useRef<string[]>([]);
+  const activityRef = useRef(activity);
+  activityRef.current = activity;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const composerAnchorRef = useRef<HTMLDivElement>(null);
@@ -395,13 +405,20 @@ export default function ChatView({
         setPartialEntry(partial);
         setError("");
       } catch {
-        if (mountedRef.current) setError("sin conexión — reintentando…");
+        if (mountedRef.current && activityRef.current !== "starting") setError("sin conexión — reintentando…");
       } finally {
         if (initial && mountedRef.current) setInitialLoading(false);
       }
     },
     [token, sessionId]
   );
+
+  useEffect(() => {
+    queuedSendsRef.current = [];
+    return () => {
+      queuedSendsRef.current = [];
+    };
+  }, [sessionId]);
 
   useEffect(() => {
     setEntries([]);
@@ -567,7 +584,40 @@ export default function ChatView({
     };
   }, [showDebug]);
 
+  useEffect(() => {
+    if (activity === "starting") return;
+    if (queuedSendsRef.current.length === 0) return;
+    const queued = queuedSendsRef.current;
+    queuedSendsRef.current = [];
+    void (async () => {
+      if (!mountedRef.current) return;
+      setSendState({ kind: "sending" });
+      try {
+        for (const text of queued) {
+          const response = await fetch("./send", {
+            method: "POST",
+            headers: { "content-type": "application/json", ...authHeaders(token) },
+            body: JSON.stringify({ sessionId, message: text })
+          });
+          if (!response.ok) {
+            if (!mountedRef.current) return;
+            if (response.status === 404) {
+              setSendState({ kind: "closed" });
+            } else {
+              setSendState({ kind: "failed", status: `http ${response.status}` });
+            }
+            return;
+          }
+        }
+        if (mountedRef.current) setSendState({ kind: "sent" });
+      } catch {
+        if (mountedRef.current) setSendState({ kind: "failed", status: "sin conexión" });
+      }
+    })();
+  }, [activity, sessionId, token]);
+
   const isReachable = reachable !== false;
+  const isStarting = activity === "starting";
   const disabledReason =
     source === "transcript"
       ? "Sesión de solo lectura — no se puede enviar"
@@ -577,10 +627,10 @@ export default function ChatView({
   const working = workLabel(activity);
   // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
   // revelado palabra por palabra ya está diciendo que trabaja.
-  const isWorking = working !== "" && !partialEntry?.text;
+  const isWorking = working !== "" && !partialEntry?.text && !isStarting;
   // Se puede detener mientras la sesión reporta trabajo, aunque ya esté
   // saliendo texto: por eso mira la actividad viva y no `isWorking`.
-  const canStop = working !== "" && isReachable;
+  const canStop = working !== "" && isReachable && !isStarting;
 
   // Reafirma el fondo por frame mientras la respuesta llega o el indicador
   // trabaja, solo si el usuario está al fondo.
@@ -724,6 +774,11 @@ export default function ChatView({
     }
     setEchoes((previous) => [...previous, { id: `local-${Date.now()}`, text, createdAt: Date.now() }]);
     setDraft("");
+    if (isStarting) {
+      queuedSendsRef.current = [...queuedSendsRef.current, text];
+      setSendState({ kind: "queued" });
+      return;
+    }
     setSendState({ kind: "sending" });
     try {
       const response = await fetch("./send", {
@@ -987,7 +1042,7 @@ export default function ChatView({
   return (
     <div
       ref={rootRef}
-      className={`mx-auto flex ${embedded ? "h-full max-w-none" : "h-dvh max-w-[52rem]"} w-full flex-col overflow-hidden bg-canvas md:flex-row`}
+      className={`anim-chat-enter mx-auto flex ${embedded ? "h-full max-w-none" : "h-dvh max-w-[52rem]"} w-full flex-col overflow-hidden bg-canvas md:flex-row`}
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {showDebug && (
@@ -1066,7 +1121,7 @@ export default function ChatView({
             {error}
           </p>
         )}
-        {initialLoading && renderedEntries.length === 0 && (
+        {initialLoading && !isStarting && renderedEntries.length === 0 && (
           <div className="flex flex-col gap-3 py-2" aria-label="Cargando conversación" role="status">
             <div className="flex justify-end pl-12">
               <div className="anim-skeleton h-10 w-44 rounded-[14px]" />
@@ -1079,6 +1134,19 @@ export default function ChatView({
             <div className="flex justify-end pl-12">
               <div className="anim-skeleton h-10 w-56 rounded-[14px]" />
             </div>
+          </div>
+        )}
+        {renderedEntries.length === 0 && echoes.length === 0 && (!initialLoading || isStarting) && error === "" && (
+          <div className="anim-panel-enter flex flex-col items-center justify-center gap-2 px-4 py-10 text-center" role="status">
+            <BotIcon state={activity === "starting" ? "working" : "idle"} />
+            <p className="text-[15px] font-medium text-ink">
+              {isStarting ? "Conectando con Pi…" : "Sesión lista"}
+            </p>
+            <p className="max-w-[34ch] text-[13px] leading-[1.5] text-ink-3">
+              {isStarting
+                ? "Puedes escribir ahora; tu mensaje se enviará automáticamente."
+                : "Escribe tu primer mensaje para comenzar."}
+            </p>
           </div>
         )}
         {renderedEntries.map((entry, entryIndex) => {
@@ -1173,7 +1241,9 @@ export default function ChatView({
             </div>
           </div>
         ))}
-        {isWorking && <WorkIndicator label={working} />}
+        {isWorking && !(isStarting && renderedEntries.length === 0 && echoes.length === 0) && (
+          <WorkIndicator label={working} />
+        )}
         </div>
       </div>
 
@@ -1239,8 +1309,9 @@ export default function ChatView({
             {commandNotice}
           </p>
         )}
-        {(sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
+        {(sendState.kind === "queued" || sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
+            {sendState.kind === "queued" && "enviando en cuanto pi conecte…"}
             {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
             {sendState.kind === "closed" && "esa sesión ya no está abierta"}
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}

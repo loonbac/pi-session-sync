@@ -210,3 +210,35 @@ test("the send button still exists beside the stop control", () => {
   assert.match(chat, /\/send/, "y sigue enviando follow-up a ./send");
 });
 
+
+test("headerState announces connecting while the session is starting", () => {
+  const chat = source("chat.tsx");
+  assert.match(
+    chat,
+    /export function headerState\(activity: string, source\?: string, reachable\?: boolean\): string \{[\s\S]*?if \(activity === "starting"\) return "conectando con pi…";/,
+    "la cabecera dice conectando con pi… mientras arranca"
+  );
+  assert.match(chat, /if \(activity === "error"\) return "algo falló en la sesión";[\s\S]*?return "";/, "el resto de estados sigue igual");
+});
+
+test("a starting session keeps the composer alive, shows a calm empty state and queues sends", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /Conectando con Pi…/, "dice Conectando con Pi… mientras arranca");
+  assert.match(
+    chat,
+    /Puedes escribir ahora; tu mensaje se enviará automáticamente\./,
+    "tranquiliza al usuario: puede escribir ya"
+  );
+  assert.match(chat, /Sesión lista/, "cuando está lista muestra Sesión lista");
+  assert.match(chat, /Escribe tu primer mensaje para comenzar\./, "guía el primer mensaje");
+  assert.match(
+    chat,
+    /<BotIcon state=\{activity === "starting" \? "working" : "idle"\} \/>/,
+    "el bot anima según el estado de conexión"
+  );
+  assert.match(chat, /queuedSendsRef/, "guarda los envíos hechos mientras conecta");
+  assert.match(chat, /enviando en cuanto pi conecte…/, "explica el envío en cola");
+  assert.match(chat, /activityRef\.current !== "starting"/, "no pinta sin conexión mientras arranca");
+  assert.match(chat, /const isReachable = reachable !== false;/, "el composer permanece habilitado al arrancar");
+  assert.match(chat, /queuedSendsRef\.current\.length === 0/, "vacía la cola al salir de starting");
+});

@@ -58,3 +58,21 @@ test("every interactive control gets a movement baseline even without a utility 
   assert.match(css, /button:focus-visible[\s\S]*?outline:\s*none/, "tabular no pinta un anillo azul en las opciones");
   assert.ok(!/outline:\s*2px solid var\(--accent/.test(css), "sin outline azul de foco en la línea base");
 });
+
+test("motion.css defines session-enter and plus-starting animations for a fluid session start", () => {
+  const css = source("motion.css");
+  assert.match(css, /@keyframes session-enter\s*\{[\s\S]*?filter:\s*blur\(2px\)[\s\S]*?filter:\s*blur\(0\)/, "session-enter entra desde blur y escala sutil");
+  assert.match(css, /\.anim-session-enter\s*\{[^}]*animation:\s*session-enter/, "expone la utilidad anim-session-enter");
+  assert.match(css, /\.workspace-sessions\s*\{[^}]*animation:\s*session-enter/, "las sesiones dentro del workspace entran con session-enter");
+  assert.match(css, /\.workspace-sessions \.roam-session\s*\{[^}]*animation:\s*session-enter/, "cada fila nueva entra sin remontar el resto");
+  assert.match(css, /@keyframes plus-starting/, "el botón + tiene animación de arranque");
+  assert.match(css, /\.anim-plus-starting\s*\{[^}]*animation:\s*plus-starting/, "expone anim-plus-starting");
+  assert.match(css, /\.anim-chat-enter\s*\{[^}]*animation:\s*session-enter/, "el chat de escritorio entra con session-enter");
+});
+
+test("chat.tsx uses BotIcon and an animated surface while connecting, and desktop entrance is wired", () => {
+  const chat = source("chat.tsx");
+  const main = source("main.tsx");
+  assert.match(chat, /import BotIcon from "\.\/components\/BotIcon"/, "importa BotIcon para la superficie de conexión");
+  assert.match(chat, /anim-chat-enter/, "aplica la entrada sutil al contenedor del chat");
+});
