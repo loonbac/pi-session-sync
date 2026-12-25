@@ -322,9 +322,11 @@ test("el rail no repite un botón Actualizar: las sesiones ya se refrescan solas
 
 test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knockout)", () => {
   const section = source("components/WorkspacesSection.tsx");
+  assert.match(section, /const HOLD_DELAY_MS = 700;/, "espera mínima de 700 ms antes de iniciar el borrado");
   assert.match(section, /const HOLD_MS = 2500;/, "mantener 2.5 s antes de borrar (slow hold)");
   assert.match(section, /const RESET_AFTER_MS = 1400;/, "estado de éxito de 1.4 s antes de colapsar");
   assert.match(section, /import HoldButton from "\.\/atoms\/HoldButton"/, "usa el HoldButton local");
+  assert.match(section, /<HoldButton[\s\S]*holdDelay=\{HOLD_DELAY_MS\}/, "pasa la espera mínima antes de activar el hold");
   assert.match(section, /<HoldButton[\s\S]*duration=\{HOLD_MS\}/, "pasa la duración del slow hold");
   assert.match(section, /holdingLabel=\{HOLD_LABEL\}/, "etiqueta mientras se mantiene");
   assert.match(section, /successLabel=\{SUCCESS_LABEL\}/, "etiqueta de éxito");
