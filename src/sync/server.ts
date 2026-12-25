@@ -1062,7 +1062,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             (error: unknown) => {
               const code = error instanceof ForwardError ? error.code : "io_error";
               const endpoint = registry.controlEndpoint(target);
-              if (code === "not_found" && endpoint) {
+              // Only retry via control.endpoint for strictly pre-connect
+              // failures (zero bytes sent to presence). Post-connect errors
+              // (ack_timeout, invalid_ack, io_error) may already have delivered
+              // the message and must not duplicate-send.
+              const canFallbackToControl = code === "not_found" || code === "connect_timeout";
+              if (canFallbackToControl && endpoint) {
                 forwardControl(endpoint, "send", { text: message }).then(
                   (result) => {
                     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));

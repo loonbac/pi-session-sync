@@ -9,4 +9,16 @@ NODE_BIN="${PI_SYNC_NODE_BIN:-$HOME/.local/share/pi-node/current/bin/node}"
 if [ ! -x "$NODE_BIN" ]; then
   NODE_BIN="$(command -v node)"
 fi
+# Ensure user-installed CLIs (pi, agy, engram, gentle-ai, rg, fd, node) are on
+# PATH when running under systemd's minimal default environment.
+NODE_DIR="${NODE_BIN%/*}"
+for dir in "$NODE_DIR" "$HOME/.pi/agent/bin" "$HOME/.local/bin"; do
+  if [ -n "$dir" ] && [ -d "$dir" ]; then
+    case ":${PATH:-}:" in
+      *":$dir:"*) ;;
+      *) PATH="$dir${PATH:+:$PATH}" ;;
+    esac
+  fi
+done
+export PATH
 exec "$NODE_BIN" /opt/pi-session-sync/dist/cli/run-helper.js "$@"
