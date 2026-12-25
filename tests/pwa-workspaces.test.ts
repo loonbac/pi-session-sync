@@ -404,3 +404,35 @@ test("slow hold con el HoldButton copiado de evilbuttons (2.5 s, relleno y knock
     "el relleno arranca en el borde de la fila sin radio propio"
   );
 });
+
+test("WorkspacesSection hands the workspace to onStarted and removes the layout-jumping starting text", () => {
+  const section = source("components/WorkspacesSection.tsx");
+  assert.match(
+    section,
+    /onStarted:\s*\(sessionId:\s*string,\s*workspace\?:\s*Workspace\)\s*=>\s*void/,
+    "onStarted recibe también el workspace para la sesión optimista"
+  );
+  assert.match(
+    section,
+    /onStarted\(result\.sessionId,\s*workspace\)/,
+    "pasa el workspace elegido al arrancar"
+  );
+  assert.doesNotMatch(section, /Iniciando sesión…/, "sin línea que aparezca y desaparezca saltando el layout");
+  assert.match(section, /anim-plus-starting/, "el icono + anima mientras arranca la sesión");
+});
+
+test("main.tsx creates an optimistic starting session immediately and hands off seamlessly", () => {
+  const main = source("main.tsx");
+  assert.match(main, /startingSessions/, "mantiene sesiones optimistas en arranque");
+  assert.match(main, /activity:\s*"starting"/, "la sesión optimista arranca con actividad starting");
+  assert.match(main, /conectando…/, "la fila muestra conectando… mientras pi arranca");
+  assert.match(main, /setSelectedId\(sessionId\)/, "abre el chat al instante sin esperar al publish");
+  assert.match(main, /la sesión no llegó a conectarse con pi — intenta de nuevo/, "timeout de seguridad con mensaje claro");
+  assert.match(main, /30_000/, "el timeout de seguridad es de 30 segundos");
+  assert.match(
+    main,
+    /Object\.values\(startingSessions\)\.filter\(\(pending\) => !sessions\.some\(\(live\) => live\.sessionId === pending\.sessionId\)\)/,
+    "fusiona optimistas con vivas sin duplicar por sessionId"
+  );
+  assert.match(main, /onStarted=\{\(sessionId,\s*workspace\)\s*=>/, "usa el workspace recibido en onStarted");
+});

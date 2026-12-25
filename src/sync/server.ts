@@ -944,11 +944,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       }
       const sessionsDir = options.sessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
       const sinceParam = query.get("since") ?? undefined;
-      const entries = readThreadEntries(sessionsDir, sessionId, sinceParam);
-      if (!entries) {
+      // Pi no escribe el .jsonl hasta el primer mensaje: una sesión viva o
+      // gestionada sin transcript todavía es un hilo vacío, nunca un 404.
+      const isKnownLive =
+        registry.has(sessionId) ||
+        Boolean(options.sessionManager?.list().some((session) => session.sessionId === sessionId));
+      const readEntries = readThreadEntries(sessionsDir, sessionId, sinceParam);
+      if (!readEntries && !isKnownLive) {
         res.writeHead(404).end("Not Found");
         return;
       }
+      const entries = readEntries ?? [];
       const partial = registry.getLivePartial?.(sessionId);
       if (partial && partial.text) {
         const session = registry.aggregate().sessions.find((s) => s.sessionId === sessionId);
