@@ -20,6 +20,7 @@ import {
  * lista los workspaces del daemon, arranca sesión nueva con «Nueva sesión»
  * y ofrece «Reanudar» con las sesiones previas del workspace.
  */
+const HOLD_DELAY_MS = 700;
 const HOLD_MS = 2500;
 const RESET_AFTER_MS = 1400;
 const HOLD_LABEL = "Mantén presionado…";
@@ -243,6 +244,7 @@ export default function WorkspacesSection({
                     </span>
                   }
                   key={`hold:${workspace.id}:${resetKeys[workspace.id] ?? 0}`}
+                  holdDelay={HOLD_DELAY_MS}
                   duration={HOLD_MS}
                   resetAfter={RESET_AFTER_MS}
                   label={workspace.name}

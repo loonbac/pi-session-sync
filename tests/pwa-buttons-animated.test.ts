@@ -60,10 +60,18 @@ const INJECT = `
   await wait(200);
 
   const hold = document.querySelector('button[aria-label="Workspace port"]');
+  let early = null;
   let progress = null;
   if (hold) {
     hold.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
-    await wait(400);
+    await wait(300);
+    const earlyFill = hold.querySelector(':scope > span[aria-hidden]');
+    early = {
+      state: hold.getAttribute("data-state") || "",
+      width: earlyFill ? earlyFill.getBoundingClientRect().width : 0,
+      label: (hold.textContent || "").trim().slice(0, 60)
+    };
+    await wait(650);
     const fill = hold.querySelector(':scope > span[aria-hidden]');
     progress = {
       present: hold.getAttribute("data-state") === "holding",
@@ -78,7 +86,7 @@ const INJECT = `
 
   const out = document.createElement("pre");
   out.id = "probe-output";
-  out.textContent = JSON.stringify({ list, picker, progress });
+  out.textContent = JSON.stringify({ list, picker, early, progress });
   document.body ? document.body.appendChild(out) : null;
 })();
 </script>`;
@@ -91,6 +99,11 @@ interface ButtonReport {
 interface Probe {
   list: ButtonReport[];
   picker: ButtonReport[];
+  early: {
+    state: string;
+    width: number;
+    label: string;
+  } | null;
   progress: {
     present: boolean;
     animation: string;
@@ -147,10 +160,17 @@ test("every button of the workspace picker is animated", async () => {
   assert.deepEqual(still, [], `botones sin animación en el selector: ${JSON.stringify(still)}`);
 });
 
-test("holding a workspace starts the HoldButton fill (holding state, red overlay, growing width)", async () => {
+test("holding a workspace waits for the hold delay before starting the HoldButton fill", async () => {
   const probe = await measure();
-  assert.ok(probe.progress, "el workspace port está en la lista");
-  assert.equal(probe.progress.present, true, "el botón entra en estado holding al mantener presionado");
+  assert.ok(probe.early, "el workspace port está en la lista");
+  assert.notEqual(
+    probe.early.state,
+    "holding",
+    "un toque breve (300 ms) todavía no entra en estado holding ni intenta borrar"
+  );
+  assert.equal(probe.early.width, 0, "el relleno rojo no arranca durante la espera mínima");
+  assert.ok(probe.progress, "el workspace port sigue montado tras pasar el umbral");
+  assert.equal(probe.progress.present, true, "el botón entra en estado holding tras mantener el mínimo");
   assert.equal(probe.progress.origin, "holding");
   assert.match(probe.progress.animation, /oklch\(0\.4815 0\.1571 25\)|rgb\(220, 38, 38\)/, "el relleno es rojo");
   assert.equal(probe.progress.hasFill, true, "el relleno knockout está montado");

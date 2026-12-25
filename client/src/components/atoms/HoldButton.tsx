@@ -14,10 +14,12 @@ import { cn } from "../../lib/cn";
 /** How long the fill takes to drain after an early release. */
 const DRAIN_MS = 260;
 
-type HoldState = "idle" | "holding" | "success";
+type HoldState = "idle" | "arming" | "holding" | "success";
 
 export interface HoldButtonProps
   extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onAbort"> {
+  /** Minimum milliseconds to hold before entering the deleting/fill state. */
+  holdDelay?: number;
   /** Time in milliseconds the user must hold before the action fires. */
   duration?: number;
   /** Label shown while idle. */
@@ -55,6 +57,7 @@ const CheckIcon = () => (
 export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
   (
     {
+      holdDelay = 0,
       duration = 1500,
       label = "Hold to delete",
       holdingLabel = "Keep holding…",
@@ -72,15 +75,29 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
     ref
   ) => {
     const [state, setState] = React.useState<HoldState>("idle");
+    const stateRef = React.useRef<HoldState>("idle");
 
     const buttonRef = React.useRef<HTMLButtonElement | null>(null);
     const fillRef = React.useRef<HTMLSpanElement | null>(null);
     const rafRef = React.useRef<number | null>(null);
+    const armTimeoutRef = React.useRef<number | null>(null);
     const startRef = React.useRef(0);
     const progressRef = React.useRef(0);
     const drainFromRef = React.useRef(0);
     const shakeRef = React.useRef<Animation | null>(null);
     const resetTimeoutRef = React.useRef<number | null>(null);
+
+    const transition = (next: HoldState) => {
+      stateRef.current = next;
+      setState(next);
+    };
+
+    const clearArmTimer = () => {
+      if (armTimeoutRef.current !== null) {
+        window.clearTimeout(armTimeoutRef.current);
+        armTimeoutRef.current = null;
+      }
+    };
 
     const setButtonRef = (node: HTMLButtonElement | null) => {
       buttonRef.current = node;
@@ -90,6 +107,9 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
 
     React.useEffect(() => {
       return () => {
+        if (armTimeoutRef.current !== null) {
+          window.clearTimeout(armTimeoutRef.current);
+        }
         if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
         if (resetTimeoutRef.current !== null) {
           window.clearTimeout(resetTimeoutRef.current);
@@ -113,14 +133,15 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
     };
 
     const complete = () => {
+      clearArmTimer();
       stopLoop();
       setFill(1, false);
-      setState("success");
+      transition("success");
       onConfirm?.();
       if (resetAfter > 0) {
         resetTimeoutRef.current = window.setTimeout(() => {
           setFill(0, true);
-          setState("idle");
+          transition("idle");
         }, resetAfter);
       }
     };
@@ -139,12 +160,16 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
       rafRef.current = requestAnimationFrame(tick);
     };
 
-    const startHold = () => {
-      if (disabled || state !== "idle") return;
+    const beginHold = () => {
+      clearArmTimer();
+      if (disabled) {
+        transition("idle");
+        return;
+      }
       if (resetTimeoutRef.current !== null) {
         window.clearTimeout(resetTimeoutRef.current);
       }
-      setState("holding");
+      transition("holding");
       startRef.current = performance.now();
       const fill = fillRef.current;
       const track = fill?.parentElement?.clientWidth;
@@ -155,11 +180,29 @@ export const HoldButton = React.forwardRef<HTMLButtonElement, HoldButtonProps>(
       rafRef.current = requestAnimationFrame(tick);
     };
 
+    const startHold = () => {
+      if (disabled || stateRef.current !== "idle") return;
+      if (holdDelay > 0) {
+        transition("arming");
+        armTimeoutRef.current = window.setTimeout(() => {
+          if (stateRef.current !== "arming") return;
+          beginHold();
+        }, holdDelay);
+        return;
+      }
+      beginHold();
+    };
+
     const cancelHold = () => {
-      if (state !== "holding") return;
+      if (stateRef.current === "arming") {
+        clearArmTimer();
+        transition("idle");
+        return;
+      }
+      if (stateRef.current !== "holding") return;
       stopLoop();
       const reached = progressRef.current;
-      setState("idle");
+      transition("idle");
       setFill(0, true);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         onAbort?.(reached);
