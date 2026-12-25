@@ -101,12 +101,11 @@ interface Probe {
   } | null;
 }
 
-let harness: Awaited<ReturnType<typeof serveShell>> | null = null;
 let cached: Probe | null = null;
 
 async function measure(): Promise<Probe> {
   if (cached) return cached;
-  harness = await serveShell(
+  const harness = await serveShell(
     (path) =>
       path === "/sessions"
         ? { status: 200, body: { sessions: [SESSION], subagents: 0 } }
@@ -126,14 +125,14 @@ async function measure(): Promise<Probe> {
         : null,
     INJECT
   );
-  const dom = await openApp({ base: harness.base, query: "" });
-  cached = probeOutput<Probe>(dom);
-  return cached;
+  try {
+    const dom = await openApp({ base: harness.base, query: "" });
+    cached = probeOutput<Probe>(dom);
+    return cached;
+  } finally {
+    await harness.close();
+  }
 }
-
-test.after(async () => {
-  await harness?.close();
-});
 
 test("every button rendered in the list view is animated", async () => {
   const probe = await measure();
