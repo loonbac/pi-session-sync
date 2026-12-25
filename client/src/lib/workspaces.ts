@@ -4,13 +4,63 @@
  * normalización de respuestas. La lógica de red vive en los componentes.
  */
 
-import { workspaceNameFromPath } from "./folders";
+import { normalizeFolderPath, workspaceNameFromPath } from "./folders";
 
 export interface Workspace {
   id: string;
   name: string;
   path: string;
   createdAt: number;
+}
+
+export interface WorkspaceWithSessions<T> {
+  workspace: Workspace;
+  sessions: T[];
+}
+
+/**
+ * Normaliza la ruta de un workspace o de una sesión para compararlas por
+ * igualdad exacta: recorta espacios y quita barras finales sobrantes,
+ * conservando la raíz `/`. Comparte la regla con `normalizeFolderPath`.
+ */
+export function normalizeWorkspacePath(path: string | null | undefined): string {
+  return normalizeFolderPath(path ?? "");
+}
+
+/**
+ * Reparte las sesiones activas entre los workspaces registrados y las que
+ * no pertenecen a ninguno. Una sesión cae en el workspace cuya ruta
+ * normalizada coincide con su `cwd`; dentro del workspace se ordenan por
+ * `startedAt` ascendente (con `sessionId` como desempate), la misma
+ * convención del rail. Las sesiones que no coinciden se devuelven en
+ * `unmatched` para que sigan pintándose agrupadas por proyecto.
+ */
+export function partitionSessionsByWorkspaces<T extends { sessionId: string; cwd?: string; startedAt?: number }>(
+  workspaces: readonly Workspace[],
+  sessions: readonly T[]
+): { byWorkspace: WorkspaceWithSessions<T>[]; unmatched: T[] } {
+  const roots = workspaces.map((workspace) => normalizeWorkspacePath(workspace.path));
+  const buckets = new Map<string, T[]>();
+  for (const root of roots) {
+    if (root && !buckets.has(root)) buckets.set(root, []);
+  }
+  const unmatched: T[] = [];
+  for (const session of sessions) {
+    const key = normalizeWorkspacePath(session.cwd);
+    const bucket = key ? buckets.get(key) : undefined;
+    if (bucket) bucket.push(session);
+    else unmatched.push(session);
+  }
+  const byWorkspace = workspaces.map((workspace, index) => ({
+    workspace,
+    sessions: [...(buckets.get(roots[index]) ?? [])].sort((left, right) => {
+      const leftAt = Number(left.startedAt) || 0;
+      const rightAt = Number(right.startedAt) || 0;
+      if (leftAt !== rightAt) return leftAt - rightAt;
+      return String(left.sessionId).localeCompare(String(right.sessionId));
+    })
+  }));
+  return { byWorkspace, unmatched };
 }
 
 export interface WorkspaceSession {
