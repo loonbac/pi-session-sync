@@ -71,6 +71,13 @@ interface Aggregate {
   subagents: number;
 }
 
+interface StartingSession extends SessionSnapshot {
+  createdAtMs: number;
+}
+
+const STARTING_TIMEOUT_MS = 30_000;
+const STARTING_TIMEOUT_ERROR = "la sesión no llegó a conectarse con pi — intenta de nuevo";
+
 /**
  * Device token: ?token= wins and is remembered, stored token otherwise.
  * Same contract as the vanilla shell, so both clients share devices.
@@ -134,7 +141,7 @@ function toRow(session: SessionSnapshot, botColor?: string): TaskRow {
   return {
     key: session.sessionId,
     label: sessionLabel(session),
-    amount: timeAgo(session.startedAt) || stateLabel,
+    amount: session.activity === "starting" ? "conectando…" : timeAgo(session.startedAt) || stateLabel,
     ...(botState ? { botState, ...(botColor ? { botColor } : {}) } : {}),
     status:
       session.approvals.length > 0
@@ -194,6 +201,10 @@ function App() {
   const isAuthenticated = authState.kind === "authenticated";
   const token = authState.kind === "authenticated" && authState.mode === "token" ? authState.token : "";
   const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
+  const [startingSessions, setStartingSessions] = useState<Record<string, StartingSession>>({});
+  const startTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const liveSessionIdsRef = useRef<Set<string>>(new Set());
+  liveSessionIdsRef.current = new Set(sessions.map((session) => session.sessionId));
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [subagentCount, setSubagentCount] = useState(0);
@@ -212,7 +223,6 @@ function App() {
     }
   });
   const selectedIdRef = useRef<string | null>(selectedId);
-  const pendingSelectRef = useRef<string | null>(null);
   const prevSessionsRef = useRef<Map<string, SessionNotificationMemory> | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -440,18 +450,31 @@ function App() {
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
-    const pending = pendingSelectRef.current;
-    if (pending && pending === selectedId) pendingSelectRef.current = null;
   }, [selectedId]);
 
   useEffect(() => {
-    const pending = pendingSelectRef.current;
-    if (!pending) return;
-    const match = sessions.some((session) => session.sessionId === pending);
-    if (!match) return;
-    pendingSelectRef.current = null;
-    setSelectedId(pending);
+    const liveIds = new Set(sessions.map((session) => session.sessionId));
+    for (const id of Object.keys(startTimersRef.current)) {
+      if (liveIds.has(id)) {
+        clearTimeout(startTimersRef.current[id]);
+        delete startTimersRef.current[id];
+      }
+    }
+    setStartingSessions((current) => {
+      const staleIds = Object.keys(current).filter((id) => liveIds.has(id));
+      if (staleIds.length === 0) return current;
+      const next = { ...current };
+      for (const id of staleIds) delete next[id];
+      return next;
+    });
   }, [sessions]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of Object.values(startTimersRef.current)) clearTimeout(timer);
+      startTimersRef.current = {};
+    };
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -675,7 +698,7 @@ function App() {
       break;
   }
 
-  const allSessions = sessions;
+  const allSessions: SessionSnapshot[] = [...sessions, ...Object.values(startingSessions).filter((pending) => !sessions.some((live) => live.sessionId === pending.sessionId))];
   const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
 
   if (selected && isNarrow) {
@@ -828,8 +851,34 @@ function App() {
             selectedId={selectedId}
             onSelectSession={setSelectedId}
             query={query}
-            onStarted={(sessionId) => {
-              pendingSelectRef.current = sessionId;
+            onStarted={(sessionId, workspace) => {
+              const pending: StartingSession = {
+                sessionId,
+                name: workspace?.name || sessionId,
+                cwd: workspace?.path || "",
+                provider: "",
+                model: "",
+                activity: "starting",
+                startedAt: Math.floor(Date.now() / 1000),
+                approvals: [],
+                source: "published",
+                createdAtMs: Date.now()
+              };
+              setStartingSessions((current) => ({ ...current, [sessionId]: pending }));
+              const previousTimer = startTimersRef.current[sessionId];
+              if (previousTimer) clearTimeout(previousTimer);
+              startTimersRef.current[sessionId] = setTimeout(() => {
+                delete startTimersRef.current[sessionId];
+                if (liveSessionIdsRef.current.has(sessionId)) return;
+                setStartingSessions((current) => {
+                  if (!(sessionId in current)) return current;
+                  const next = { ...current };
+                  delete next[sessionId];
+                  return next;
+                });
+                setError(STARTING_TIMEOUT_ERROR);
+              }, STARTING_TIMEOUT_MS);
+              setSelectedId(sessionId);
               void refresh();
             }}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}

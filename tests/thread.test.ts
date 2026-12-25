@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
+import type { SessionManager } from "../src/sync/session-manager.js";
 import { readThreadEntries } from "../src/sync/thread.js";
 
 const TOKEN = "device-token-for-tests";
@@ -24,7 +25,8 @@ function fixtureTranscript(dir: string): void {
 }
 
 async function withThreadServer(
-  run: (context: { base: string; registry: ReturnType<typeof createSessionRegistry>; sessionsDir: string }) => Promise<void>
+  run: (context: { base: string; registry: ReturnType<typeof createSessionRegistry>; sessionsDir: string }) => Promise<void>,
+  extra?: { sessionManager?: SessionManager }
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "pi-sync-thread-"));
   try {
@@ -34,7 +36,8 @@ async function withThreadServer(
       registry,
       token: TOKEN,
       subagentCount: () => 0,
-      sessionsDir: dir
+      sessionsDir: dir,
+      ...(extra?.sessionManager ? { sessionManager: extra.sessionManager } : {})
     });
     await new Promise<void>((resolve, reject) => {
       server.once("listening", () => resolve());
@@ -80,6 +83,80 @@ test("an unknown session is a 404, never an invented thread", async () => {
   await withThreadServer(async ({ base }) => {
     const { status } = await get(base, "/thread?sessionId=no-existe", TOKEN);
     assert.equal(status, 404);
+  });
+});
+
+test("a published live session with no transcript yet answers 200 with an empty thread, never 404", async () => {
+  await withThreadServer(async ({ base }) => {
+    const published = await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        app: "pi-session-sync",
+        sessionId: "live-sin-transcript",
+        name: "nueva",
+        cwd: "/tmp/nueva",
+        provider: "demo",
+        model: "demo",
+        activity: "idle",
+        startedAt: 1792193670,
+        approvals: []
+      })
+    });
+    assert.equal(published.status, 204, "la sesión se publica en el registro");
+
+    const { status, body } = await get(base, "/thread?sessionId=live-sin-transcript", TOKEN);
+    assert.equal(status, 200, "una sesión viva sin .jsonl todavía no es un 404");
+    assert.deepEqual(body, { entries: [], todos: [] });
+  });
+});
+
+test("a managed session that is still starting with no transcript answers 200 with an empty thread", async () => {
+  const manager: SessionManager = {
+    start: async () => {
+      throw new Error("no se usa en esta prueba");
+    },
+    stop: async () => {},
+    stopAll: async () => {},
+    list: () => [{ sessionId: "starting-managed-1", workspaceId: "w1", path: "/tmp/w1", startedAt: 1 }]
+  };
+  await withThreadServer(
+    async ({ base }) => {
+      const { status, body } = await get(base, "/thread?sessionId=starting-managed-1", TOKEN);
+      assert.equal(status, 200, "la sesión en arranque responde 200 vacío en vez de 404");
+      assert.deepEqual(body, { entries: [], todos: [] });
+    },
+    { sessionManager: manager }
+  );
+});
+
+test("a live session without transcript still carries its live partial", async () => {
+  await withThreadServer(async ({ base }) => {
+    const published = await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        app: "pi-session-sync",
+        sessionId: "live-parcial-only",
+        name: "demo",
+        cwd: "/tmp",
+        provider: "demo",
+        model: "demo",
+        activity: "thinking",
+        startedAt: 1792193670,
+        approvals: [],
+        livePartial: { text: "hola en vivo", updatedAtMs: 1792193675000 }
+      })
+    });
+    assert.equal(published.status, 204);
+
+    const { status, body } = await get(base, "/thread?sessionId=live-parcial-only", TOKEN);
+    assert.equal(status, 200);
+    const entries = (body as { entries: Array<{ id: string; partial?: boolean; text: string }> }).entries;
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].id, "live-live-parcial-only");
+    assert.equal(entries[0].text, "hola en vivo");
+    assert.equal(entries[0].partial, true);
   });
 });
 
