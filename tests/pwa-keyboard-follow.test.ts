@@ -1,18 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { findProbeBrowser } from "./helpers/app-probe.js";
 
 // Geometry proof for the keyboard-follow fix: scrolling the padded port to
 // max reveals the last message above a simulated 300px keyboard, while
 // scrolling a spacer that precedes the padding leaves it hidden. Technique
-// from the read-only audit probe; headless Chromium is spec-level scroll
-// geometry, which WebKit matches.
-const chromium = spawnSync("sh", ["-c", "command -v chromium || command -v chromium-browser"])
-  .stdout.toString()
-  .trim();
+// from the read-only audit probe; headless Chromium/Helium is spec-level
+// scroll geometry, which WebKit matches.
+const browser = findProbeBrowser();
 
 function probe(scrollLastMessage: boolean): number {
   const dir = mkdtempSync(join(tmpdir(), "kb-follow-"));
@@ -31,7 +30,7 @@ ${scroller}document.title="RESULT:"+Math.round(m[m.length-1].getBoundingClientRe
   writeFileSync(file, html);
   try {
     const dom = execFileSync(
-      chromium,
+      browser,
       ["--headless=new", "--disable-gpu", "--no-sandbox", "--window-size=390,800", "--virtual-time-budget=2000", "--dump-dom", `file://${file}`],
       { timeout: 30000 }
     ).toString();
@@ -41,13 +40,13 @@ ${scroller}document.title="RESULT:"+Math.round(m[m.length-1].getBoundingClientRe
   }
 }
 
-test("the padded port scrolled to max reveals the last message", { skip: chromium ? false : "chromium not available" }, () => {
+test("the padded port scrolled to max reveals the last message", { skip: browser ? false : "compatible browser not available" }, () => {
   const bottom = probe(true);
   assert.ok(Number.isFinite(bottom), "el probe midió algo");
   assert.ok(bottom <= 500, `el último mensaje queda sobre el teclado, bottom=${bottom}`);
 });
 
-test("a spacer scroll leaves the padding (and the message) hidden", { skip: chromium ? false : "chromium not available" }, () => {
+test("a spacer scroll leaves the padding (and the message) hidden", { skip: browser ? false : "compatible browser not available" }, () => {
   const bottom = probe(false);
   assert.ok(Number.isFinite(bottom), "el probe midió algo");
   assert.ok(bottom > 500, `así se veía el bug: bottom=${bottom}`);

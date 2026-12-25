@@ -1,22 +1,51 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
-import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
-import { execFile, spawnSync } from "node:child_process";
+import { accessSync, constants, existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
-import { join, dirname, extname, normalize } from "node:path";
+import { delimiter, join, dirname, extname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Harness compartido para mirar la app REAL que se sirve: el shell desplegado
 // en pwa/ más las rutas de API que decidamos. Existe para que las pruebas de
 // comportamiento (la puerta del token, el diseño de esa pantalla) no tengan
-// cada una su propio servidor y sus propios flags de Chromium.
+// cada una su propio servidor y sus propios flags de navegador.
 
 const pwaDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "pwa");
 
-const chromium = spawnSync("sh", ["-c", "command -v chromium || command -v chromium-browser"])
-  .stdout.toString()
-  .trim();
+const BROWSER_CANDIDATES = [
+  "helium",
+  "chromium",
+  "chromium-browser",
+  "google-chrome",
+  "google-chrome-stable"
+] as const;
+
+function isExecutableFile(candidate: string): boolean {
+  try {
+    accessSync(candidate, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function findProbeBrowser(
+  pathEnv = process.env.PATH ?? "",
+  isExecutable: (candidate: string) => boolean = isExecutableFile
+): string {
+  const dirs = pathEnv.split(delimiter).filter(Boolean);
+  for (const name of BROWSER_CANDIDATES) {
+    for (const dir of dirs) {
+      const candidate = join(dir, name);
+      if (isExecutable(candidate)) return candidate;
+    }
+  }
+  return "";
+}
+
+const probeBrowser = findProbeBrowser();
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -88,11 +117,16 @@ export async function serveShell(
  * respuesta que Node ya no puede dar. Ese cuelgue no es un fallo del producto.
  */
 export async function openApp(options: { base: string; query?: string; timeoutMs?: number }): Promise<string> {
+  if (!probeBrowser) {
+    throw new Error(
+      "el probe no encontró un navegador compatible en PATH (helium, chromium, chromium-browser o google-chrome)"
+    );
+  }
   // El perfil va en /tmp, nunca dentro del repo: es un desecho de la prueba.
   const profile = mkdtempSync(join(tmpdir(), "app-probe-"));
   try {
     const { stdout } = await run(
-      chromium,
+      probeBrowser,
       [
         "--headless=new",
         "--disable-gpu",
@@ -108,11 +142,11 @@ export async function openApp(options: { base: string; query?: string; timeoutMs
     );
     return stdout;
   } catch (caught) {
-    // Si Chromium alcanzó a pintar algo, ese DOM es la evidencia que sirve.
+    // Si el navegador alcanzó a pintar algo, ese DOM es la evidencia que sirve.
     const partial = (caught as { stdout?: string }).stdout;
     if (partial && partial.trim().length > 0) return partial;
     const first = String((caught as Error).message ?? caught).split("\n")[0];
-    throw new Error(`el probe no devolvió DOM (Chromium colgado o sin arrancar): ${first}`);
+    throw new Error(`el probe no devolvió DOM (navegador colgado o sin arrancar): ${first}`);
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }

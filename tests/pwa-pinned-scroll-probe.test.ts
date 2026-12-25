@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findProbeBrowser } from "./helpers/app-probe.js";
 
-// Geometría real del pin del scroll, medida en Chromium.
+// Geometría real del pin del scroll, medida en un navegador Chromium/Helium.
 // Lecciones comprobadas en geometría de layout real:
 //  1) Un ResizeObserver sobre un centinela de altura 0 o sobre un nodo flex
 //     interno no dispara cuando nuevos mensajes crecen por encima, porque
@@ -16,9 +17,7 @@ import { fileURLToPath } from "node:url";
 //  3) Si el usuario scrollea hacia arriba, el pin se suelta inmediatamente y
 //     el crecimiento posterior NO debe forzar el scroll hacia abajo. Al volver
 //     al fondo dentro del umbral (32px), el pin se reengancha.
-const chromium = spawnSync("sh", ["-c", "command -v chromium || command -v chromium-browser"])
-  .stdout.toString()
-  .trim();
+const browser = findProbeBrowser();
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -107,7 +106,7 @@ document.title = "RESULT:" + JSON.stringify({ stage1_pinned, stage2_scrollAway, 
   writeFileSync(file, html);
   try {
     const dom = execFileSync(
-      chromium,
+      browser,
       ["--headless=new", "--disable-gpu", "--no-sandbox", "--window-size=390,800", "--virtual-time-budget=2000", "--dump-dom", `file://${file}`],
       { timeout: 30000 }
     ).toString();
@@ -122,7 +121,7 @@ document.title = "RESULT:" + JSON.stringify({ stage1_pinned, stage2_scrollAway, 
 
 test(
   "content that keeps growing after initial scroll stays pinned to bottom when user is at bottom",
-  { skip: chromium ? false : "chromium not available" },
+  { skip: browser ? false : "compatible browser not available" },
   () => {
     const report = runProbe();
     assert.ok(
@@ -139,7 +138,7 @@ test(
 
 test(
   "content that keeps growing is NOT forced down once the user scrolls away",
-  { skip: chromium ? false : "chromium not available" },
+  { skip: browser ? false : "compatible browser not available" },
   () => {
     const report = runProbe();
     assert.equal(report.stage2_scrollAway.scrollBefore, 0, "el usuario se scrolleó arriba");
@@ -158,7 +157,7 @@ test(
 
 test(
   "re-engages pinning when user scrolls back to bottom",
-  { skip: chromium ? false : "chromium not available" },
+  { skip: browser ? false : "compatible browser not available" },
   () => {
     const report = runProbe();
     assert.ok(
@@ -171,7 +170,7 @@ test(
 
 test(
   "entering a conversation scrolls immediately to bottom instead of staying at top",
-  { skip: chromium ? false : "chromium not available" },
+  { skip: browser ? false : "compatible browser not available" },
   () => {
     const dir = mkdtempSync(join(tmpdir(), "open-probe-"));
     const file = join(dir, "p.html");
@@ -202,7 +201,7 @@ requestAnimationFrame(() => {
     writeFileSync(file, html);
     try {
       const dom = execFileSync(
-        chromium,
+        browser,
         [
           "--headless=new",
           "--disable-gpu",
