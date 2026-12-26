@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type {
   ProviderQuotaState,
   QuotaBucket,
@@ -10,6 +13,7 @@ import type {
 } from "../shared/types.js";
 
 const DEFAULT_TIMEOUT_MS = 25_000;
+const DEFAULT_HTTP_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_STDOUT_BYTES = 1_048_576;
 const MAX_STDERR_BYTES = 65_536;
 const DEFAULT_MIN_COOLDOWN_MS = 60_000;
@@ -17,19 +21,33 @@ const DEFAULT_BASE_INTERVAL_MS = 180_000;
 const DEFAULT_JITTER_MS = 10_000;
 const DEFAULT_POST_TURN_DEBOUNCE_MS = 12_000;
 const DEFAULT_BACKOFF_MS: readonly number[] = [120_000, 300_000, 900_000];
+const OPENCODE_GO_USAGE_ENDPOINT = "https://opencode.ai/zen/go/v1/usage";
 
 const ACTIVE_ACTIVITIES: ReadonlySet<SessionActivity> = new Set(["thinking", "tooling", "editing"]);
+const WINDOW_ORDER: Readonly<Record<QuotaWindow, number>> = {
+  monthly: 0,
+  weekly: 1,
+  "5h": 2
+};
 
 export type QuotaUsageRunner = (signal: { timeoutMs: number; maxStdoutBytes: number }) => Promise<string>;
 
 export interface QuotaTrackerOptions {
-  /** Path or name of the `agy` binary used by the default subprocess runner. */
+  /** Path or name of the `agy` binary used by the default Antigravity subprocess runner. */
   agyBin?: string;
   /** Optional custom runner returning raw stdout JSON from `agy /usage` (used by tests). */
   runner?: QuotaUsageRunner;
+  /** Optional custom runner returning raw JSON from `GET /zen/go/v1/usage` (used by tests). */
+  opencodeRunner?: QuotaUsageRunner;
+  /** Optional override path to Pi's `auth.json` for OpenCode Go lookup (used by tests). */
+  opencodeAuthPath?: string;
+  /** Optional explicit OpenCode Go API key override (defaults to `PI_SYNC_OPENCODE_GO_KEY`, then `auth.json`). */
+  opencodeApiKey?: string;
+  /** Optional fetch implementation for OpenCode Go HTTP requests (used by tests). */
+  opencodeFetch?: typeof fetch;
   /** Hard subprocess timeout in milliseconds. Defaults to 25s. */
   timeoutMs?: number;
-  /** Maximum stdout bytes accepted from `agy`. Defaults to 1 MiB. */
+  /** Maximum stdout/response bytes accepted from a usage source. Defaults to 1 MiB. */
   maxStdoutBytes?: number;
   /** Minimum delay between successful fetches in milliseconds (also bounds manual refresh). Defaults to 60s. */
   minCooldownMs?: number;
@@ -37,7 +55,7 @@ export interface QuotaTrackerOptions {
   baseIntervalMs?: number;
   /** Symmetric jitter (+/- ms) applied around `baseIntervalMs`. Defaults to 10s. */
   jitterMs?: number;
-  /** Debounce delay after an Antigravity session finishes a turn (`active -> idle`). Defaults to 12s. */
+  /** Debounce delay after a matching session finishes a turn (`active -> idle`). Defaults to 12s. */
   postTurnDebounceMs?: number;
   /** Exponential failure backoff schedule in milliseconds. Defaults to [2m, 5m, 15m]. */
   backoffMs?: readonly number[];
@@ -77,7 +95,7 @@ function normalizeGroupIdentity(rawName: string): { id: string; label: string } 
 }
 
 function parseWindow(raw: unknown): QuotaWindow | null {
-  if (raw === "weekly" || raw === "5h") return raw;
+  if (raw === "monthly" || raw === "weekly" || raw === "5h") return raw;
   return null;
 }
 
@@ -85,6 +103,10 @@ function clampFraction(value: number): number {
   if (value < 0) return 0;
   if (value > 1) return 1;
   return value;
+}
+
+function sortBuckets(buckets: QuotaBucket[]): void {
+  buckets.sort((a, b) => WINDOW_ORDER[a.window] - WINDOW_ORDER[b.window]);
 }
 
 /**
@@ -126,7 +148,7 @@ export function parseAgyUsage(rawJson: string): QuotaGroup[] {
     for (const rawBucket of rawGroup.buckets) {
       if (!isRecord(rawBucket)) continue;
       const window = parseWindow(rawBucket.window);
-      if (window === null) continue;
+      if (window === null || window === "monthly") continue;
       const rawFraction =
         typeof rawBucket.remaining_fraction === "number"
           ? rawBucket.remaining_fraction
@@ -152,7 +174,7 @@ export function parseAgyUsage(rawJson: string): QuotaGroup[] {
       });
     }
     if (buckets.length === 0) continue;
-    buckets.sort((a, b) => (a.window === b.window ? 0 : a.window === "weekly" ? -1 : 1));
+    sortBuckets(buckets);
     groups.push({ id, label, buckets });
   }
 
@@ -160,6 +182,95 @@ export function parseAgyUsage(rawJson: string): QuotaGroup[] {
     throw new Error("Invalid agy usage payload: no supported quota groups found");
   }
   return groups;
+}
+
+const OPENCODE_WINDOWS: ReadonlyArray<{
+  key: "monthly" | "weekly" | "rolling";
+  id: string;
+  name: string;
+  window: QuotaWindow;
+}> = [
+  { key: "monthly", id: "opencode-monthly", name: "Monthly Limit Remaining", window: "monthly" },
+  { key: "weekly", id: "opencode-weekly", name: "Weekly Limit Remaining", window: "weekly" },
+  { key: "rolling", id: "opencode-5h", name: "Five Hour Limit Remaining", window: "5h" }
+];
+
+/**
+ * Parses raw JSON emitted by `GET https://opencode.ai/zen/go/v1/usage`.
+ *
+ * OpenCode Go reports **used** percentages (0..100) and marks exhausted windows
+ * with `status: "rate-limited"` (0% remaining). Converts all windows to
+ * `remainingFraction` in [0, 1] ordered monthly -> weekly -> 5h.
+ */
+export function parseOpenCodeGoUsage(rawJson: string): QuotaGroup[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Invalid OpenCode Go usage JSON: ${message}`);
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.usage)) {
+    throw new Error("Invalid OpenCode Go usage payload: missing usage object");
+  }
+
+  const usage = parsed.usage;
+  const buckets: QuotaBucket[] = [];
+  for (const def of OPENCODE_WINDOWS) {
+    const raw = usage[def.key];
+    if (!isRecord(raw)) continue;
+    const rawReset = typeof raw.resetsAt === "string" && raw.resetsAt.trim() ? raw.resetsAt.trim() : undefined;
+    if (raw.status === "rate-limited") {
+      buckets.push({
+        id: def.id,
+        name: def.name,
+        window: def.window,
+        remainingFraction: 0,
+        ...(rawReset ? { resetTime: rawReset } : {})
+      });
+      continue;
+    }
+    if (raw.status !== "ok") continue;
+    const usedPercent = typeof raw.percent === "number" ? raw.percent : Number.NaN;
+    if (!Number.isFinite(usedPercent)) continue;
+    buckets.push({
+      id: def.id,
+      name: def.name,
+      window: def.window,
+      remainingFraction: clampFraction(1 - usedPercent / 100),
+      ...(rawReset ? { resetTime: rawReset } : {})
+    });
+  }
+
+  if (buckets.length === 0) {
+    throw new Error("Invalid OpenCode Go usage payload: no supported quota windows found");
+  }
+  sortBuckets(buckets);
+  return [{ id: "opencode-go", label: "OpenCode Go", buckets }];
+}
+
+/**
+ * Loads the OpenCode Go API key at runtime from `PI_SYNC_OPENCODE_GO_KEY` or
+ * Pi's `auth.json` (`opencode-go` entry). Never logs or throws credential values.
+ */
+export async function loadOpenCodeGoKey(
+  authPath = join(homedir(), ".pi", "agent", "auth.json"),
+  env: NodeJS.ProcessEnv = process.env
+): Promise<string | undefined> {
+  const fromEnv = env.PI_SYNC_OPENCODE_GO_KEY?.trim();
+  if (fromEnv) return fromEnv;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(authPath, "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) return undefined;
+  const entry = parsed["opencode-go"];
+  if (!isRecord(entry)) return undefined;
+  const raw = typeof entry.key === "string" ? entry.key : typeof entry.access === "string" ? entry.access : "";
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function killProcessGroup(pid: number | undefined, fallbackKill: () => void): void {
@@ -245,6 +356,36 @@ function runAgySubprocess(agyBin: string, timeoutMs: number, maxStdoutBytes: num
   });
 }
 
+async function fetchOpenCodeGoUsage(
+  getKey: () => Promise<string | undefined>,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+  maxBytes: number
+): Promise<string> {
+  const key = await getKey();
+  if (!key) {
+    throw new Error("OpenCode Go credential not configured");
+  }
+  const response = await fetchImpl(OPENCODE_GO_USAGE_ENDPOINT, {
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: "application/json"
+    },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (response.status === 401) {
+    throw new Error("OpenCode Go authorization rejected (HTTP 401)");
+  }
+  if (!response.ok) {
+    throw new Error(`OpenCode Go usage endpoint returned HTTP ${response.status}`);
+  }
+  const body = await response.text();
+  if (Buffer.byteLength(body, "utf8") > maxBytes) {
+    throw new Error(`OpenCode Go usage response exceeded ${maxBytes} bytes`);
+  }
+  return body;
+}
+
 function cloneGroups(groups: readonly QuotaGroup[]): QuotaGroup[] {
   return groups.map((group) => ({
     id: group.id,
@@ -288,10 +429,19 @@ function errorAfterFailure(prev: ProviderQuotaState, error: string, attemptedAt:
   }
 }
 
+interface ProviderQuotaSlot {
+  getState(): ProviderQuotaState;
+  refresh(): Promise<void>;
+  shouldRefreshOnSubscribe(): boolean;
+  observeSessions(sessions: readonly SessionSnapshot[], subscribed: boolean): void;
+  clearDebounce(): void;
+  dispose(): void;
+}
+
 /**
- * Tracks Antigravity quota with single-flight deduplication, cooldown,
- * exponential failure backoff, zero-subscriber idle pause, and debounced
- * post-turn refreshes.
+ * Tracks Antigravity and OpenCode Go quotas independently with single-flight
+ * deduplication, cooldown, exponential failure backoff, zero-subscriber idle
+ * pause, and debounced post-turn refreshes.
  */
 export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTracker {
   const agyBin = options.agyBin?.trim() || "agy";
@@ -306,26 +456,37 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
   const random = options.random ?? (() => Math.random());
   const setTimeoutFn = options.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
   const clearTimeoutFn = options.clearTimeoutFn ?? ((timer) => clearTimeout(timer));
-  const runner: QuotaUsageRunner =
-    options.runner ?? ((limits) => runAgySubprocess(agyBin, limits.timeoutMs, limits.maxStdoutBytes));
 
-  let state: ProviderQuotaState = { kind: "idle" };
+  const antigravityRunner: QuotaUsageRunner =
+    options.runner ?? ((limits) => runAgySubprocess(agyBin, limits.timeoutMs, limits.maxStdoutBytes));
+  const opencodeFetchImpl = options.opencodeFetch ?? fetch;
+  const opencodeKeyLoader = async (): Promise<string | undefined> => {
+    const explicit = options.opencodeApiKey?.trim();
+    if (explicit) return explicit;
+    return loadOpenCodeGoKey(options.opencodeAuthPath);
+  };
+  const opencodeRunner: QuotaUsageRunner =
+    options.opencodeRunner ??
+    ((limits) =>
+      fetchOpenCodeGoUsage(
+        opencodeKeyLoader,
+        opencodeFetchImpl,
+        Math.min(limits.timeoutMs, DEFAULT_HTTP_TIMEOUT_MS),
+        limits.maxStdoutBytes
+      ));
+
   let updatedAt = 0;
-  let consecutiveFailures = 0;
-  let nextEligibleAt = 0;
-  let inFlight: Promise<QuotaSnapshot> | null = null;
   let subscriberCount = 0;
   let periodicTimer: ReturnType<typeof setTimeout> | null = null;
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
   const listeners = new Set<(snapshot: QuotaSnapshot) => void>();
-  const lastActivityBySession = new Map<string, SessionActivity>();
 
   const buildSnapshot = (): QuotaSnapshot => ({
     updatedAt,
     providers: {
-      antigravity: cloneState(state)
+      antigravity: cloneState(antigravitySlot.getState()),
+      opencode: cloneState(opencodeSlot.getState())
     }
   });
 
@@ -340,6 +501,119 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     }
   };
 
+  const createSlot = (
+    runner: QuotaUsageRunner,
+    parse: (raw: string) => QuotaGroup[],
+    matchesProvider: (provider: string) => boolean
+  ): ProviderQuotaSlot => {
+    let state: ProviderQuotaState = { kind: "idle" };
+    let consecutiveFailures = 0;
+    let nextEligibleAt = 0;
+    let inFlight: Promise<void> | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const lastActivityBySession = new Map<string, SessionActivity>();
+
+    const clearDebounce = (): void => {
+      if (debounceTimer !== null) {
+        clearTimeoutFn(debounceTimer);
+        debounceTimer = null;
+      }
+    };
+
+    const refreshSlot = (): Promise<void> => {
+      if (disposed) return Promise.resolve();
+      if (inFlight !== null) return inFlight;
+      if (now() < nextEligibleAt) return Promise.resolve();
+
+      const promise = (async (): Promise<void> => {
+        try {
+          const raw = await runner({ timeoutMs, maxStdoutBytes });
+          const groups = parse(raw);
+          const fetchedAt = now();
+          state = { kind: "ok", fetchedAt, groups };
+          updatedAt = Math.max(updatedAt, fetchedAt);
+          consecutiveFailures = 0;
+          nextEligibleAt = fetchedAt + minCooldownMs;
+          emit();
+        } catch (error) {
+          const attemptedAt = now();
+          const message = error instanceof Error ? error.message : String(error);
+          const delayIndex = Math.min(consecutiveFailures, backoffMs.length - 1);
+          const delay = backoffMs[delayIndex] ?? DEFAULT_BACKOFF_MS[0];
+          consecutiveFailures += 1;
+          nextEligibleAt = attemptedAt + delay;
+          state = errorAfterFailure(state, message, attemptedAt);
+          updatedAt = Math.max(updatedAt, attemptedAt);
+          emit();
+        } finally {
+          inFlight = null;
+        }
+      })();
+
+      inFlight = promise;
+      return promise;
+    };
+
+    const scheduleDebounce = (): void => {
+      if (disposed || subscriberCount <= 0) return;
+      clearDebounce();
+      debounceTimer = setTimeoutFn(() => {
+        debounceTimer = null;
+        if (disposed || subscriberCount <= 0) return;
+        void refreshSlot();
+      }, postTurnDebounceMs);
+      if (typeof debounceTimer === "object" && debounceTimer !== null && "unref" in debounceTimer) {
+        debounceTimer.unref?.();
+      }
+    };
+
+    return {
+      getState: () => state,
+      refresh: refreshSlot,
+      shouldRefreshOnSubscribe: () => state.kind === "idle" || now() >= nextEligibleAt,
+      observeSessions: (sessions, subscribed) => {
+        if (disposed) return;
+        const seen = new Set<string>();
+        let shouldRefresh = false;
+
+        for (const session of sessions) {
+          if (!matchesProvider(session.provider)) continue;
+          seen.add(session.sessionId);
+          const prev = lastActivityBySession.get(session.sessionId);
+          lastActivityBySession.set(session.sessionId, session.activity);
+          if (prev !== undefined && ACTIVE_ACTIVITIES.has(prev) && session.activity === "idle") {
+            shouldRefresh = true;
+          }
+        }
+
+        for (const sessionId of lastActivityBySession.keys()) {
+          if (!seen.has(sessionId)) lastActivityBySession.delete(sessionId);
+        }
+
+        if (shouldRefresh && subscribed) {
+          scheduleDebounce();
+        }
+      },
+      clearDebounce,
+      dispose: () => {
+        clearDebounce();
+        lastActivityBySession.clear();
+      }
+    };
+  };
+
+  const antigravitySlot = createSlot(
+    antigravityRunner,
+    parseAgyUsage,
+    (provider) => /antigravity/i.test(provider)
+  );
+  const opencodeSlot = createSlot(
+    opencodeRunner,
+    parseOpenCodeGoUsage,
+    (provider) => /^opencode/i.test(provider)
+  );
+  const slots = [antigravitySlot, opencodeSlot];
+
   const clearPeriodicTimer = (): void => {
     if (periodicTimer !== null) {
       clearTimeoutFn(periodicTimer);
@@ -347,16 +621,15 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     }
   };
 
-  const clearDebounceTimer = (): void => {
-    if (debounceTimer !== null) {
-      clearTimeoutFn(debounceTimer);
-      debounceTimer = null;
-    }
-  };
-
   const nextPeriodicDelay = (): number => {
     const offset = jitterMs > 0 ? (random() * 2 - 1) * jitterMs : 0;
     return Math.max(1_000, Math.round(baseIntervalMs + offset));
+  };
+
+  const refresh = async (): Promise<QuotaSnapshot> => {
+    if (disposed) return buildSnapshot();
+    await Promise.all(slots.map((slot) => slot.refresh()));
+    return buildSnapshot();
   };
 
   const schedulePeriodic = (): void => {
@@ -374,66 +647,16 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     }
   };
 
-  const scheduleDebouncedRefresh = (): void => {
-    if (disposed || subscriberCount <= 0) return;
-    clearDebounceTimer();
-    debounceTimer = setTimeoutFn(() => {
-      debounceTimer = null;
-      if (disposed || subscriberCount <= 0) return;
-      void refresh();
-    }, postTurnDebounceMs);
-    if (typeof debounceTimer === "object" && debounceTimer !== null && "unref" in debounceTimer) {
-      debounceTimer.unref?.();
-    }
-  };
-
-  const refresh = (): Promise<QuotaSnapshot> => {
-    if (disposed) return Promise.resolve(buildSnapshot());
-    if (inFlight !== null) return inFlight;
-
-    const currentTime = now();
-    if (currentTime < nextEligibleAt) {
-      return Promise.resolve(buildSnapshot());
-    }
-
-    const promise = (async (): Promise<QuotaSnapshot> => {
-      try {
-        const raw = await runner({ timeoutMs, maxStdoutBytes });
-        const groups = parseAgyUsage(raw);
-        const fetchedAt = now();
-        state = { kind: "ok", fetchedAt, groups };
-        updatedAt = fetchedAt;
-        consecutiveFailures = 0;
-        nextEligibleAt = fetchedAt + minCooldownMs;
-        emit();
-      } catch (error) {
-        const attemptedAt = now();
-        const message = error instanceof Error ? error.message : String(error);
-        const delayIndex = Math.min(consecutiveFailures, backoffMs.length - 1);
-        const delay = backoffMs[delayIndex] ?? DEFAULT_BACKOFF_MS[0];
-        consecutiveFailures += 1;
-        nextEligibleAt = attemptedAt + delay;
-        state = errorAfterFailure(state, message, attemptedAt);
-        updatedAt = attemptedAt;
-        emit();
-      } finally {
-        inFlight = null;
-      }
-      return buildSnapshot();
-    })();
-
-    inFlight = promise;
-    return promise;
-  };
-
   const addSubscriber = (): void => {
     if (disposed) return;
     const wasIdle = subscriberCount === 0;
     subscriberCount += 1;
     if (wasIdle) {
       schedulePeriodic();
-      if (state.kind === "idle" || now() >= nextEligibleAt) {
-        void refresh();
+      for (const slot of slots) {
+        if (slot.shouldRefreshOnSubscribe()) {
+          void slot.refresh();
+        }
       }
     }
   };
@@ -443,32 +666,14 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     subscriberCount -= 1;
     if (subscriberCount === 0) {
       clearPeriodicTimer();
-      clearDebounceTimer();
+      for (const slot of slots) slot.clearDebounce();
     }
   };
 
   const observeSessions = (sessions: readonly SessionSnapshot[]): void => {
     if (disposed) return;
-    const seen = new Set<string>();
-    let shouldRefresh = false;
-
-    for (const session of sessions) {
-      if (!/antigravity/i.test(session.provider)) continue;
-      seen.add(session.sessionId);
-      const prev = lastActivityBySession.get(session.sessionId);
-      lastActivityBySession.set(session.sessionId, session.activity);
-      if (prev !== undefined && ACTIVE_ACTIVITIES.has(prev) && session.activity === "idle") {
-        shouldRefresh = true;
-      }
-    }
-
-    for (const sessionId of lastActivityBySession.keys()) {
-      if (!seen.has(sessionId)) lastActivityBySession.delete(sessionId);
-    }
-
-    if (shouldRefresh && subscriberCount > 0) {
-      scheduleDebouncedRefresh();
-    }
+    const subscribed = subscriberCount > 0;
+    for (const slot of slots) slot.observeSessions(sessions, subscribed);
   };
 
   const subscribe = (listener: (snapshot: QuotaSnapshot) => void): (() => void) => {
@@ -483,9 +688,8 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     if (disposed) return;
     disposed = true;
     clearPeriodicTimer();
-    clearDebounceTimer();
     listeners.clear();
-    lastActivityBySession.clear();
+    for (const slot of slots) slot.dispose();
   };
 
   return {

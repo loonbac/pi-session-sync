@@ -78,7 +78,8 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
   assert.doesNotMatch(panel, /\bdefault\s*:/, "sin rama default: el switch es exhaustivo");
 
   assert.match(panel, /Antigravity/, "muestra el proveedor Antigravity");
-  assert.match(panel, /<AntigravityLogo \/>\s*<span className="roam-quota-title">Antigravity<\/span>/, "muestra el logo SVG de Antigravity a la izquierda del título");
+  assert.match(panel, /\{logo\}\s*<span className="roam-quota-title">\{title\}<\/span>/, "muestra el logo SVG a la izquierda del título");
+  assert.match(panel, /title="Antigravity"\s+logo=\{<AntigravityLogo \/>\}/, "pasa el logo SVG de Antigravity a la sección");
   assert.match(panel, /viewBox="0 0 16 15"/, "usa el SVG oficial de Antigravity");
   assert.match(panel, /Consultando cuota…/, "texto de espera para idle");
   assert.match(panel, /No disponible/, "texto de error para error");
@@ -86,7 +87,11 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
   assert.match(panel, /Desactualizado: \$\{state\.error\}/, "la marca stale conserva el motivo");
   assert.match(panel, /Claude \/ GPT/, "etiqueta legible para el pool Claude / GPT");
   assert.match(panel, /"Gemini"/, "etiqueta legible para el pool Gemini");
-  assert.match(panel, /Semanal/, "ventana semanal primaria");
+  assert.match(panel, /OpenCode Go/, "muestra el proveedor OpenCode Go");
+  assert.match(panel, /<OpenCodeLogo \/>/, "muestra el logo SVG de OpenCode Go");
+  assert.match(panel, /viewBox="0 0 512 512"/, "usa el SVG oficial de OpenCode");
+  assert.match(panel, /Mensual/, "ventana mensual primaria para OpenCode Go");
+  assert.match(panel, /Semanal/, "ventana semanal");
   assert.match(panel, /"5h"/, "ventana de 5 horas secundaria");
   assert.match(panel, /formatResetCountdown\(bucket\.resetTime, nowMs\)/, "el conteo se calcula localmente desde resetTime");
   assert.match(panel, /setInterval\(/, "actualiza el reloj local con un interval");
@@ -111,7 +116,8 @@ test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel en el 
   assert.match(main, /fetch\("\.\/quota\/refresh",\s*\{[\s\S]*?method: "POST"/, "el refresco manual va por POST ./quota/refresh");
   assert.match(main, /authHeaders\(token\)/, "las llamadas de cuota usan la autenticación existente");
   assert.match(main, /<QuotaPanel/, "renderiza QuotaPanel en el rail");
-  assert.match(main, /state=\{quota\.providers\.antigravity\}/, "pasa el estado del proveedor Antigravity");
+  assert.match(main, /antigravity=\{quota\.providers\.antigravity\}/, "pasa el estado del proveedor Antigravity");
+  assert.match(main, /opencode=\{quota\.providers\.opencode\}/, "pasa el estado del proveedor OpenCode Go");
   assert.match(main, /onRefresh=\{handleRefreshQuota\}/, "conecta el botón al refresco manual");
   assert.match(main, /roam-rail-scroll min-h-0 flex-1 overflow-y-auto/, "la lista de sesiones conserva su scroll interno");
   assert.match(main, /applySessions\(payload as Aggregate\)/, "los eventos SSE de sesiones siguen igual");

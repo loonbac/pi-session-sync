@@ -96,14 +96,9 @@ function isQuotaStateKind(value: unknown): value is ProviderQuotaState["kind"] {
   return value === "idle" || value === "ok" || value === "stale" || value === "error";
 }
 
-/** Valida el sobre mínimo de `QuotaSnapshot` recibido por SSE o `./quota`. */
-function readQuotaSnapshot(value: unknown): QuotaSnapshot | null {
+function readProviderQuotaState(value: unknown, fallbackUpdatedAt: number): ProviderQuotaState | null {
   if (!value || typeof value !== "object") return null;
-  const raw = value as { updatedAt?: unknown; providers?: unknown };
-  if (!raw.providers || typeof raw.providers !== "object") return null;
-  const antigravity = (raw.providers as { antigravity?: unknown }).antigravity;
-  if (!antigravity || typeof antigravity !== "object") return null;
-  const state = antigravity as {
+  const state = value as {
     kind?: unknown;
     fetchedAt?: unknown;
     groups?: unknown;
@@ -112,21 +107,15 @@ function readQuotaSnapshot(value: unknown): QuotaSnapshot | null {
   };
   const kind = state.kind;
   if (!isQuotaStateKind(kind)) return null;
-  const updatedAt = typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now();
   switch (kind) {
     case "idle":
-      return { updatedAt, providers: { antigravity: { kind: "idle" } } };
+      return { kind: "idle" };
     case "ok":
       if (typeof state.fetchedAt !== "number" || !Array.isArray(state.groups)) return null;
       return {
-        updatedAt,
-        providers: {
-          antigravity: {
-            kind: "ok",
-            fetchedAt: state.fetchedAt,
-            groups: state.groups as QuotaGroup[]
-          }
-        }
+        kind: "ok",
+        fetchedAt: state.fetchedAt,
+        groups: state.groups as QuotaGroup[]
       };
     case "stale":
       if (
@@ -137,30 +126,36 @@ function readQuotaSnapshot(value: unknown): QuotaSnapshot | null {
         return null;
       }
       return {
-        updatedAt,
-        providers: {
-          antigravity: {
-            kind: "stale",
-            fetchedAt: state.fetchedAt,
-            groups: state.groups as QuotaGroup[],
-            error: state.error
-          }
-        }
+        kind: "stale",
+        fetchedAt: state.fetchedAt,
+        groups: state.groups as QuotaGroup[],
+        error: state.error
       };
     case "error":
       if (typeof state.error !== "string") return null;
       return {
-        updatedAt,
-        providers: {
-          antigravity: {
-            kind: "error",
-            error: state.error,
-            attemptedAt: typeof state.attemptedAt === "number" ? state.attemptedAt : updatedAt
-          }
-        }
+        kind: "error",
+        error: state.error,
+        attemptedAt: typeof state.attemptedAt === "number" ? state.attemptedAt : fallbackUpdatedAt
       };
   }
-  return null;
+}
+
+/** Valida el sobre mínimo de `QuotaSnapshot` recibido por SSE o `./quota`. */
+function readQuotaSnapshot(value: unknown): QuotaSnapshot | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { updatedAt?: unknown; providers?: unknown };
+  if (!raw.providers || typeof raw.providers !== "object") return null;
+  const providers = raw.providers as { antigravity?: unknown; opencode?: unknown };
+  const updatedAt = typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now();
+  const antigravity = readProviderQuotaState(providers.antigravity, updatedAt);
+  if (!antigravity) return null;
+  // Durante el despliegue gradual un daemon previo puede no enviar `opencode`.
+  const opencode: ProviderQuotaState =
+    providers.opencode !== undefined
+      ? readProviderQuotaState(providers.opencode, updatedAt) ?? { kind: "idle" }
+      : { kind: "idle" };
+  return { updatedAt, providers: { antigravity, opencode } };
 }
 
 /**
@@ -302,7 +297,7 @@ function App() {
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
     updatedAt: 0,
-    providers: { antigravity: { kind: "idle" } }
+    providers: { antigravity: { kind: "idle" }, opencode: { kind: "idle" } }
   }));
   const [quotaRefreshing, setQuotaRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -1181,7 +1176,8 @@ function App() {
           </footer>
           <div className="roam-quota-footer flex-shrink-0">
             <QuotaPanel
-              state={quota.providers.antigravity}
+              antigravity={quota.providers.antigravity}
+              opencode={quota.providers.opencode}
               refreshing={quotaRefreshing}
               onRefresh={handleRefreshQuota}
             />
