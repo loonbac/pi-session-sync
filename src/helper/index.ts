@@ -7,6 +7,7 @@ import { createWorkspaceStore } from "../sync/workspaces.js";
 import { createSessionManager } from "../sync/session-manager.js";
 import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
 import { createWebPushService, type WebPushService } from "../sync/web-push.js";
+import { createQuotaTracker } from "../sync/quota-tracker.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
 import { existsSync, statSync } from "node:fs";
@@ -96,12 +97,14 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           subject: config.vapidSubject
         });
       const sessionManager = createSessionManager({ piBin: config.piBin, baseEnv: process.env });
+      const quotaTracker = createQuotaTracker({ agyBin: config.agyBin });
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
         subagentCount,
         listSubagents: readSubagents,
         webPush,
+        quotaTracker,
         // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
         // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,
         // así que cada hijo hereda la publicación de vuelta a este daemon.
@@ -124,6 +127,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         close: () => {
           if (closed) return Promise.resolve();
           closed = true;
+          quotaTracker.dispose();
           // S2: al apagarse el daemon se cierran todos los hijos gestionados.
           const childrenStopped = sessionManager.stopAll().catch(() => undefined);
           return Promise.all([

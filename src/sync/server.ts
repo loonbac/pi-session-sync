@@ -5,7 +5,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "no
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries, readTodoState } from "./thread.js";
-import type { SessionPublish, SubagentSummary } from "../shared/types.js";
+import type { QuotaSnapshot, SessionPublish, SubagentSummary } from "../shared/types.js";
 import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
@@ -14,6 +14,12 @@ import { SessionManagerError, type SessionManager } from "./session-manager.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
 import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
+import type { QuotaTracker } from "./quota-tracker.js";
+
+const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
+  updatedAt: 0,
+  providers: { antigravity: { kind: "idle" } }
+};
 
 export interface SyncServerOptions {
   registry: SessionRegistry;
@@ -49,6 +55,8 @@ export interface SyncServerOptions {
   sessionManager?: SessionManager;
   /** Optional Web Push service for closed-app / locked-screen notifications. */
   webPush?: WebPushService;
+  /** Optional provider quota tracker for `/quota`, `/quota/refresh`, and SSE `event: quota`. */
+  quotaTracker?: QuotaTracker;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -403,7 +411,7 @@ function readBody(req: http.IncomingMessage): Promise<string> {
  * local process invent sessions.
  */
 export function createSyncServer(options: SyncServerOptions): http.Server {
-  const { registry, token, webPush } = options;
+  const { registry, token, webPush, quotaTracker } = options;
   const notifier = webPush ? createSessionNotifier({ send: (payload) => webPush.notify(payload) }) : null;
   const subagentCount = options.subagentCount ?? (() => 0);
 
@@ -420,10 +428,40 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   // SSE clients: the aggregate is computed once per change and pushed to every
   // open stream, so the PWA no longer polls /sessions every 5 seconds.
   const eventClients = new Set<http.ServerResponse>();
+  const quotaClients = new Set<http.ServerResponse>();
+  const clientCleanups = new WeakMap<http.ServerResponse, () => void>();
   let lastBroadcastBody = "";
   let broadcastTimer: NodeJS.Timeout | null = null;
   let broadcastScheduled = false;
   let lastPingAt = 0;
+
+  const dropEventClient = (client: http.ServerResponse): void => {
+    const cleanup = clientCleanups.get(client);
+    if (cleanup) {
+      cleanup();
+    } else {
+      eventClients.delete(client);
+    }
+    client.destroy();
+  };
+
+  const quotaBody = (): string => JSON.stringify(quotaTracker ? quotaTracker.getSnapshot() : IDLE_QUOTA_SNAPSHOT);
+
+  const broadcastQuota = (snapshot: QuotaSnapshot): void => {
+    if (quotaClients.size === 0) return;
+    const frame = `event: quota\ndata: ${JSON.stringify(snapshot)}\n\n`;
+    for (const client of quotaClients) {
+      try {
+        if (client.writableLength > 1_048_576 || !client.write(frame)) {
+          dropEventClient(client);
+        }
+      } catch {
+        dropEventClient(client);
+      }
+    }
+  };
+
+  const unsubscribeQuota = quotaTracker ? quotaTracker.subscribe(broadcastQuota) : null;
 
   const normalizeDirPath = (dir: string): string => {
     const trimmed = dir.trim();
@@ -454,12 +492,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         // if the kernel cannot take the frame (or the queue is already large),
         // drop the client; it reconnects and gets a fresh snapshot.
         if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          eventClients.delete(client);
-          client.destroy();
+          dropEventClient(client);
         }
       } catch {
-        eventClients.delete(client);
-        client.destroy();
+        dropEventClient(client);
       }
     }
   };
@@ -491,12 +527,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         for (const client of eventClients) {
           try {
             if (!client.write(": ping\n\n")) {
-              eventClients.delete(client);
-              client.destroy();
+              dropEventClient(client);
             }
           } catch {
-            eventClients.delete(client);
-            client.destroy();
+            dropEventClient(client);
           }
         }
       }
@@ -522,14 +556,29 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       });
       res.write("retry: 3000\n\n");
       eventClients.add(res);
+      const wantsQuota = new URL(req.url ?? "/events", "http://127.0.0.1").searchParams.get("quota") === "1";
+      let cleaned = false;
+      const cleanup = (): void => {
+        if (cleaned) return;
+        cleaned = true;
+        eventClients.delete(res);
+        if (quotaClients.delete(res)) {
+          quotaTracker?.removeSubscriber();
+        }
+      };
+      clientCleanups.set(res, cleanup);
       // Only the new client gets this snapshot; the shared deduplication
       // watermark stays untouched so the next timer still broadcasts changes
       // to clients that were already connected.
       res.write(`event: sessions\ndata: ${sessionsBody()}\n\n`);
+      // Legacy PWA bundles ignore SSE event names and pass every data frame
+      // to applySessions, so quota events are strictly opt-in (?quota=1).
+      if (quotaTracker && wantsQuota) {
+        quotaClients.add(res);
+        quotaTracker.addSubscriber();
+        res.write(`event: quota\ndata: ${quotaBody()}\n\n`);
+      }
       ensureBroadcastTimer();
-      const cleanup = (): void => {
-        eventClients.delete(res);
-      };
       req.on("close", cleanup);
       req.on("error", cleanup);
       return;
@@ -537,6 +586,26 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
 
     if (path === "/sessions") {
       sendJson(req, res, 200, sessionsBody(), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/quota") {
+      sendJson(req, res, 200, quotaBody(), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/quota/refresh") {
+      const resultPromise = quotaTracker ? quotaTracker.refresh() : Promise.resolve(IDLE_QUOTA_SNAPSHOT);
+      void resultPromise.then(
+        (snapshot) => {
+          if (res.writableEnded || res.destroyed) return;
+          sendJson(req, res, 200, JSON.stringify(snapshot), { "cache-control": "no-cache" });
+        },
+        () => {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "quota_refresh_failed" }));
+        }
+      );
       return;
     }
 
@@ -1028,6 +1097,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           }
           registry.publish(payload);
           notifier?.onPublish(payload);
+          quotaTracker?.observeSessions(registry.aggregate().sessions);
           scheduleBroadcast();
           res.writeHead(204).end();
         },
@@ -1054,6 +1124,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           }
           registry.retire(value.sessionId);
           notifier?.onRetire(value.sessionId);
+          quotaTracker?.observeSessions(registry.aggregate().sessions);
           scheduleBroadcast();
           res.writeHead(204).end();
         },
@@ -1408,7 +1479,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     res.writeHead(404).end("Not Found");
   };
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     if (req.method === "GET" && req.url === "/health") {
       res.writeHead(204).end();
       return;
@@ -1428,8 +1499,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota")) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -1486,4 +1557,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
 
     res.writeHead(404).end("Not Found");
   });
+
+  if (unsubscribeQuota) {
+    server.once("close", () => {
+      unsubscribeQuota();
+    });
+  }
+
+  return server;
 }

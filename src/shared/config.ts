@@ -26,6 +26,8 @@ export interface SyncConfig {
   stateDir: string;
   /** Binario Pi que el daemon lanza para sesiones gestionadas (S2). */
   piBin: string;
+  /** Binario agy que el daemon usa para consultar la cuota de Antigravity. */
+  agyBin: string;
   /** Raíz del sistema de archivos que el explorador de carpetas puede listar (S3). */
   fsRoot: string;
   /** Dónde persisten los workspaces gestionados (S3). */
@@ -100,6 +102,7 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     heartbeatMs: positiveMs(env.PI_SYNC_HEARTBEAT_MS?.trim(), 60_000),
     stateDir,
     piBin: env.PI_SYNC_PI_BIN?.trim() || "pi",
+    agyBin: env.PI_SYNC_AGY_BIN?.trim() || "agy",
     fsRoot: env.PI_SYNC_FS_ROOT?.trim() || homedir(),
     workspacesFile: env.PI_SYNC_WORKSPACES_FILE?.trim() || join(stateDir, "workspaces.json"),
     vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync"
