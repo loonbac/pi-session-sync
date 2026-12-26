@@ -440,6 +440,17 @@
   color: var(--ink);
 }
 
+.roam-quota-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.roam-quota-divider {
+  border-top: 1px solid var(--line);
+}
+
 .roam-quota-head {
   display: flex;
   align-items: center;

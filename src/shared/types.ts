@@ -160,7 +160,7 @@ export interface PushPayload {
   sessionId: string;
 }
 
-export type QuotaWindow = "weekly" | "5h";
+export type QuotaWindow = "monthly" | "weekly" | "5h";
 
 export interface QuotaBucket {
   id: string;
@@ -189,5 +189,6 @@ export interface QuotaSnapshot {
   updatedAt: number;
   providers: {
     antigravity: ProviderQuotaState;
+    opencode: ProviderQuotaState;
   };
 }

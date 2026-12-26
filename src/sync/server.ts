@@ -18,7 +18,7 @@ import type { QuotaTracker } from "./quota-tracker.js";
 
 const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
   updatedAt: 0,
-  providers: { antigravity: { kind: "idle" } }
+  providers: { antigravity: { kind: "idle" }, opencode: { kind: "idle" } }
 };
 
 export interface SyncServerOptions {
