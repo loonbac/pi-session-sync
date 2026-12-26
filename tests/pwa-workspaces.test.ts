@@ -449,3 +449,20 @@ test("isSessionAlreadyOpen and describeCallFailure guard against resuming alread
   assert.match(section, /isSessionAlreadyOpen/, "bloquea sesiones previas que ya están abiertas");
   assert.match(section, /Abierta/, "marca las sesiones que ya están abiertas");
 });
+
+test("unmatched CLI groups share the same bordered workspace card design and only managed sessions are closable", () => {
+  assert.match(describeCallFailure(403, "fallback", "not_managed"), /fuera de la web/i);
+  assert.match(describeCallFailure(400, "fallback", "session_live"), /sesión abierta/i);
+
+  const main = source("main.tsx");
+  assert.match(main, /className="workspace-row rounded-\[10px\] border border-line bg-surface"/, "los grupos externos usan la misma tarjeta con borde que WorkspacesSection");
+  assert.match(main, /className="workspace-sessions border-t border-line"/, "las sesiones externas van dentro de workspace-sessions igual que port");
+  assert.match(main, /closable:\s*session\.managed === true/, "solo las sesiones controladas por la web son cerrables");
+  assert.match(main, /onCloseSession=\{closeManagedSession\}/, "WorkspacesSection recibe el cierre de sesiones controladas por la web");
+  assert.match(main, /onCloseRow=\{closeManagedSession\}/, "TaskRows en grupos externos recibe el cierre solo para filas closable");
+
+  const taskRows = source("components/primitives/TaskRows.tsx");
+  assert.match(taskRows, /closable\?:\s*boolean/, "TaskRow declara la propiedad closable");
+  assert.match(taskRows, /onCloseRow\?:\s*\(key:\s*string\)\s*=>\s*void/, "TaskRows expone callback de cierre");
+  assert.match(taskRows, /Cerrar sesión \$\{row\.label\}/, "botón accesible de cierre solo para filas closable");
+});

@@ -187,8 +187,14 @@ export function describeCallFailure(status: number, fallback: string, detail = "
     return "ya hay una sesión viva en este workspace";
   }
   if (status === 404) return "el recurso ya no existe";
-  if (status === 403) return "fuera de la carpeta permitida";
-  if (status === 400) return fallback || detail || "solicitud inválida";
+  if (status === 403) {
+    if (detail === "not_managed") return "esa sesión se abrió fuera de la web y no se puede cerrar desde aquí";
+    return "fuera de la carpeta permitida";
+  }
+  if (status === 400) {
+    if (detail === "session_live") return "no se puede borrar el workspace mientras haya una sesión abierta";
+    return fallback || detail || "solicitud inválida";
+  }
   if (status === 401) return "token rechazado — vuelve a autenticarte";
   const extra = detail ? `: ${detail}` : "";
   return `${fallback}${extra} (http ${status})`;

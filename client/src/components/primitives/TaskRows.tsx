@@ -62,6 +62,8 @@ export type TaskRow = {
   botState?: BotIconState;
   /** Per-session color assigned until the session closes. */
   botColor?: string;
+  /** True only for sessions controlled by the web daemon (closable from the UI). */
+  closable?: boolean;
   step?: number;
   details: TaskDetail[];
 };
@@ -117,6 +119,7 @@ export default function TaskRows({
   className,
   selectedKey,
   onToggleRow,
+  onCloseRow,
 }: {
   variant?: string;
   rows?: TaskRow[];
@@ -124,6 +127,7 @@ export default function TaskRows({
   className?: string;
   selectedKey?: string | null;
   onToggleRow?: (key: string, open: boolean) => void;
+  onCloseRow?: (key: string) => void;
 }) {
   const tick = useTick(TICKS);
   const row2: "pending" | "failed" | "done" = tick < 3 ? "pending" : tick === 3 ? "failed" : "done";
@@ -138,36 +142,66 @@ export default function TaskRows({
 
   return (
     <div className={`flex w-full flex-col${className ? ` ${className}` : ""}`}>
-      {rows.map((row) => (
-        <button
-          key={row.key}
-          type="button"
-          onClick={() => onToggleRow?.(row.key, true)}
-          className={`roam-line roam-session${row.botState ? " has-lead" : ""}${selectedKey === row.key ? " is-selected" : ""}`}
-          aria-current={selectedKey === row.key ? "page" : undefined}
-        >
-          {row.botState && (
-            <span className="roam-lead" aria-hidden="true">
-              <BotIcon state={row.botState} color={row.botColor} />
+      {rows.map((row) => {
+        const showClose = Boolean(row.closable && onCloseRow);
+        const button = (
+          <button
+            key={showClose ? undefined : row.key}
+            type="button"
+            onClick={() => onToggleRow?.(row.key, true)}
+            className={`roam-line roam-session${row.botState ? " has-lead" : ""}${selectedKey === row.key ? " is-selected" : ""}${showClose ? " flex-1 min-w-0" : ""}`}
+            aria-current={selectedKey === row.key ? "page" : undefined}
+          >
+            {row.botState && (
+              <span className="roam-lead" aria-hidden="true">
+                <BotIcon state={row.botState} color={row.botColor} />
+              </span>
+            )}
+            <span className="roam-name">{row.label}</span>
+            <span className="roam-end">
+              <StatusMark row={row} row2={row2} />
+              {pillFor(row)}
+              {row.amount && <span className="roam-end-text">{row.amount}</span>}
             </span>
-          )}
-          <span className="roam-name">{row.label}</span>
-          <span className="roam-end">
-            <StatusMark row={row} row2={row2} />
-            {pillFor(row)}
-            {row.amount && <span className="roam-end-text">{row.amount}</span>}
-          </span>
-          {row.details && row.details.length > 0 && (
-            <span className="sr-only">
-              {row.details.map((d) => (
-                <span key={d.label}>
-                  {d.label}: {d.meta}.{" "}
-                </span>
-              ))}
-            </span>
-          )}
-        </button>
-      ))}
+            {row.details && row.details.length > 0 && (
+              <span className="sr-only">
+                {row.details.map((d) => (
+                  <span key={d.label}>
+                    {d.label}: {d.meta}.{" "}
+                  </span>
+                ))}
+              </span>
+            )}
+          </button>
+        );
+        if (!showClose) return button;
+        return (
+          <div key={row.key} className="flex w-full items-center pr-1">
+            {button}
+            <button
+              type="button"
+              onClick={() => onCloseRow?.(row.key)}
+              aria-label={`Cerrar sesión ${row.label}`}
+              title="Cerrar sesión"
+              className="btn-spring inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-control text-ink-3 hover:bg-hover hover:text-ink"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
