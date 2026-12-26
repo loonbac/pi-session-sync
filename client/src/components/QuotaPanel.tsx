@@ -555,6 +555,20 @@ function ProviderQuotaSection({
   }
 }
 
+function lowestRemainingPercent(states: ProviderQuotaState[]): number | null {
+  let lowest: number | null = null;
+  for (const state of states) {
+    if (state.kind !== "ok" && state.kind !== "stale") continue;
+    for (const group of state.groups) {
+      for (const bucket of group.buckets) {
+        const pct = Math.round(clampQuotaFraction(bucket.remainingFraction) * 100);
+        if (lowest === null || pct < lowest) lowest = pct;
+      }
+    }
+  }
+  return lowest;
+}
+
 export default function QuotaPanel({
   antigravity,
   opencode,
@@ -585,24 +599,37 @@ export default function QuotaPanel({
     return () => clearInterval(timer);
   }, [live]);
 
+  const lowestPercent = lowestRemainingPercent([antigravity, opencode, workbuddy]);
+
   return (
     <section className="roam-quota" aria-label="Cuota de proveedores">
       <button
         type="button"
-        className="roam-quota-toggle btn-spring"
+        className="btn-row-spring -mx-1.5 flex w-full items-center gap-1.5 rounded-control px-1.5 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover"
         aria-expanded={!collapsed}
         aria-controls={bodyId}
         onClick={toggleCollapsed}
         title={collapsed ? "Mostrar uso" : "Ocultar uso"}
       >
-        <span className="roam-quota-toggle-label">Uso</span>
-        <span className="roam-quota-toggle-chevron" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-200" style={{ transform: collapsed ? "rotate(-90deg)" : "rotate(0deg)" }} aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+        <span className="font-medium text-ink">Uso</span>
+        {collapsed && lowestPercent !== null && (
+          <span className="ml-auto shrink-0 tabular-nums text-ink-3" title="Cuota restante más baja entre proveedores">
+            {lowestPercent}%
+          </span>
+        )}
       </button>
-      <div id={bodyId} className="roam-quota-body" hidden={collapsed}>
+      <div
+        id={bodyId}
+        className="grid transition-[grid-template-rows,opacity] duration-300"
+        style={{ gridTemplateRows: collapsed ? "0fr" : "1fr", opacity: collapsed ? 0 : 1, transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" }}
+        aria-hidden={collapsed}
+        inert={collapsed}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex flex-col gap-2 pt-1">
       <ProviderQuotaSection
         title="Antigravity"
         logo={<AntigravityLogo />}
@@ -628,6 +655,8 @@ export default function QuotaPanel({
         nowMs={nowMs}
         showGroupTitles={false}
       />
+          </div>
+        </div>
       </div>
     </section>
   );
