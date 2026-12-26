@@ -112,15 +112,17 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
 
 test("QuotaPanel es retraíble con toggle accesible y preferencia persistida", () => {
   const panel = source("client/src/components/QuotaPanel.tsx");
-  const css = source("client/src/roam.css");
-  assert.match(panel, /roam-quota-toggle/, "cabecera retráctil con clase propia");
+  assert.match(panel, /btn-row-spring[\s\S]*?rounded-control[\s\S]*?hover:bg-hover/, "cabecera con el lenguaje spring del rail");
   assert.match(panel, /aria-expanded=\{!collapsed\}/, "el toggle anuncia el estado expandido");
   assert.match(panel, /aria-controls=\{bodyId\}/, "el toggle controla el cuerpo del panel");
-  assert.match(panel, /hidden=\{collapsed\}/, "el cuerpo se oculta al retraer");
+  assert.match(panel, /gridTemplateRows: collapsed \? "0fr" : "1fr"/, "el cuerpo colapsa con grid-rows animado");
+  assert.match(panel, /transition-\[grid-template-rows,opacity\] duration-300/, "transición de 300ms como el resto de acordeones");
+  assert.match(panel, /cubic-bezier\(0\.23, 1, 0\.32, 1\)/, "misma curva de easing del proyecto");
+  assert.match(panel, /rotate\(-90deg\)/, "el chevron rota al retraer");
+  assert.match(panel, /inert=\{collapsed\}/, "el cuerpo retraído no es enfocable");
   assert.match(panel, /pi-sync-quota-collapsed/, "la preferencia se persiste en localStorage");
   assert.match(panel, />Uso<\/span>/, "la cabecera se titula Uso");
-  assert.match(css, /\.roam-quota-toggle\[aria-expanded="false"\][\s\S]*?rotate\(-90deg\)/, "el chevron rota al retraer");
-  assert.match(css, /\.roam-quota-body\[hidden\]/, "el cuerpo oculto no ocupa espacio");
+  assert.match(panel, /lowestPercent/, "retraído muestra la cuota restante más baja");
 });
 
 test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel en el rail", () => {

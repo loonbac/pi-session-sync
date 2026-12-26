@@ -440,54 +440,6 @@
   color: var(--ink);
 }
 
-.roam-quota-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.roam-quota-toggle:hover {
-  color: var(--ink);
-}
-
-.roam-quota-toggle-chevron {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-3);
-}
-
-.roam-quota-toggle-chevron svg {
-  transition: transform 150ms ease;
-}
-
-.roam-quota-toggle[aria-expanded="false"] .roam-quota-toggle-chevron svg {
-  transform: rotate(-90deg);
-}
-
-.roam-quota-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.roam-quota-body[hidden] {
-  display: none;
-}
-
 .roam-quota-provider {
   display: flex;
   flex-direction: column;
