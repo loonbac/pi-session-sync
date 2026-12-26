@@ -161,4 +161,52 @@ describe("extension UI bridge (confirm, select, input)", () => {
       else process.env.PI_SYNC_TOKEN = prevToken;
     }
   });
+
+  it("abort command cancels a pending ctx.ui.select prompt and calls ctx.abort", async () => {
+    const prevToken = process.env.PI_SYNC_TOKEN;
+    process.env.PI_SYNC_TOKEN = "test-token-ui-bridge";
+    const host = createFakePiHost();
+    let ctxAborted = false;
+
+    const ctx = {
+      cwd: "/tmp/hyperemia",
+      hasUI: true,
+      mode: "rpc",
+      model: { provider: "opencode-go", id: "muse-ember-1.1" },
+      abort: async () => {
+        ctxAborted = true;
+      },
+      sessionManager: {
+        getSessionId: () => "sess-abort-select",
+        getSessionName: () => "Hyperemia"
+      },
+      ui: {
+        select: async (_title: string, _options: string[], opts?: { signal?: AbortSignal }) =>
+          new Promise<string | undefined>((resolve) => {
+            opts?.signal?.addEventListener("abort", () => resolve(undefined));
+          })
+      }
+    };
+
+    try {
+      extension(host.pi as never);
+      await host.emit("session_start", {}, ctx);
+      const endpoint = host.published.at(-1)?.control?.endpoint;
+      assert.ok(endpoint);
+
+      const selectPromise = ctx.ui.select("Allow git push?", ["Allow once", "Deny"]);
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(host.published.at(-1)?.approvals.length, 1);
+
+      await forwardControl(endpoint, "abort");
+      const result = await selectPromise;
+      assert.equal(result, undefined);
+      assert.equal(ctxAborted, true);
+    } finally {
+      await host.emit("session_shutdown", {}, ctx);
+      host.restore();
+      if (prevToken === undefined) delete process.env.PI_SYNC_TOKEN;
+      else process.env.PI_SYNC_TOKEN = prevToken;
+    }
+  });
 });

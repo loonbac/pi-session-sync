@@ -609,6 +609,26 @@ export default function (pi: PiHost): void {
         sessionId,
         onCommand: async (command, model, image, text) => {
           if (command === "abort") {
+            if (pendingConfirm) {
+              const pending = pendingConfirm;
+              pendingConfirm = null;
+              pending.resolve(false);
+            }
+            if (pendingSelect) {
+              const pending = pendingSelect;
+              pendingSelect = null;
+              pending.resolve(undefined);
+            }
+            if (pendingInput) {
+              const pending = pendingInput;
+              pendingInput = null;
+              pending.resolve(undefined);
+            }
+            if (pendingPhoneAnswer) {
+              const resolve = pendingPhoneAnswer;
+              pendingPhoneAnswer = null;
+              resolve("");
+            }
             if (typeof latestCtx?.abort === "function") {
               await latestCtx.abort();
               return true;
