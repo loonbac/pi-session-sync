@@ -89,6 +89,7 @@ interface SessionSnapshot {
   managed?: boolean;
   isSubagent?: boolean;
   parentSessionId?: string;
+  thinkingLevel?: string;
 }
 
 interface Aggregate {
@@ -1106,6 +1107,7 @@ function App() {
           source={selected.source}
           reachable={selected.reachable}
           isSubagent={Boolean(selected.isSubagent)}
+          thinkingLevel={selected.thinkingLevel}
           subagentsCount={subagentCount}
           onToggleSubagents={() => setSubagentsOpen((open) => !open)}
           workspaceId={selectedWorkspace?.id}
@@ -1342,9 +1344,17 @@ function App() {
           <header className="roam-main-topbar">
             {selected ? (
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="truncate text-[16px] font-medium text-ink">{sessionLabel(selected)}</h2>
                   {selected.isSubagent && <span className="roam-subagent-badge">Subagente</span>}
+                  {selected.isSubagent && selected.model && selected.model !== "unknown" && (
+                    <span className="truncate text-[12px] text-ink-3">
+                      {selected.provider && selected.provider !== "unknown"
+                        ? `${selected.provider}/${selected.model}`
+                        : selected.model}
+                      {selected.thinkingLevel ? ` · ${selected.thinkingLevel}` : ""}
+                    </span>
+                  )}
                 </div>
                 {headerState(selected.activity, selected.source, selected.reachable) !== "" && (
                   <p className="truncate text-[13px] text-ink-3">
@@ -1401,6 +1411,7 @@ function App() {
               source={selected.source}
               reachable={selected.reachable}
               isSubagent={Boolean(selected.isSubagent)}
+              thinkingLevel={selected.thinkingLevel}
               workspaceId={selectedWorkspace?.id}
               openSessionIds={openSessionIds}
               onResumeSession={

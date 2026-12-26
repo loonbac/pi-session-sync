@@ -269,6 +269,7 @@ export default function ChatView({
   source,
   reachable,
   isSubagent = false,
+  thinkingLevel,
   subagentsCount = 0,
   onToggleSubagents,
   workspaceId,
@@ -290,6 +291,7 @@ export default function ChatView({
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
   isSubagent?: boolean;
+  thinkingLevel?: string;
   subagentsCount?: number;
   onToggleSubagents?: () => void;
   workspaceId?: string;
@@ -1133,11 +1135,27 @@ export default function ChatView({
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-[16px] font-medium text-ink">{name || sessionId}</h2>
             {isSubagent && <span className="roam-subagent-badge">Subagente</span>}
           </div>
-          {headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>}
+          {isSubagent ? (
+            <p className="truncate text-[12.5px] text-ink-3">
+              {[
+                provider && provider !== "unknown" && model && model !== "unknown"
+                  ? `${provider}/${model}`
+                  : model && model !== "unknown"
+                    ? model
+                    : null,
+                thinkingLevel || null,
+                headerNote || null
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ) : (
+            headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>
+          )}
         </div>
         {!embedded && onToggleSubagents && (
           <button
@@ -1197,17 +1215,35 @@ export default function ChatView({
           </div>
         )}
         {renderedEntries.length === 0 && echoes.length === 0 && (!initialLoading || isStarting) && error === "" && (
-          <div className="anim-panel-enter flex flex-col items-center justify-center gap-2 px-4 py-10 text-center" role="status">
-            <BotIcon state={activity === "starting" ? "working" : "idle"} />
-            <p className="text-[15px] font-medium text-ink">
-              {isStarting ? "Conectando con Pi…" : "Sesión lista"}
-            </p>
-            <p className="max-w-[34ch] text-[13px] leading-[1.5] text-ink-3">
-              {isStarting
-                ? "Puedes escribir ahora; tu mensaje se enviará automáticamente."
-                : "Escribe tu primer mensaje para comenzar."}
-            </p>
-            {!isStarting && workspaceId && onResumeSession && (
+          isSubagent ? (
+            <div className="anim-panel-enter flex flex-col items-center justify-center gap-2 px-4 py-10 text-center" role="status">
+              <BotIcon state="working" />
+              <p className="text-[15px] font-medium text-ink">Subagente en curso</p>
+              <p className="max-w-[34ch] text-[13px] leading-[1.5] text-ink-3">
+                {[
+                  provider && provider !== "unknown" && model && model !== "unknown"
+                    ? `${provider}/${model}`
+                    : model && model !== "unknown"
+                      ? model
+                      : "Esperando actividad del subagente…",
+                  thinkingLevel ? `esfuerzo ${thinkingLevel}` : null
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+          ) : (
+            <div className="anim-panel-enter flex flex-col items-center justify-center gap-2 px-4 py-10 text-center" role="status">
+              <BotIcon state={activity === "starting" ? "working" : "idle"} />
+              <p className="text-[15px] font-medium text-ink">
+                {isStarting ? "Conectando con Pi…" : "Sesión lista"}
+              </p>
+              <p className="max-w-[34ch] text-[13px] leading-[1.5] text-ink-3">
+                {isStarting
+                  ? "Puedes escribir ahora; tu mensaje se enviará automáticamente."
+                  : "Escribe tu primer mensaje para comenzar."}
+              </p>
+              {!isSubagent && !isStarting && workspaceId && onResumeSession && (
               <div className="mt-2 flex w-full max-w-[24rem] flex-col items-center gap-2">
                 <button
                   type="button"
@@ -1294,6 +1330,7 @@ export default function ChatView({
               </div>
             )}
           </div>
+          )
         )}
         {renderedEntries.map((entry, entryIndex) => {
           const staggerMs = Math.min(Math.max(0, renderedEntries.length - 1 - entryIndex), 8) * 32;

@@ -100,6 +100,8 @@ export interface SessionPublish {
   isSubagent?: boolean;
   /** Parent session id when this session is a subagent of a live main session. */
   parentSessionId?: string;
+  /** Latest thinking/effort level (e.g. "low", "medium", "high", "max"). */
+  thinkingLevel?: string;
 }
 
 export interface SessionSnapshot extends SessionPublish {

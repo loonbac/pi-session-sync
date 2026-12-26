@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export interface ThreadImage {
   mediaType: string;
@@ -171,32 +171,71 @@ function extractToolQuestionText(content: unknown): string {
 }
 
 /**
- * Find the transcript of a session by its id. Layout on disk is
- * `<sessionsDir>/<project>/<timestamp>_<sessionId>.jsonl`.
+ * Find the transcript of a session by its id. Supports both the standard
+ * `<sessionsDir>/<project>/<timestamp>_<sessionId>.jsonl` layout and the flat
+ * `<agentDir>/gentle-agents/sessions/<timestamp>_<sessionId>.jsonl` layout used
+ * by delegated subagent sessions.
  */
 export function findTranscript(sessionsDir: string, sessionId: string): string | null {
-  let projects: string[];
-  try {
-    projects = readdirSync(sessionsDir);
-  } catch {
-    return null;
-  }
-  for (const project of projects) {
-    const dir = join(sessionsDir, project);
-    let files: string[];
+  const dirsToScan = [sessionsDir, join(dirname(sessionsDir), "gentle-agents", "sessions")];
+  for (const baseDir of dirsToScan) {
+    let projects: string[];
     try {
-      if (!statSync(dir).isDirectory()) continue;
-      files = readdirSync(dir);
+      projects = readdirSync(baseDir);
     } catch {
       continue;
     }
-    const match = files
+    const directMatch = projects
       .filter((file) => file.endsWith(`_${sessionId}.jsonl`))
       .sort()
       .at(-1);
-    if (match) return join(dir, match);
+    if (directMatch) return join(baseDir, directMatch);
+
+    for (const project of projects) {
+      const dir = join(baseDir, project);
+      let files: string[];
+      try {
+        if (!statSync(dir).isDirectory()) continue;
+        files = readdirSync(dir);
+      } catch {
+        continue;
+      }
+      const match = files
+        .filter((file) => file.endsWith(`_${sessionId}.jsonl`))
+        .sort()
+        .at(-1);
+      if (match) return join(dir, match);
+    }
   }
   return null;
+}
+
+/**
+ * Read the latest `thinking_level_change` entry from a session transcript, if any.
+ */
+export function readLatestThinkingLevel(sessionsDir: string, sessionId: string): string | undefined {
+  const transcript = findTranscript(sessionsDir, sessionId);
+  if (!transcript) return undefined;
+  let raw: string;
+  try {
+    raw = readFileSync(transcript, "utf8");
+  } catch {
+    return undefined;
+  }
+  let level: string | undefined;
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || !trimmed.includes("thinking_level_change")) continue;
+    try {
+      const entry: unknown = JSON.parse(trimmed);
+      if (isRecord(entry) && entry.type === "thinking_level_change" && typeof entry.thinkingLevel === "string" && entry.thinkingLevel.trim()) {
+        level = entry.thinkingLevel.trim();
+      }
+    } catch {
+      continue;
+    }
+  }
+  return level;
 }
 
 /**
