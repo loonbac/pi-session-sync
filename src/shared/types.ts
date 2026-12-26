@@ -160,7 +160,7 @@ export interface PushPayload {
   sessionId: string;
 }
 
-export type QuotaWindow = "monthly" | "weekly" | "5h";
+export type QuotaWindow = "monthly" | "weekly" | "5h" | "pack";
 
 export interface QuotaBucket {
   id: string;
@@ -168,8 +168,12 @@ export interface QuotaBucket {
   window: QuotaWindow;
   /** Fraction remaining in [0, 1]. */
   remainingFraction: number;
-  /** ISO-8601 timestamp when this bucket resets; absent when intact/unbounded. */
+  /** ISO-8601 timestamp when this bucket resets; absent when intact/unbounded or unreported. */
   resetTime?: string;
+  /** Remaining credit count when reported by a pack-based meter (e.g. WorkBuddy). */
+  remaining?: number;
+  /** Total pack credit capacity when reported by a pack-based meter (e.g. WorkBuddy). */
+  limit?: number;
 }
 
 export interface QuotaGroup {
@@ -190,5 +194,6 @@ export interface QuotaSnapshot {
   providers: {
     antigravity: ProviderQuotaState;
     opencode: ProviderQuotaState;
+    workbuddy: ProviderQuotaState;
   };
 }
