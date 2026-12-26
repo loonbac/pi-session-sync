@@ -625,7 +625,7 @@ function App() {
       void refresh();
       void fetchQuota();
       void fetchPluginUpdate();
-      fallbackTimer = setInterval(() => void refresh(), 5000);
+      fallbackTimer = setInterval(() => { void refresh(); void fetchPluginUpdate(); }, 5000);
     };
     const connect = async () => {
       const attempt = new AbortController();

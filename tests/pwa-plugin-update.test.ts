@@ -187,6 +187,11 @@ test("main.tsx consulta estado, escucha SSE plugins y monta el banner sobre Work
   );
   assert.match(
     main,
+    /setInterval\(\(\) => \{ void refresh\(\); void fetchPluginUpdate\(\); \}, 5000\)/,
+    "el polling de fallback refresca también el estado de plugins"
+  );
+  assert.match(
+    main,
     /<PluginUpdateBanner[\s\S]{0,200}state=\{pluginUpdate\}[\s\S]{0,200}onUpdate=\{\(\) => void handleApplyPluginUpdates\(\)\}/,
     "monta el banner conectado al estado y al apply"
   );
