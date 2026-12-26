@@ -1406,6 +1406,7 @@ export default function ChatView({
                 <span className="min-w-0 truncate text-ink-3">{primaryApproval.summary}</span>
               </div>
               <ApprovalCard
+                key={primaryApproval.id}
                 questions={primaryApproval.questions}
                 onSubmitted={(answers, customAnswers) => {
                   void submitApprovalAnswer(answers, customAnswers);
