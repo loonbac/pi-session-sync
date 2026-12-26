@@ -7,8 +7,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
-import { createQuotaTracker, parseAgyUsage } from "../src/sync/quota-tracker.js";
+import {
+  createQuotaTracker,
+  loadOpenCodeGoKey,
+  parseAgyUsage,
+  parseOpenCodeGoUsage
+} from "../src/sync/quota-tracker.js";
 import type { QuotaSnapshot, SessionSnapshot } from "../src/shared/types.js";
+
+const REAL_OPENCODE_SAMPLE = JSON.stringify({
+  usage: {
+    rolling: { status: "ok", percent: 14, resetsAt: "2026-12-26T08:00:00Z" },
+    weekly: { status: "ok", percent: 28, resetsAt: "2026-12-29T00:00:00Z" },
+    monthly: { status: "rate-limited", percent: 100, resetsAt: "2027-01-01T00:00:00Z" }
+  }
+});
 
 const REAL_AGY_SAMPLE = JSON.stringify({
   conversation_id: "",
@@ -154,6 +167,50 @@ describe("parseAgyUsage", () => {
   });
 });
 
+describe("parseOpenCodeGoUsage", () => {
+  it("converts used percent to remainingFraction, maps rate-limited to 0, and sorts monthly -> weekly -> 5h", () => {
+    const groups = parseOpenCodeGoUsage(REAL_OPENCODE_SAMPLE);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].id, "opencode-go");
+    assert.equal(groups[0].label, "OpenCode Go");
+    assert.deepEqual(
+      groups[0].buckets.map((b) => b.window),
+      ["monthly", "weekly", "5h"]
+    );
+    assert.equal(groups[0].buckets[0].remainingFraction, 0);
+    assert.equal(groups[0].buckets[0].resetTime, "2027-01-01T00:00:00Z");
+    assert.equal(Math.round(groups[0].buckets[1].remainingFraction * 100), 72);
+    assert.equal(Math.round(groups[0].buckets[2].remainingFraction * 100), 86);
+  });
+
+  it("rejects invalid JSON and missing/empty usage object", () => {
+    assert.throws(() => parseOpenCodeGoUsage("{"), /Invalid OpenCode Go usage JSON/);
+    assert.throws(() => parseOpenCodeGoUsage(JSON.stringify({})), /missing usage object/);
+    assert.throws(
+      () => parseOpenCodeGoUsage(JSON.stringify({ usage: { weekly: { status: "unknown" } } })),
+      /no supported quota windows/
+    );
+  });
+});
+
+describe("loadOpenCodeGoKey", () => {
+  it("prefers PI_SYNC_OPENCODE_GO_KEY over auth.json and reads opencode-go.key safely", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-sync-oc-auth-"));
+    const authFile = join(dir, "auth.json");
+    writeFileSync(authFile, JSON.stringify({ "opencode-go": { key: "fake-key-from-file" } }), "utf8");
+    try {
+      assert.equal(await loadOpenCodeGoKey(authFile, {}), "fake-key-from-file");
+      assert.equal(
+        await loadOpenCodeGoKey(authFile, { PI_SYNC_OPENCODE_GO_KEY: "fake-key-from-env" }),
+        "fake-key-from-env"
+      );
+      assert.equal(await loadOpenCodeGoKey(join(dir, "missing.json"), {}), undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("createQuotaTracker", () => {
   it("deduplicates concurrent refresh calls (single-flight)", async () => {
     let runs = 0;
@@ -164,7 +221,8 @@ describe("createQuotaTracker", () => {
         return new Promise<string>((resolve) => {
           resolveRun = resolve;
         });
-      }
+      },
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
     });
 
     const p1 = tracker.refresh();
@@ -191,7 +249,8 @@ describe("createQuotaTracker", () => {
       runner: async () => {
         runs += 1;
         return REAL_AGY_SAMPLE;
-      }
+      },
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
     });
 
     await tracker.refresh();
@@ -205,6 +264,69 @@ describe("createQuotaTracker", () => {
     await tracker.refresh();
     assert.equal(runs, 2);
     tracker.dispose();
+  });
+
+  it("isolates OpenCode Go failures/401 from Antigravity and debounces opencode active -> idle independently", async () => {
+    const timers = fakeTimers();
+    let agyRuns = 0;
+    let ocRuns = 0;
+    const tracker = createQuotaTracker({
+      now: timers.now,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+      random: () => 0.5,
+      minCooldownMs: 60_000,
+      baseIntervalMs: 180_000,
+      jitterMs: 0,
+      postTurnDebounceMs: 12_000,
+      opencodeApiKey: "fake-test-key",
+      opencodeFetch: (async () => new Response("nope", { status: 401 })) as unknown as typeof fetch,
+      runner: async () => {
+        agyRuns += 1;
+        return REAL_AGY_SAMPLE;
+      }
+    });
+
+    const first = await tracker.refresh();
+    assert.equal(first.providers.antigravity.kind, "ok");
+    assert.equal(first.providers.opencode.kind, "error");
+    if (first.providers.opencode.kind === "error") {
+      assert.match(first.providers.opencode.error, /HTTP 401/);
+      assert.equal(first.providers.opencode.error.includes("fake-test-key"), false);
+    }
+    tracker.dispose();
+
+    const tracker2 = createQuotaTracker({
+      now: timers.now,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+      random: () => 0.5,
+      minCooldownMs: 60_000,
+      baseIntervalMs: 180_000,
+      jitterMs: 0,
+      postTurnDebounceMs: 12_000,
+      runner: async () => {
+        agyRuns += 1;
+        return REAL_AGY_SAMPLE;
+      },
+      opencodeRunner: async () => {
+        ocRuns += 1;
+        return REAL_OPENCODE_SAMPLE;
+      }
+    });
+    const prevAgy = agyRuns;
+    tracker2.addSubscriber();
+    await timers.advanceBy(0);
+    assert.equal(agyRuns, prevAgy + 1);
+    assert.equal(ocRuns, 1);
+
+    await timers.advanceBy(65_000);
+    tracker2.observeSessions([makeSession({ sessionId: "oc-1", provider: "opencode-go", activity: "thinking" })]);
+    tracker2.observeSessions([makeSession({ sessionId: "oc-1", provider: "opencode-go", activity: "idle" })]);
+    await timers.advanceBy(12_000);
+    assert.equal(ocRuns, 2);
+    assert.equal(agyRuns, prevAgy + 1);
+    tracker2.dispose();
   });
 
   it("preserves last valid groups as stale on failure and escalates backoff 2m -> 5m -> 15m", async () => {
@@ -221,7 +343,8 @@ describe("createQuotaTracker", () => {
         runs += 1;
         if (shouldFail) throw new Error("network down");
         return REAL_AGY_SAMPLE;
-      }
+      },
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
     });
 
     // Failure before any success -> error
@@ -295,7 +418,8 @@ describe("createQuotaTracker", () => {
       runner: async () => {
         runs += 1;
         return REAL_AGY_SAMPLE;
-      }
+      },
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
     });
 
     tracker.observeSessions([makeSession({ activity: "thinking" })]);
@@ -340,7 +464,8 @@ describe("createQuotaTracker", () => {
 
     const hung = createQuotaTracker({
       agyBin: script,
-      timeoutMs: 120
+      timeoutMs: 120,
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
     });
     const started = Date.now();
     try {
@@ -367,7 +492,8 @@ describe("quota HTTP and SSE routes", () => {
       runner: async () => {
         runs += 1;
         return REAL_AGY_SAMPLE;
-      }
+      },
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
     });
     const registry = createSessionRegistry({ sessionTtlMs: 60_000 });
     const server = createSyncServer({ registry, token, quotaTracker: tracker });

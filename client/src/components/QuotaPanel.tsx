@@ -7,7 +7,7 @@ import { useEffect, useId, useState } from "react";
  * pie del rail izquierdo (ventanas semanal y 5h por pool).
  * ───────────────────────────────────────────────────────── */
 
-export type QuotaWindow = "weekly" | "5h";
+export type QuotaWindow = "monthly" | "weekly" | "5h";
 
 export interface QuotaBucket {
   id: string;
@@ -31,13 +31,17 @@ export type ProviderQuotaState =
 
 export interface QuotaSnapshot {
   updatedAt: number;
-  providers: { antigravity: ProviderQuotaState };
+  providers: {
+    antigravity: ProviderQuotaState;
+    opencode: ProviderQuotaState;
+  };
 }
 
 export type QuotaTone = "ok" | "warn" | "critical";
 
 export interface QuotaPanelProps {
-  state: ProviderQuotaState;
+  antigravity: ProviderQuotaState;
+  opencode: ProviderQuotaState;
   refreshing: boolean;
   onRefresh: () => void;
 }
@@ -226,6 +230,29 @@ function AntigravityLogo() {
   );
 }
 
+function OpenCodeLogo() {
+  return (
+    <svg
+      className="roam-quota-logo"
+      width="14"
+      height="14"
+      viewBox="0 0 512 512"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <rect width="512" height="512" rx="96" fill="var(--ink)" />
+      <path d="M320 224V352H192V224H320Z" fill="var(--ink-3)" />
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z"
+        fill="var(--canvas)"
+      />
+    </svg>
+  );
+}
+
 function RefreshIcon({ spinning }: { spinning: boolean }) {
   return (
     <svg
@@ -320,44 +347,66 @@ function QuotaBarRow({
 function groupDisplayLabel(group: QuotaGroup): string {
   if (group.id === "gemini") return "Gemini";
   if (group.id === "claude") return "Claude / GPT";
+  if (group.id === "opencode-go") return "OpenCode Go";
   return group.label;
 }
 
-function QuotaGroupRow({ group, nowMs }: { group: QuotaGroup; nowMs: number }) {
-  const primary = bucketForWindow(group.buckets, "weekly");
-  const secondary = bucketForWindow(group.buckets, "5h");
-  if (!primary && !secondary) return null;
+function QuotaGroupRow({
+  group,
+  nowMs,
+  showTitle
+}: {
+  group: QuotaGroup;
+  nowMs: number;
+  showTitle: boolean;
+}) {
+  const monthly = bucketForWindow(group.buckets, "monthly");
+  const weekly = bucketForWindow(group.buckets, "weekly");
+  const fiveHour = bucketForWindow(group.buckets, "5h");
+  if (!monthly && !weekly && !fiveHour) return null;
 
   return (
     <div className="roam-quota-group min-w-0">
-      <h3 className="roam-quota-group-title">{groupDisplayLabel(group)}</h3>
-      {primary && (
-        <QuotaBarRow label="Semanal" bucket={primary} variant="primary" nowMs={nowMs} />
+      {showTitle && <h3 className="roam-quota-group-title">{groupDisplayLabel(group)}</h3>}
+      {monthly && (
+        <QuotaBarRow label="Mensual" bucket={monthly} variant="primary" nowMs={nowMs} />
       )}
-      {secondary && (
-        <QuotaBarRow label="5h" bucket={secondary} variant="secondary" nowMs={nowMs} />
+      {weekly && (
+        <QuotaBarRow
+          label="Semanal"
+          bucket={weekly}
+          variant={monthly ? "secondary" : "primary"}
+          nowMs={nowMs}
+        />
+      )}
+      {fiveHour && (
+        <QuotaBarRow label="5h" bucket={fiveHour} variant="secondary" nowMs={nowMs} />
       )}
     </div>
   );
 }
 
 function QuotaHeader({
+  title,
+  logo,
   meta,
   staleTitle,
   showStaleDot,
   refreshing,
   onRefresh
 }: {
+  title: string;
+  logo: React.ReactNode;
   meta?: string;
   staleTitle?: string;
   showStaleDot?: boolean;
-  refreshing: boolean;
-  onRefresh: () => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }) {
   return (
     <div className="roam-quota-head min-w-0">
-      <AntigravityLogo />
-      <span className="roam-quota-title">Antigravity</span>
+      {logo}
+      <span className="roam-quota-title">{title}</span>
       {showStaleDot && (
         <span
           className="roam-quota-stale-dot"
@@ -367,47 +416,58 @@ function QuotaHeader({
         />
       )}
       {meta && <span className="roam-quota-age min-w-0 tabular-nums">{meta}</span>}
-      <span className="roam-quota-refresh-wrap">
-        <RefreshButton refreshing={refreshing} onRefresh={onRefresh} />
-      </span>
+      {onRefresh && (
+        <span className="roam-quota-refresh-wrap">
+          <RefreshButton refreshing={Boolean(refreshing)} onRefresh={onRefresh} />
+        </span>
+      )}
     </div>
   );
 }
 
-export default function QuotaPanel({ state, refreshing, onRefresh }: QuotaPanelProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const live = state.kind === "ok" || state.kind === "stale";
-
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => setNowMs(Date.now()), MINUTE_MS);
-    return () => clearInterval(timer);
-  }, [live]);
-
+function ProviderQuotaSection({
+  title,
+  logo,
+  state,
+  nowMs,
+  showGroupTitles,
+  refreshing,
+  onRefresh
+}: {
+  title: string;
+  logo: React.ReactNode;
+  state: ProviderQuotaState;
+  nowMs: number;
+  showGroupTitles: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
   switch (state.kind) {
     case "idle":
       return (
-        <section className="roam-quota" aria-label="Cuota de Antigravity">
-          <QuotaHeader refreshing={refreshing} onRefresh={onRefresh} />
+        <div className="roam-quota-provider min-w-0">
+          <QuotaHeader title={title} logo={logo} refreshing={refreshing} onRefresh={onRefresh} />
           <p className="roam-quota-note">Consultando cuota…</p>
-        </section>
+        </div>
       );
     case "error":
       return (
-        <section className="roam-quota" aria-label="Cuota de Antigravity">
-          <QuotaHeader refreshing={refreshing} onRefresh={onRefresh} />
+        <div className="roam-quota-provider min-w-0">
+          <QuotaHeader title={title} logo={logo} refreshing={refreshing} onRefresh={onRefresh} />
           <p className="roam-quota-note roam-quota-note-error" title={state.error}>
             No disponible
           </p>
-        </section>
+        </div>
       );
     case "ok":
     case "stale": {
       const isStale = state.kind === "stale";
       const age = formatRelativeAge(state.fetchedAt, nowMs);
       return (
-        <section className="roam-quota" aria-label="Cuota de Antigravity">
+        <div className="roam-quota-provider min-w-0">
           <QuotaHeader
+            title={title}
+            logo={logo}
             meta={age}
             showStaleDot={isStale}
             staleTitle={state.kind === "stale" ? `Desactualizado: ${state.error}` : undefined}
@@ -417,14 +477,56 @@ export default function QuotaPanel({ state, refreshing, onRefresh }: QuotaPanelP
           {state.groups.length > 0 ? (
             <div className="roam-quota-groups min-w-0">
               {state.groups.map((group) => (
-                <QuotaGroupRow key={group.id} group={group} nowMs={nowMs} />
+                <QuotaGroupRow
+                  key={group.id}
+                  group={group}
+                  nowMs={nowMs}
+                  showTitle={showGroupTitles}
+                />
               ))}
             </div>
           ) : (
             <p className="roam-quota-note">Sin cuota reportada</p>
           )}
-        </section>
+        </div>
       );
     }
   }
+}
+
+export default function QuotaPanel({ antigravity, opencode, refreshing, onRefresh }: QuotaPanelProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const live =
+    antigravity.kind === "ok" ||
+    antigravity.kind === "stale" ||
+    opencode.kind === "ok" ||
+    opencode.kind === "stale";
+
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => setNowMs(Date.now()), MINUTE_MS);
+    return () => clearInterval(timer);
+  }, [live]);
+
+  return (
+    <section className="roam-quota" aria-label="Cuota de proveedores">
+      <ProviderQuotaSection
+        title="Antigravity"
+        logo={<AntigravityLogo />}
+        state={antigravity}
+        nowMs={nowMs}
+        showGroupTitles
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+      />
+      <div className="roam-quota-divider" role="separator" aria-hidden="true" />
+      <ProviderQuotaSection
+        title="OpenCode Go"
+        logo={<OpenCodeLogo />}
+        state={opencode}
+        nowMs={nowMs}
+        showGroupTitles={false}
+      />
+    </section>
+  );
 }
