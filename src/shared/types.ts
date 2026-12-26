@@ -197,3 +197,37 @@ export interface QuotaSnapshot {
     workbuddy: ProviderQuotaState;
   };
 }
+
+export interface PluginUpdateItem {
+  name: string;
+  kind: "npm" | "git";
+  currentVersion: string;
+  latestVersion: string;
+}
+
+export type PluginUpdatePhase = "stopping_sessions" | "installing" | "reopening_sessions";
+
+export type PluginUpdateState =
+  | { kind: "idle"; lastCheckedAt: number | null; lastUpdatedAt: number | null }
+  | { kind: "checking"; lastCheckedAt: number | null; lastUpdatedAt: number | null }
+  | {
+      kind: "available";
+      checkedAt: number;
+      lastUpdatedAt: number | null;
+      updates: PluginUpdateItem[];
+    }
+  | {
+      kind: "updating";
+      startedAt: number;
+      updates: PluginUpdateItem[];
+      phase: PluginUpdatePhase;
+      sessionCount: number;
+    }
+  | {
+      kind: "error";
+      attemptedAt: number;
+      lastCheckedAt: number | null;
+      lastUpdatedAt: number | null;
+      error: string;
+      updates: PluginUpdateItem[];
+    };

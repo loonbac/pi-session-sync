@@ -5,7 +5,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "no
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readThreadEntries, readTodoState } from "./thread.js";
-import type { QuotaSnapshot, SessionPublish, SubagentSummary } from "../shared/types.js";
+import type { PluginUpdateState, QuotaSnapshot, SessionPublish, SubagentSummary } from "../shared/types.js";
 import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
@@ -15,6 +15,13 @@ import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
 import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
 import type { QuotaTracker } from "./quota-tracker.js";
+import type { PluginUpdater } from "./plugin-updater.js";
+
+const IDLE_PLUGIN_UPDATE_STATE: PluginUpdateState = {
+  kind: "idle",
+  lastCheckedAt: null,
+  lastUpdatedAt: null
+};
 
 const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
   updatedAt: 0,
@@ -61,6 +68,8 @@ export interface SyncServerOptions {
   webPush?: WebPushService;
   /** Optional provider quota tracker for `/quota`, `/quota/refresh`, and SSE `event: quota`. */
   quotaTracker?: QuotaTracker;
+  /** Optional periodic Pi plugin updater for `/plugins/*`, SSE `event: plugins`, and `/sessions/start` guard. */
+  pluginUpdater?: PluginUpdater;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -433,6 +442,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   // open stream, so the PWA no longer polls /sessions every 5 seconds.
   const eventClients = new Set<http.ServerResponse>();
   const quotaClients = new Set<http.ServerResponse>();
+  const pluginClients = new Set<http.ServerResponse>();
+  const pluginUpdater = options.pluginUpdater;
   const clientCleanups = new WeakMap<http.ServerResponse, () => void>();
   let lastBroadcastBody = "";
   let broadcastTimer: NodeJS.Timeout | null = null;
@@ -466,6 +477,25 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   };
 
   const unsubscribeQuota = quotaTracker ? quotaTracker.subscribe(broadcastQuota) : null;
+
+  const pluginsBody = (): string =>
+    JSON.stringify(pluginUpdater ? pluginUpdater.getState() : IDLE_PLUGIN_UPDATE_STATE);
+
+  const broadcastPlugins = (state: PluginUpdateState): void => {
+    if (pluginClients.size === 0) return;
+    const frame = `event: plugins\ndata: ${JSON.stringify(state)}\n\n`;
+    for (const client of pluginClients) {
+      try {
+        if (client.writableLength > 1_048_576 || !client.write(frame)) {
+          dropEventClient(client);
+        }
+      } catch {
+        dropEventClient(client);
+      }
+    }
+  };
+
+  const unsubscribePlugins = pluginUpdater ? pluginUpdater.subscribe(broadcastPlugins) : null;
 
   const normalizeDirPath = (dir: string): string => {
     const trimmed = dir.trim();
@@ -560,12 +590,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       });
       res.write("retry: 3000\n\n");
       eventClients.add(res);
-      const wantsQuota = new URL(req.url ?? "/events", "http://127.0.0.1").searchParams.get("quota") === "1";
+      const parsedEventsUrl = new URL(req.url ?? "/events", "http://127.0.0.1");
+      const wantsQuota = parsedEventsUrl.searchParams.get("quota") === "1";
+      const wantsPlugins = parsedEventsUrl.searchParams.get("plugins") === "1";
       let cleaned = false;
       const cleanup = (): void => {
         if (cleaned) return;
         cleaned = true;
         eventClients.delete(res);
+        pluginClients.delete(res);
         if (quotaClients.delete(res)) {
           quotaTracker?.removeSubscriber();
         }
@@ -576,11 +609,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       // to clients that were already connected.
       res.write(`event: sessions\ndata: ${sessionsBody()}\n\n`);
       // Legacy PWA bundles ignore SSE event names and pass every data frame
-      // to applySessions, so quota events are strictly opt-in (?quota=1).
+      // to applySessions, so quota and plugins events are strictly opt-in.
       if (quotaTracker && wantsQuota) {
         quotaClients.add(res);
         quotaTracker.addSubscriber();
         res.write(`event: quota\ndata: ${quotaBody()}\n\n`);
+      }
+      if (pluginUpdater && wantsPlugins) {
+        pluginClients.add(res);
+        res.write(`event: plugins\ndata: ${pluginsBody()}\n\n`);
       }
       ensureBroadcastTimer();
       req.on("close", cleanup);
@@ -610,6 +647,47 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "quota_refresh_failed" }));
         }
       );
+      return;
+    }
+
+    if (path === "/plugins/status") {
+      if (req.method !== "GET") { res.writeHead(405).end("Method Not Allowed"); return; }
+      sendJson(req, res, 200, pluginsBody(), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/plugins/check") {
+      if (req.method !== "POST") { res.writeHead(405).end("Method Not Allowed"); return; }
+      if (pluginUpdater?.isUpdating()) {
+        res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "updating_plugins" }));
+        return;
+      }
+      const resultPromise = pluginUpdater ? pluginUpdater.checkNow() : Promise.resolve(IDLE_PLUGIN_UPDATE_STATE);
+      void resultPromise.then(
+        (state) => {
+          if (res.writableEnded || res.destroyed) return;
+          sendJson(req, res, 200, JSON.stringify(state), { "cache-control": "no-cache" });
+        },
+        () => {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "plugin_check_failed" }));
+        }
+      );
+      return;
+    }
+
+    if (path === "/plugins/update") {
+      if (req.method !== "POST") { res.writeHead(405).end("Method Not Allowed"); return; }
+      if (!pluginUpdater) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
+        return;
+      }
+      if (pluginUpdater.isUpdating()) {
+        res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "updating_plugins" }));
+        return;
+      }
+      void pluginUpdater.applyUpdates().catch(() => undefined);
+      sendJson(req, res, 202, pluginsBody(), { "cache-control": "no-cache" });
       return;
     }
 
@@ -991,6 +1069,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                 res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "stop_failed" }));
               }
             );
+            return;
+          }
+          if (pluginUpdater?.isUpdating()) {
+            res
+              .writeHead(409, { "content-type": "application/json" })
+              .end(
+                JSON.stringify({
+                  error: "updating_plugins",
+                  message: "Pi está actualizando plugins; intenta de nuevo en unos segundos."
+                })
+              );
             return;
           }
           if (typeof value.workspaceId !== "string" || value.workspaceId.length === 0) {
@@ -1503,8 +1592,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status")) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -1562,9 +1651,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     res.writeHead(404).end("Not Found");
   });
 
-  if (unsubscribeQuota) {
+  if (unsubscribeQuota || unsubscribePlugins) {
     server.once("close", () => {
-      unsubscribeQuota();
+      unsubscribeQuota?.();
+      unsubscribePlugins?.();
     });
   }
 
