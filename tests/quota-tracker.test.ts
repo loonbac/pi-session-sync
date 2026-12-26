@@ -1,0 +1,474 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createSessionRegistry } from "../src/sync/registry.js";
+import { createSyncServer } from "../src/sync/server.js";
+import { createQuotaTracker, parseAgyUsage } from "../src/sync/quota-tracker.js";
+import type { QuotaSnapshot, SessionSnapshot } from "../src/shared/types.js";
+
+const REAL_AGY_SAMPLE = JSON.stringify({
+  conversation_id: "",
+  status: "SUCCESS",
+  response: "Gemini Models\tWeekly Limit Remaining\t49%\t2026-12-27T09:54:21Z",
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          buckets: [
+            {
+              id: "gemini-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: 0.6791465878486633,
+              reset_time: "2026-12-26T07:51:54Z"
+            },
+            {
+              id: "gemini-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 0.4865863025188446,
+              reset_time: "2026-12-27T09:54:21Z"
+            },
+            {
+              id: "gemini-unknown",
+              name: "Ignored",
+              window: "monthly",
+              remaining_fraction: 0.5
+            }
+          ]
+        },
+        {
+          name: "Claude and GPT models",
+          buckets: [
+            {
+              id: "3p-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 1.4,
+              reset_time: "2026-12-28T18:13:35Z"
+            },
+            {
+              id: "3p-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: -0.2
+            }
+          ]
+        }
+      ]
+    }
+  }
+});
+
+function fakeTimers() {
+  let nextId = 1;
+  const tasks = new Map<number, { at: number; cb: () => void }>();
+  let currentTime = 1_000_000;
+
+  return {
+    now: () => currentTime,
+    setTimeoutFn: (cb: () => void, ms: number) => {
+      const id = nextId++;
+      tasks.set(id, { at: currentTime + ms, cb });
+      return id as unknown as ReturnType<typeof setTimeout>;
+    },
+    clearTimeoutFn: (timer: ReturnType<typeof setTimeout>) => {
+      tasks.delete(timer as unknown as number);
+    },
+    pendingCount: () => tasks.size,
+    async advanceBy(ms: number) {
+      const target = currentTime + ms;
+      while (true) {
+        let nextEntry: { id: number; at: number; cb: () => void } | null = null;
+        for (const [id, entry] of tasks) {
+          if (entry.at <= target && (nextEntry === null || entry.at < nextEntry.at)) {
+            nextEntry = { id, at: entry.at, cb: entry.cb };
+          }
+        }
+        if (nextEntry === null) break;
+        tasks.delete(nextEntry.id);
+        currentTime = nextEntry.at;
+        nextEntry.cb();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      currentTime = target;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+function makeSession(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
+  return {
+    app: "pi-session-sync",
+    sessionId: "sess-1",
+    name: "Session 1",
+    cwd: "/tmp/repo",
+    provider: "antigravity-acp",
+    model: "gemini-helium",
+    activity: "idle",
+    startedAt: 100,
+    approvals: [],
+    lastSeen: 1_000,
+    ...overrides
+  };
+}
+
+describe("parseAgyUsage", () => {
+  it("parses real agy 1.6.4 payload, clamps fractions, orders weekly before 5h, ignores unknown windows, handles missing reset_time", () => {
+    const groups = parseAgyUsage(REAL_AGY_SAMPLE);
+    assert.equal(groups.length, 2);
+
+    assert.equal(groups[0].id, "gemini");
+    assert.equal(groups[0].label, "Gemini");
+    assert.deepEqual(
+      groups[0].buckets.map((b) => b.window),
+      ["weekly", "5h"]
+    );
+    assert.equal(groups[0].buckets[0].remainingFraction, 0.4865863025188446);
+    assert.equal(groups[0].buckets[0].resetTime, "2026-12-27T09:54:21Z");
+    assert.equal(groups[0].buckets[1].remainingFraction, 0.6791465878486633);
+
+    assert.equal(groups[1].id, "claude");
+    assert.equal(groups[1].label, "Claude / GPT");
+    assert.equal(groups[1].buckets[0].remainingFraction, 1);
+    assert.equal(groups[1].buckets[1].remainingFraction, 0);
+    assert.equal("resetTime" in groups[1].buckets[1], false);
+  });
+
+  it("rejects invalid JSON, non-SUCCESS status, and empty groups", () => {
+    assert.throws(() => parseAgyUsage("{"), /Invalid agy usage JSON/);
+    assert.throws(
+      () => parseAgyUsage(JSON.stringify({ status: "ERROR", command: { data: { groups: [] } } })),
+      /status ERROR/
+    );
+    assert.throws(
+      () => parseAgyUsage(JSON.stringify({ status: "SUCCESS", command: { data: { groups: [] } } })),
+      /no supported quota groups/
+    );
+  });
+});
+
+describe("createQuotaTracker", () => {
+  it("deduplicates concurrent refresh calls (single-flight)", async () => {
+    let runs = 0;
+    let resolveRun!: (value: string) => void;
+    const tracker = createQuotaTracker({
+      runner: () => {
+        runs += 1;
+        return new Promise<string>((resolve) => {
+          resolveRun = resolve;
+        });
+      }
+    });
+
+    const p1 = tracker.refresh();
+    const p2 = tracker.refresh();
+    const p3 = tracker.refresh();
+    assert.equal(runs, 1);
+
+    resolveRun(REAL_AGY_SAMPLE);
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    assert.equal(r1.providers.antigravity.kind, "ok");
+    assert.deepEqual(r1, r2);
+    assert.deepEqual(r2, r3);
+    tracker.dispose();
+  });
+
+  it("enforces minimum cooldown between successful refreshes", async () => {
+    const timers = fakeTimers();
+    let runs = 0;
+    const tracker = createQuotaTracker({
+      now: timers.now,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+      minCooldownMs: 60_000,
+      runner: async () => {
+        runs += 1;
+        return REAL_AGY_SAMPLE;
+      }
+    });
+
+    await tracker.refresh();
+    assert.equal(runs, 1);
+
+    await timers.advanceBy(30_000);
+    await tracker.refresh();
+    assert.equal(runs, 1);
+
+    await timers.advanceBy(30_000);
+    await tracker.refresh();
+    assert.equal(runs, 2);
+    tracker.dispose();
+  });
+
+  it("preserves last valid groups as stale on failure and escalates backoff 2m -> 5m -> 15m", async () => {
+    const timers = fakeTimers();
+    let runs = 0;
+    let shouldFail = false;
+    const tracker = createQuotaTracker({
+      now: timers.now,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+      minCooldownMs: 60_000,
+      backoffMs: [120_000, 300_000, 900_000],
+      runner: async () => {
+        runs += 1;
+        if (shouldFail) throw new Error("network down");
+        return REAL_AGY_SAMPLE;
+      }
+    });
+
+    // Failure before any success -> error
+    shouldFail = true;
+    const first = await tracker.refresh();
+    assert.equal(first.providers.antigravity.kind, "error");
+    assert.equal(runs, 1);
+
+    // Still inside 2m backoff
+    await timers.advanceBy(119_000);
+    await tracker.refresh();
+    assert.equal(runs, 1);
+
+    // After 2m backoff -> succeeds
+    await timers.advanceBy(1_000);
+    shouldFail = false;
+    const recovered = await tracker.refresh();
+    assert.equal(recovered.providers.antigravity.kind, "ok");
+    assert.equal(runs, 2);
+
+    // Cooldown elapsed -> fails -> transitions to stale keeping groups
+    await timers.advanceBy(60_000);
+    shouldFail = true;
+    const stale = await tracker.refresh();
+    assert.equal(stale.providers.antigravity.kind, "stale");
+    if (stale.providers.antigravity.kind === "stale") {
+      assert.equal(stale.providers.antigravity.groups.length, 2);
+      assert.match(stale.providers.antigravity.error, /network down/);
+    }
+    assert.equal(runs, 3);
+
+    // First failure after reset -> 2m backoff
+    await timers.advanceBy(119_000);
+    await tracker.refresh();
+    assert.equal(runs, 3);
+    await timers.advanceBy(1_000);
+    await tracker.refresh();
+    assert.equal(runs, 4);
+
+    // Second consecutive failure -> 5m backoff
+    await timers.advanceBy(299_000);
+    await tracker.refresh();
+    assert.equal(runs, 4);
+    await timers.advanceBy(1_000);
+    await tracker.refresh();
+    assert.equal(runs, 5);
+
+    // Third consecutive failure -> 15m backoff cap
+    await timers.advanceBy(899_000);
+    await tracker.refresh();
+    assert.equal(runs, 5);
+    await timers.advanceBy(1_000);
+    await tracker.refresh();
+    assert.equal(runs, 6);
+
+    tracker.dispose();
+  });
+
+  it("does zero background work when subscriber count is 0 and debounces antigravity active -> idle only when subscribed", async () => {
+    const timers = fakeTimers();
+    let runs = 0;
+    const tracker = createQuotaTracker({
+      now: timers.now,
+      setTimeoutFn: timers.setTimeoutFn,
+      clearTimeoutFn: timers.clearTimeoutFn,
+      random: () => 0.5,
+      minCooldownMs: 60_000,
+      baseIntervalMs: 180_000,
+      jitterMs: 10_000,
+      postTurnDebounceMs: 12_000,
+      runner: async () => {
+        runs += 1;
+        return REAL_AGY_SAMPLE;
+      }
+    });
+
+    tracker.observeSessions([makeSession({ activity: "thinking" })]);
+    tracker.observeSessions([makeSession({ activity: "idle" })]);
+    await timers.advanceBy(300_000);
+    assert.equal(runs, 0);
+    assert.equal(timers.pendingCount(), 0);
+
+    // Subscribing triggers one immediate refresh from idle
+    tracker.addSubscriber();
+    await timers.advanceBy(0);
+    assert.equal(runs, 1);
+
+    // Wait past cooldown, non-antigravity transition does not trigger refresh
+    await timers.advanceBy(65_000);
+    tracker.observeSessions([makeSession({ sessionId: "other", provider: "anthropic", activity: "thinking" })]);
+    tracker.observeSessions([makeSession({ sessionId: "other", provider: "anthropic", activity: "idle" })]);
+    await timers.advanceBy(15_000);
+    assert.equal(runs, 1);
+
+    // Antigravity active -> idle triggers debounced refresh after 12s
+    tracker.observeSessions([makeSession({ activity: "thinking" })]);
+    tracker.observeSessions([makeSession({ activity: "idle" })]);
+    await timers.advanceBy(11_000);
+    assert.equal(runs, 1);
+    await timers.advanceBy(1_000);
+    assert.equal(runs, 2);
+
+    // Removing the last subscriber cancels periodic and debounce timers
+    tracker.removeSubscriber();
+    assert.equal(timers.pendingCount(), 0);
+    await timers.advanceBy(300_000);
+    assert.equal(runs, 2);
+    tracker.dispose();
+  });
+
+  it("enforces subprocess timeout and kills hung command", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-sync-quota-timeout-"));
+    const script = join(dir, "fake-agy");
+    writeFileSync(script, "#!/bin/sh\nsleep 10\n", "utf8");
+    chmodSync(script, 0o755);
+
+    const hung = createQuotaTracker({
+      agyBin: script,
+      timeoutMs: 120
+    });
+    const started = Date.now();
+    try {
+      const failed = await hung.refresh();
+      assert.equal(failed.providers.antigravity.kind, "error");
+      if (failed.providers.antigravity.kind === "error") {
+        assert.match(failed.providers.antigravity.error, /timed out after 120ms/);
+      }
+      assert.ok(Date.now() - started < 3_000);
+    } finally {
+      hung.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("quota HTTP and SSE routes", () => {
+  it("requires auth for /quota and /quota/refresh, serves snapshots, and broadcasts SSE event: quota", async () => {
+    const token = "test-quota-token";
+    let runs = 0;
+    const tracker = createQuotaTracker({
+      minCooldownMs: 0,
+      baseIntervalMs: 600_000,
+      runner: async () => {
+        runs += 1;
+        return REAL_AGY_SAMPLE;
+      }
+    });
+    const registry = createSessionRegistry({ sessionTtlMs: 60_000 });
+    const server = createSyncServer({ registry, token, quotaTracker: tracker });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const unauthGet = await fetch(`${base}/quota`);
+      assert.equal(unauthGet.status, 401);
+
+      const unauthPost = await fetch(`${base}/quota/refresh`, { method: "POST" });
+      assert.equal(unauthPost.status, 401);
+
+      // Legacy SSE clients without ?quota=1 must never receive event: quota frames.
+      const legacyEvents: string[] = [];
+      const legacyController = new AbortController();
+      const legacyReq = http.get(
+        `${base}/events`,
+        { headers: { Authorization: `Bearer ${token}` }, signal: legacyController.signal },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          let buffer = "";
+          res.on("data", (chunk: Buffer) => {
+            buffer += chunk.toString("utf8");
+            const blocks = buffer.split("\n\n");
+            buffer = blocks.pop() ?? "";
+            for (const block of blocks) {
+              const eventLine = block.split("\n").find((l) => l.startsWith("event:"));
+              if (eventLine) legacyEvents.push(eventLine.slice(6).trim());
+            }
+          });
+        }
+      );
+      legacyReq.on("error", () => {});
+
+      const sseEvents: QuotaSnapshot[] = [];
+      const sseController = new AbortController();
+      const ssePromise = new Promise<void>((resolve, reject) => {
+        const req = http.get(
+          `${base}/events?quota=1`,
+          { headers: { Authorization: `Bearer ${token}` }, signal: sseController.signal },
+          (res) => {
+            assert.equal(res.statusCode, 200);
+            let buffer = "";
+            res.on("data", (chunk: Buffer) => {
+              buffer += chunk.toString("utf8");
+              const blocks = buffer.split("\n\n");
+              buffer = blocks.pop() ?? "";
+              for (const block of blocks) {
+                const lines = block.split("\n");
+                const eventLine = lines.find((l) => l.startsWith("event:"));
+                const dataLine = lines.find((l) => l.startsWith("data:"));
+                if (eventLine?.slice(6).trim() === "quota" && dataLine) {
+                  sseEvents.push(JSON.parse(dataLine.slice(5).trim()) as QuotaSnapshot);
+                  if (sseEvents.some((e) => e.providers.antigravity.kind === "ok")) {
+                    resolve();
+                  }
+                }
+              }
+            });
+          }
+        );
+        req.on("error", (err) => {
+          if ((err as { name?: string }).name === "AbortError") resolve();
+          else reject(err);
+        });
+      });
+
+      const refreshRes = await fetch(`${base}/quota/refresh`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(refreshRes.status, 200);
+      const refreshed = (await refreshRes.json()) as QuotaSnapshot;
+      assert.equal(refreshed.providers.antigravity.kind, "ok");
+
+      const getRes = await fetch(`${base}/quota`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(getRes.status, 200);
+      const current = (await getRes.json()) as QuotaSnapshot;
+      assert.equal(current.providers.antigravity.kind, "ok");
+      assert.ok(runs >= 1);
+
+      await Promise.race([
+        ssePromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Timed out waiting for quota SSE")), 3_000))
+      ]);
+      assert.ok(sseEvents.some((e) => e.providers.antigravity.kind === "ok"));
+      assert.equal(legacyEvents.includes("quota"), false);
+      assert.ok(legacyEvents.includes("sessions"));
+      legacyController.abort();
+      sseController.abort();
+    } finally {
+      tracker.dispose();
+      await new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      });
+    }
+  });
+});
