@@ -13,10 +13,10 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
   - Lint / tipos: `npm run lint` (`eslint .`, `eslint.config.mjs`). Tipos raíz: `npm run build` (`tsc -p tsconfig.json`). Tipos del cliente: `npx tsc -p tsconfig.json --noEmit` dentro de `client/`
   - Build: raíz `npm run build`; cliente `npm run build` dentro de `client/` (`tsc --noEmit` + `vite build`)
   - Deploy del shell: `npm run deploy` dentro de `client/` (estampa `client/src/version.ts` por conteo de commits y copia `client/dist` a `pwa/`)
-  - **Compilar y probar siempre en `nixos-laptop`** (`loonbac@100.64.0.2` por Tailscale; regla global): sincronizar el repo ahí, correr build/tests ahí, y traer de vuelta solo el shell desplegado (`pwa/`) y `client/src/version.ts` si cambió la estampa. Nunca compilar en esta PC.
+  - **Compilar y probar usando el pool de runners** (`nixos-pc` libre → `nixos-laptop` → fallback local acotado en `vps-hostbrr`; regla global): en `nixos-pc` elegible corre local (sondas de navegador con Helium); si se corre en `nixos-laptop` o desde `vps-hostbrr` vía `dev-pool build`, traer de vuelta solo el shell desplegado (`pwa/`) y `client/src/version.ts` si cambió la estampa.
 - **Checks:** ESLint (`npm run lint`, con `@typescript-eslint/switch-exhaustiveness-check` en `error` sobre `src/` y `client/src/`). Sin CI en el repo (no hay `.github/` ni `ci/`). Las reglas viven en la suite `node:test` de `tests/`: unitarias y de marcadores estructurales sobre el cliente, más sondas que levantan la app real (Chromium vía `tests/helpers/app-probe.ts`). `tsconfig.json` raíz y `client/tsconfig.json` con `strict: true`.
 - **Deploy VPS:** `vps-hostbrr` sirve `/opt/pi-session-sync` (app) desde un clon git en `/opt/pi-session-sync-src`. El timer `pi-session-sync-deploy.timer` corre `/usr/local/bin/pi-session-sync-deploy` (copia versionada en `scripts/vps-deploy.sh`) cada 2 minutos: si `origin/main` trae un commit nuevo, compila el clon (raíz + cliente) y recién entonces reemplaza `dist/`, `pwa/`, `src/`, `bin/` y `package.json`, reinicia `pi-session-sync.service` y espera `/health`. Un fallo antes del reemplazo deja la versión anterior sirviendo. Aprovisionamiento inicial: `scripts/vps-setup-deploy.sh` más la deploy key de solo lectura registrada con `gh repo deploy-key add`. `bin/pi-session-sync` es el wrapper que el unit ejecuta (carga `~/.config/pi-sync/token` y lanza `dist/cli/run-helper.js`).
-- **CI local:** no hay `ci/` ni `.github/` configurados todavía en este repo; la sección 9 documenta el flujo objetivo de atestación firmada cuando se adopte. Mientras tanto, la verificación corre en `nixos-laptop` por la regla global de compilar/probar siempre ahí; no hay CI remoto configurado.
+- **CI local:** no hay `ci/` ni `.github/` configurados todavía en este repo; la sección 9 documenta el flujo objetivo de atestación firmada cuando se adopte. Mientras tanto, la verificación corre en el host elegible del pool (`nixos-pc` → `nixos-laptop` → fallback acotado) según la regla global; no hay CI remoto configurado.
 - **Módulos:** (la estructura vigente no sigue la convención `src/modules/` de la sección 1: no reorganizar por la plantilla sin un cambio propio que lo decida)
 
   | Ruta | Responsabilidad | API pública |
@@ -178,7 +178,9 @@ en `if` por todo el repo. Es la fuente más común de «arreglé una cosa y romp
 1. `git diff --stat` contra la lista del paso 2.1. Cada archivo extra se justifica o se revierte.
    En el diff, ninguna bandera, opcional-como-fase o chequeo de archivo nuevo sin justificar
    (sección 1, «Estados explícitos»).
-2. Ejecutar con `ci/ci-local` (sección 9); si el repo todavía no lo tiene, en esta PC:
+2. Ejecutar con `ci/ci-local` (sección 9); si el repo todavía no lo tiene, correr en el host
+   elegible del pool (`nixos-pc` libre → `nixos-laptop` → fallback acotado; desde la VPS con
+   `dev-pool build -- <cmd>`):
    - las pruebas de los archivos tocados;
    - las pruebas de los consumidores encontrados en el paso 2.2;
    - lint y tipos del repo completo (los tipos detectan consumidores rotos).
@@ -256,10 +258,11 @@ Una línea por regla: `- <regla> — <incidente que la originó>`.
 
 ## 9. CI local con atestación firmada
 
-**Las comprobaciones corren antes del commit y antes del PR, en nixos-laptop o en esta PC.
-CI no las vuelve a ejecutar: solo verifica, en segundos, una atestación firmada de que
-corrieron y pasaron sobre ese árbol exacto.** Nunca mandar trabajo a un runner remoto que
-tarda decenas de minutos para «ver si pasa»: es lento y casi imposible de depurar.
+**Las comprobaciones corren antes del commit y antes del PR, en el pool de runners (`nixos-pc`,
+`nixos-laptop` o fallback local acotado). CI no las vuelve a ejecutar: solo verifica, en
+segundos, una atestación firmada de que corrieron y pasaron sobre ese árbol exacto.** Nunca
+mandar trabajo a un runner remoto que tarda decenas de minutos para «ver si pasa»: es lento y
+casi imposible de depurar.
 
 **Montar o cambiar CI, o cuando el proyecto pasa a ser serio** (usuarios reales, despliegue, datos
 o dinero ajenos, varias personas o agentes): cargar antes la skill `ci-rapido`
@@ -269,12 +272,18 @@ más lento, un PR por mejora con números de antes y después.
 
 ### Dónde corren
 
-1. **nixos-laptop**, por Tailscale: `loonbac@100.64.0.2` (sin contraseña). Es el valor
-   por defecto de `ci/ci-local`; otro host con `CI_LOCAL_HOST`.
-2. **Si no funciona** (no conecta o no puede preparar el árbol), `ci/ci-local` cae solo a
-   esta PC y lo deja escrito en la atestación (`host local:<nombre>`). Decirlo en el reporte.
-- **Sudo en el laptop:** nunca `sudo -S` ni contraseñas en comandos. Si un check necesita
-  sudo allí, detenerse y pedírselo al usuario.
+1. **`nixos-pc`** (`loonbac@100.64.0.1` por Tailscale), prioridad #1 si `host-health` lo
+   reporta elegible (online, sin juego activo, RAM ≥ 2 GiB, disco ≥ 15 GB). Si se ejecuta
+   desde el propio `nixos-pc`, corre en local sin SSH.
+2. **`nixos-laptop`** (`loonbac@100.64.0.2` por Tailscale), prioridad #2 cuando `nixos-pc`
+   está ocupado (`gaming: true`) u offline y el laptop es elegible según `host-health`.
+3. **Fallback local:** si ninguno está disponible o elegible, `ci/ci-local` cae a la máquina
+   actual (`host local:<nombre>`, pasando por `vps-safe-build` si existe en la VPS) y lo deja
+   escrito en la atestación. Decirlo en el reporte.
+- Se puede forzar un host concreto con `CI_LOCAL_HOST=<user@ip>` o forzar ejecución local con
+  `--local`.
+- **Sudo en hosts remotos:** nunca `sudo -S` ni contraseñas en comandos. Si un check necesita
+  sudo en otro host, detenerse y pedírselo al usuario.
 
 ### Flujo, en este orden
 
