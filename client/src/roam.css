@@ -110,7 +110,7 @@
   align-items: center;
   gap: 8px;
   min-height: 64px;
-  padding: 0 16px;
+  padding: env(safe-area-inset-top, 0px) 16px 0;
   border-bottom: 1px solid var(--line);
   background: var(--canvas);
 }
@@ -126,7 +126,7 @@
   width: calc(18rem + 16px);
   flex: none;
   min-height: 0;
-  padding: 4px 8px 16px;
+  padding: 0 8px 16px;
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--canvas);
