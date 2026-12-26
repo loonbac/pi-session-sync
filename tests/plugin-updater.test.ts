@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createPluginUpdater } from "../src/sync/plugin-updater.js";
 import type { PluginUpdateItem, PluginUpdateState } from "../src/shared/types.js";
@@ -228,5 +232,56 @@ describe("createPluginUpdater", () => {
 
     updater.dispose();
     assert.equal(cleared, 1);
+  });
+
+  it("default checker: only remote descendants count as updates, total probe failure surfaces as error", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pi-plugcheck-"));
+    const git = (cwd: string, args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+      });
+    try {
+      const seed = join(root, "seed");
+      mkdirSync(seed);
+      git(seed, ["init", "-q", "-b", "main"]);
+      writeFileSync(join(seed, "a.txt"), "a");
+      git(seed, ["add", "."]);
+      git(seed, ["commit", "-qm", "A"]);
+      const work = join(root, "work");
+      git(root, ["clone", "-q", seed, work]);
+      writeFileSync(join(seed, "b.txt"), "b");
+      git(seed, ["add", "."]);
+      git(seed, ["commit", "-qm", "B"]);
+
+      const agentDir = join(root, "agent");
+      mkdirSync(agentDir, { recursive: true });
+      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [work] }));
+      const manager = createFakeSessionManager([
+        { sessionId: "s-1", workspaceId: "ws-1", path: "/repo", startedAt: 1 }
+      ]);
+      const updater = createPluginUpdater({ piAgentDir: agentDir, sessionManager: manager, autoApplyWhenIdle: false });
+
+      // Remote B descends from local A -> update available.
+      const available = await updater.checkNow();
+      assert.equal(available.kind, "available");
+
+      // Local divergent commit on A -> no longer a descendant update.
+      writeFileSync(join(work, "c.txt"), "c");
+      git(work, ["add", "."]);
+      git(work, ["commit", "-qm", "C-divergent"]);
+      const diverged = await updater.checkNow();
+      assert.equal(diverged.kind, "idle");
+
+      // Broken remote -> every probe fails -> error state, not silent idle.
+      git(work, ["remote", "set-url", "origin", join(root, "does-not-exist")]);
+      const broken = await updater.checkNow();
+      assert.equal(broken.kind, "error");
+      assert.match(broken.error, /plugin update check failed/);
+      updater.dispose();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

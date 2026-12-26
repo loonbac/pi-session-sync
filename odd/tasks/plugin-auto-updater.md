@@ -16,6 +16,7 @@ Scope: `src/shared/`, `src/sync/`, `src/helper/`, `client/src/`, `tests/`
 
 ## Log
 - L1 (user): "hay que hacer que los plugins se actualicen cada cierto tiempo, que no deje abrir una nueva sesion si pi se esta actualizando, y que la web detecte si hay actalizacion pendiente que permita actualizar eso cerrara todas las sesiones de pi y volvera a abrirlas tal y como estaban"
+- L3 (user): "dale comprela los no bloqueqntes tambien" — resolve the non-blocking advisories from the approved RDD review: total probe failure must surface as `error` (not silent idle), git updates only when the remote HEAD descends from local HEAD, unique labels for same-basename repos, and PWA fallback polling also refreshes plugin status.
 - L2 (Autonomous ODD Step 3 — reversible decisions):
   - Default check interval: 30 minutes (`1_800_000` ms), configurable via `PI_SYNC_PLUGIN_CHECK_INTERVAL_MS`. Rejected: 1–5 min (too noisy against npm/git remotes).
   - Auto-apply policy: when periodic check finds updates and `sessionManager.list().length === 0`, apply automatically right away; when ≥1 managed session is active, transition to `available` and let the user trigger the restart from the PWA so active work is never killed unexpectedly.
