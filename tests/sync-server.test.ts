@@ -693,3 +693,82 @@ test("POST /sessions/start rejects resuming a session that is already open in th
     assert.equal(body.error, "already_open");
   });
 });
+
+test("CLI/SSH sessions are marked managed:false, cannot be stopped or have their workspace deleted until retired and taken over by the web", async () => {
+  await withFullServer(async ({ base, workspace }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    const ws = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) })).json()) as { workspace: { id: string } }).workspace;
+
+    // 1. CLI/SSH session publishes directly to the daemon without SessionManager.
+    const cliId = "cli-ssh-session";
+    const pub = await fetch(`${base}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(session({ sessionId: cliId, cwd: workspace }))
+    });
+    assert.equal(pub.status, 204);
+
+    const list1 = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ sessionId: string; managed?: boolean }>;
+    };
+    assert.equal(list1.sessions.find((s) => s.sessionId === cliId)?.managed, false, "sesión CLI/SSH se reporta con managed: false");
+
+    // 2. Web cannot stop the CLI/SSH session.
+    const stopCli = await fetch(`${base}/sessions/stop`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ sessionId: cliId })
+    });
+    assert.equal(stopCli.status, 403, "no se puede cerrar desde la web una sesión abierta por CLI/SSH");
+    assert.equal(((await stopCli.json()) as { error?: string }).error, "not_managed");
+
+    // 3. Web cannot delete the workspace while the CLI/SSH session is live there.
+    const delWhileCli = await fetch(`${base}/workspaces/${ws.id}`, { method: "DELETE", headers: auth });
+    assert.equal(delWhileCli.status, 400, "no se puede borrar el workspace con una sesión CLI/SSH viva");
+    assert.equal(((await delWhileCli.json()) as { error?: string }).error, "session_live");
+
+    // 4. User exits the CLI/SSH session -> retires from registry.
+    const ret = await fetch(`${base}/retire`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ sessionId: cliId })
+    });
+    assert.equal(ret.status, 204);
+
+    // 5. Now the web resumes that same session -> managed: true and closable from the web.
+    const resumed = await fetch(`${base}/sessions/start`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ workspaceId: ws.id, resumeSessionId: cliId })
+    });
+    assert.equal(resumed.status, 200);
+
+    // Simulate the web-spawned child publishing its snapshot.
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(session({ sessionId: cliId, cwd: workspace }))
+    });
+    const list2 = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ sessionId: string; managed?: boolean }>;
+    };
+    assert.equal(list2.sessions.find((s) => s.sessionId === cliId)?.managed, true, "al retomarla la web pasa a managed: true");
+
+    // 6. Now POST /sessions/stop succeeds and immediately removes it from /sessions.
+    const stopWeb = await fetch(`${base}/sessions/stop`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ sessionId: cliId })
+    });
+    assert.equal(stopWeb.status, 204, "una sesión controlada por la web sí se puede cerrar");
+
+    const list3 = (await (await fetch(`${base}/sessions`, { headers: auth })).json()) as {
+      sessions: Array<{ sessionId: string }>;
+    };
+    assert.equal(list3.sessions.some((s) => s.sessionId === cliId), false, "al cerrarla desaparece de /sessions al instante");
+
+    // 7. Workspace can now be deleted cleanly.
+    const delAfter = await fetch(`${base}/workspaces/${ws.id}`, { method: "DELETE", headers: auth });
+    assert.equal(delAfter.status, 204);
+  }, { killTimeoutMs: 300 });
+});

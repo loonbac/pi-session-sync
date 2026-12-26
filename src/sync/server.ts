@@ -425,10 +425,21 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   let broadcastScheduled = false;
   let lastPingAt = 0;
 
+  const normalizeDirPath = (dir: string): string => {
+    const trimmed = dir.trim();
+    if (!trimmed) return "";
+    return resolve(trimmed);
+  };
+
   const sessionsBody = (): string => {
     // S1: la lista viva es exactamente lo publicado por las extensiones; ni
     // registros de presencia ni transcripts de disco entran aquí.
-    return JSON.stringify({ sessions: registry.aggregate().sessions, subagents: subagentCount() });
+    const managedIds = new Set(options.sessionManager?.list().map((item) => item.sessionId) ?? []);
+    const sessions = registry.aggregate().sessions.map((session) => ({
+      ...session,
+      managed: managedIds.has(session.sessionId)
+    }));
+    return JSON.stringify({ sessions, subagents: subagentCount() });
   };
 
   const broadcastSessions = (force = false): void => {
@@ -835,7 +846,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           res.writeHead(400).end("Bad Request");
           return;
         }
-        if (manager.list().some((session) => session.workspaceId === id)) {
+        const targetWorkspace = store.get(id);
+        const targetPath = targetWorkspace ? normalizeDirPath(targetWorkspace.path) : "";
+        const hasLiveRegistrySession =
+          targetPath !== "" &&
+          registry.aggregate().sessions.some((session) => normalizeDirPath(session.cwd) === targetPath);
+        if (manager.list().some((session) => session.workspaceId === id) || hasLiveRegistrySession) {
           res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "session_live" }));
           return;
         }
@@ -883,8 +899,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
               return;
             }
             const wanted = value.sessionId;
+            const isManaged = manager.list().some((session) => session.sessionId === wanted);
+            if (!isManaged && registry.has(wanted)) {
+              res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_managed" }));
+              return;
+            }
             manager.stop(wanted).then(
               () => {
+                registry.retire(wanted);
+                broadcastSessions();
                 res.writeHead(204).end();
               },
               (error: unknown) => {
