@@ -72,6 +72,7 @@ interface SessionSnapshot {
   commands?: { name: string; description?: string; source: string }[];
   source?: SessionSource;
   reachable?: boolean;
+  managed?: boolean;
 }
 
 interface Aggregate {
@@ -151,6 +152,7 @@ function toRow(session: SessionSnapshot, botColor?: string): TaskRow {
     label: sessionLabel(session),
     amount: session.activity === "starting" ? "conectando…" : timeAgo(session.startedAt) || stateLabel,
     ...(botState ? { botState, ...(botColor ? { botColor } : {}) } : {}),
+    closable: session.managed === true,
     status:
       session.approvals.length > 0
         ? "attention"
@@ -724,6 +726,7 @@ function App() {
       startedAt: Math.floor(Date.now() / 1000),
       approvals: [],
       source: "published",
+      managed: true,
       createdAtMs: Date.now()
     };
     setStartingSessions((current) => ({ ...current, [sessionId]: pending }));
@@ -742,6 +745,31 @@ function App() {
     }, STARTING_TIMEOUT_MS);
     setSelectedId(sessionId);
     void refresh();
+  };
+
+  const closeManagedSession = async (targetSessionId: string) => {
+    try {
+      const response = await fetch("./sessions/stop", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ sessionId: targetSessionId })
+      });
+      if (!response.ok && response.status !== 204) {
+        setError(await readCallFailure(response, "no se pudo cerrar la sesión"));
+        return;
+      }
+      setStartingSessions((current) => {
+        if (!(targetSessionId in current)) return current;
+        const next = { ...current };
+        delete next[targetSessionId];
+        return next;
+      });
+      setSelectedId((current) => (current === targetSessionId ? null : current));
+      setWorkspacesRefresh((current) => current + 1);
+      void refresh();
+    } catch {
+      setError("sin conexión — no se pudo cerrar la sesión");
+    }
   };
 
   const resumeFromEmptySession = async (
@@ -941,6 +969,7 @@ function App() {
             openSessionIds={openSessionIds}
             selectedId={selectedId}
             onSelectSession={setSelectedId}
+            onCloseSession={closeManagedSession}
             query={query}
             onStarted={(sessionId, workspace) => beginOptimisticSession(sessionId, workspace)}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
@@ -961,49 +990,58 @@ function App() {
                 <p className="roam-empty-text">Ninguna sesión coincide con «{query.trim()}».</p>
               </div>
             ) : (
-              visibleGroups.map((group) => {
-                const collapsed = Boolean(collapsedGroups[group.name]);
-                return (
-                  <section key={group.name} className="roam-section">
-                    <h2 className="sr-only text-[12px]">{group.name}</h2>
-                    <button
-                      type="button"
-                      className="roam-line has-fold"
-                      aria-expanded={!collapsed}
-                      onClick={() =>
-                        setCollapsedGroups((previous) => ({
-                          ...previous,
-                          [group.name]: !previous[group.name]
-                        }))
-                      }
-                    >
-                      <span className="roam-fold" aria-hidden="true">
-                        <span className="roam-fold-icon">
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                          </svg>
-                        </span>
-                        <span className="roam-fold-chevron">
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M6 9l6 6 6-6" />
-                          </svg>
-                        </span>
-                      </span>
-                      <span className="roam-name">{group.name}</span>
-                      <span className="roam-end">
-                        <span className="roam-end-text">{group.sessions.length}</span>
-                      </span>
-                    </button>
-                    {!collapsed && (
-                      <TaskRows
-                        rows={group.sessions.map((session) => toRow(session, botColors[session.sessionId]))}
-                        selectedKey={selectedId}
-                        onToggleRow={(key) => setSelectedId(key)}
-                      />
-                    )}
-                  </section>
-                );
-              })
+              visibleGroups.length > 0 && (
+                <ul className="flex flex-col gap-1 px-2.5">
+                  {visibleGroups.map((group) => {
+                    const collapsed = Boolean(collapsedGroups[group.name]);
+                    return (
+                      <li
+                        key={group.name}
+                        className="workspace-row rounded-[10px] border border-line bg-surface"
+                      >
+                        <h2 className="sr-only text-[12px]">{group.name}</h2>
+                        <div className="flex items-center gap-1 pr-1">
+                          <button
+                            type="button"
+                            className="roam-line has-fold"
+                            aria-expanded={!collapsed}
+                            onClick={() =>
+                              setCollapsedGroups((previous) => ({
+                                ...previous,
+                                [group.name]: !previous[group.name]
+                              }))
+                            }
+                          >
+                            <span className="roam-fold" aria-hidden="true">
+                              <span className="roam-fold-icon">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                                </svg>
+                              </span>
+                              <span className="roam-fold-chevron">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M6 9l6 6 6-6" />
+                                </svg>
+                              </span>
+                            </span>
+                            <span className="roam-name">{group.name}</span>
+                          </button>
+                        </div>
+                        {!collapsed && (
+                          <div className="workspace-sessions border-t border-line">
+                            <TaskRows
+                              rows={group.sessions.map((session) => toRow(session, botColors[session.sessionId]))}
+                              selectedKey={selectedId}
+                              onToggleRow={(key) => setSelectedId(key)}
+                              onCloseRow={closeManagedSession}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
             )}
           </div>
           <footer className="roam-foot">

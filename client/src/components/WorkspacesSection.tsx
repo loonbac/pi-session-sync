@@ -37,6 +37,7 @@ export default function WorkspacesSection({
   openSessionIds = [],
   selectedId = null,
   onSelectSession,
+  onCloseSession,
   query = ""
 }: {
   token: string;
@@ -48,6 +49,7 @@ export default function WorkspacesSection({
   openSessionIds?: readonly string[];
   selectedId?: string | null;
   onSelectSession?: (sessionId: string) => void;
+  onCloseSession?: (sessionId: string) => void;
   query?: string;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -316,6 +318,7 @@ export default function WorkspacesSection({
                     rows={rows}
                     selectedKey={selectedId}
                     onToggleRow={(key) => onSelectSession?.(key)}
+                    onCloseRow={onCloseSession}
                   />
                 </div>
               )}

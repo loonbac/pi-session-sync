@@ -105,6 +105,8 @@ export interface SessionSnapshot extends SessionPublish {
   source?: SessionSource;
   /** True only when the daemon could actually send to it via a live presence socket. */
   reachable?: boolean;
+  /** True when the web daemon's SessionManager spawned this session (closable from the web). */
+  managed?: boolean;
 }
 
 export type SubagentStatus =
