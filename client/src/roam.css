@@ -686,6 +686,33 @@
   font-size: 13px;
 }
 
+/* Compact plugin-update notice in the rail (available / updating / error). */
+.roam-plugin-banner {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.roam-plugin-banner-title {
+  color: var(--ink);
+}
+
+.roam-plugin-banner-note {
+  color: var(--ink-3);
+}
+
+.roam-plugin-banner .btn-spring:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.roam-plugin-banner .btn-spring.bg-accent:hover:not(:disabled) {
+  background: var(--accent);
+  color: #ffffff;
+  filter: brightness(1.05);
+}
+
 /* Update notice below the chrome bar, never over the title/theme control. */
 .update-pill-wrap {
   position: fixed;
