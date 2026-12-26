@@ -118,9 +118,15 @@ async function checkGitDirectory(dir: string, label: string): Promise<PluginUpda
   const dirty = await runCmd("git", ["-C", dir, "status", "--porcelain"]);
   if (dirty.length > 0) return null;
   const localSha = await runCmd("git", ["-C", dir, "rev-parse", "HEAD"]);
-  const remoteOut = await runCmd("git", ["-C", dir, "ls-remote", "origin", "HEAD"]);
-  const remoteSha = remoteOut.split(/\s+/)[0]?.trim() ?? "";
+  await runCmd("git", ["-C", dir, "fetch", "-q", "origin", "HEAD"]);
+  const remoteSha = await runCmd("git", ["-C", dir, "rev-parse", "FETCH_HEAD"]);
   if (!localSha || !remoteSha || localSha === remoteSha) return null;
+  // Ahead/diverged local work is not an update: only a remote descendant can be fast-forwarded.
+  try {
+    await runCmd("git", ["-C", dir, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"]);
+  } catch {
+    return null;
+  }
   return {
     name: label,
     kind: "git",
@@ -195,6 +201,19 @@ export function createPluginUpdater(options: PluginUpdaterOptions = {}): PluginU
     const packages = readConfiguredPackages(piAgentDir);
     gitTargets.clear();
     const tasks: Array<Promise<PluginUpdateItem | null>> = [];
+    const usedLabels = new Set<string>();
+    const uniqueLabel = (preferred: string, dir: string): string => {
+      let label = preferred;
+      if (usedLabels.has(label)) {
+        const parts = dir.split("/").filter(Boolean);
+        label = `${parts[parts.length - 2] ?? "repo"}/${preferred}`;
+      }
+      const base = label;
+      let n = 2;
+      while (usedLabels.has(label)) label = `${base}-${n++}`;
+      usedLabels.add(label);
+      return label;
+    };
 
     for (const entry of packages) {
       if (entry.startsWith("npm:")) {
@@ -204,18 +223,28 @@ export function createPluginUpdater(options: PluginUpdaterOptions = {}): PluginU
         const repoPath = entry.slice("git:".length).trim().replace(/\.git$/, "");
         if (repoPath) {
           const dir = join(piAgentDir, "git", repoPath);
-          gitTargets.set(repoPath, { name: repoPath, dir });
-          tasks.push(checkGitDirectory(dir, repoPath));
+          const label = uniqueLabel(repoPath, dir);
+          gitTargets.set(label, { name: label, dir });
+          tasks.push(checkGitDirectory(dir, label));
         }
       } else {
         const dir = resolve(piAgentDir, entry);
-        const label = basename(dir);
+        const label = uniqueLabel(basename(dir), dir);
         gitTargets.set(label, { name: label, dir });
         tasks.push(checkGitDirectory(dir, label));
       }
     }
 
     const settled = await Promise.allSettled(tasks);
+    const failures = settled.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    const successes = settled.filter((r) => r.status === "fulfilled").length;
+    if (tasks.length > 0 && successes === 0 && failures.length > 0) {
+      const first = failures[0]?.reason;
+      throw new Error(`plugin update check failed: ${first instanceof Error ? first.message : String(first)}`);
+    }
+    if (failures.length > 0) {
+      console.error(`[pi-session-sync] plugin update check partially failed (${failures.length}/${tasks.length})`);
+    }
     const updates: PluginUpdateItem[] = [];
     for (const result of settled) {
       if (result.status === "fulfilled" && result.value) {
