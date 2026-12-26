@@ -159,3 +159,35 @@ export interface PushPayload {
   body: string;
   sessionId: string;
 }
+
+export type QuotaWindow = "weekly" | "5h";
+
+export interface QuotaBucket {
+  id: string;
+  name: string;
+  window: QuotaWindow;
+  /** Fraction remaining in [0, 1]. */
+  remainingFraction: number;
+  /** ISO-8601 timestamp when this bucket resets; absent when intact/unbounded. */
+  resetTime?: string;
+}
+
+export interface QuotaGroup {
+  /** Stable normalized group id, e.g. "gemini" or "claude". */
+  id: string;
+  label: string;
+  buckets: QuotaBucket[];
+}
+
+export type ProviderQuotaState =
+  | { kind: "idle" }
+  | { kind: "ok"; fetchedAt: number; groups: QuotaGroup[] }
+  | { kind: "stale"; fetchedAt: number; groups: QuotaGroup[]; error: string }
+  | { kind: "error"; error: string; attemptedAt: number };
+
+export interface QuotaSnapshot {
+  updatedAt: number;
+  providers: {
+    antigravity: ProviderQuotaState;
+  };
+}

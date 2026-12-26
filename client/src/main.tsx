@@ -11,6 +11,11 @@ import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
 import SubagentsPanel, { type SubagentSummary } from "./components/SubagentsPanel";
+import QuotaPanel, {
+  type ProviderQuotaState,
+  type QuotaGroup,
+  type QuotaSnapshot
+} from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
 import WorkspacesSection from "./components/WorkspacesSection";
 import {
@@ -86,6 +91,77 @@ interface StartingSession extends SessionSnapshot {
 
 const STARTING_TIMEOUT_MS = 30_000;
 const STARTING_TIMEOUT_ERROR = "la sesión no llegó a conectarse con pi — intenta de nuevo";
+
+function isQuotaStateKind(value: unknown): value is ProviderQuotaState["kind"] {
+  return value === "idle" || value === "ok" || value === "stale" || value === "error";
+}
+
+/** Valida el sobre mínimo de `QuotaSnapshot` recibido por SSE o `./quota`. */
+function readQuotaSnapshot(value: unknown): QuotaSnapshot | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { updatedAt?: unknown; providers?: unknown };
+  if (!raw.providers || typeof raw.providers !== "object") return null;
+  const antigravity = (raw.providers as { antigravity?: unknown }).antigravity;
+  if (!antigravity || typeof antigravity !== "object") return null;
+  const state = antigravity as {
+    kind?: unknown;
+    fetchedAt?: unknown;
+    groups?: unknown;
+    error?: unknown;
+    attemptedAt?: unknown;
+  };
+  const kind = state.kind;
+  if (!isQuotaStateKind(kind)) return null;
+  const updatedAt = typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now();
+  switch (kind) {
+    case "idle":
+      return { updatedAt, providers: { antigravity: { kind: "idle" } } };
+    case "ok":
+      if (typeof state.fetchedAt !== "number" || !Array.isArray(state.groups)) return null;
+      return {
+        updatedAt,
+        providers: {
+          antigravity: {
+            kind: "ok",
+            fetchedAt: state.fetchedAt,
+            groups: state.groups as QuotaGroup[]
+          }
+        }
+      };
+    case "stale":
+      if (
+        typeof state.fetchedAt !== "number" ||
+        !Array.isArray(state.groups) ||
+        typeof state.error !== "string"
+      ) {
+        return null;
+      }
+      return {
+        updatedAt,
+        providers: {
+          antigravity: {
+            kind: "stale",
+            fetchedAt: state.fetchedAt,
+            groups: state.groups as QuotaGroup[],
+            error: state.error
+          }
+        }
+      };
+    case "error":
+      if (typeof state.error !== "string") return null;
+      return {
+        updatedAt,
+        providers: {
+          antigravity: {
+            kind: "error",
+            error: state.error,
+            attemptedAt: typeof state.attemptedAt === "number" ? state.attemptedAt : updatedAt
+          }
+        }
+      };
+  }
+  return null;
+}
 
 /**
  * Device token: ?token= wins and is remembered, stored token otherwise.
@@ -224,6 +300,11 @@ function App() {
   const [subagentsError, setSubagentsError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
+  const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
+    updatedAt: 0,
+    providers: { antigravity: { kind: "idle" } }
+  }));
+  const [quotaRefreshing, setQuotaRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
@@ -379,6 +460,44 @@ function App() {
     return () => clearInterval(timer);
   }, [isAuthenticated, subagentsOpen, subagentCount, fetchSubagents]);
 
+  const fetchQuota = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const response = await fetch("./quota", {
+        headers: authHeaders(token),
+        cache: "no-store"
+      });
+      if (!response.ok) return;
+      const snapshot = readQuotaSnapshot(await response.json());
+      if (snapshot) setQuota(snapshot);
+    } catch {
+      // Sin ruta de cuota o sin red: el panel conserva su último estado.
+    }
+  }, [isAuthenticated, token]);
+
+  const handleRefreshQuota = useCallback(async () => {
+    if (!isAuthenticated || quotaRefreshing) return;
+    setQuotaRefreshing(true);
+    try {
+      const response = await fetch("./quota/refresh", {
+        method: "POST",
+        headers: authHeaders(token)
+      });
+      if (!response.ok) return;
+      const snapshot = readQuotaSnapshot(await response.json());
+      if (snapshot) setQuota(snapshot);
+    } catch {
+      // Si el daemon no puede refrescar, el panel conserva la última lectura.
+    } finally {
+      setQuotaRefreshing(false);
+    }
+  }, [isAuthenticated, token, quotaRefreshing]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void fetchQuota();
+  }, [isAuthenticated, fetchQuota]);
+
   useEffect(() => {
     if (!isAuthenticated) return;
     let active: AbortController | null = null;
@@ -396,13 +515,14 @@ function App() {
     const startFallback = () => {
       if (fallbackTimer) return;
       void refresh();
+      void fetchQuota();
       fallbackTimer = setInterval(() => void refresh(), 5000);
     };
     const connect = async () => {
       const attempt = new AbortController();
       active = attempt;
       try {
-        const response = await fetch("./events", {
+        const response = await fetch("./events?quota=1", {
           headers: authHeaders(token),
           signal: attempt.signal
         });
@@ -425,10 +545,18 @@ function App() {
           while (boundary >= 0) {
             const frame = buffer.slice(0, boundary);
             buffer = buffer.slice(boundary + 2);
+            const eventLine = frame.split("\n").find((line) => line.startsWith("event:"));
+            const eventName = eventLine ? eventLine.slice(6).trim() : "message";
             const dataLine = frame.split("\n").find((line) => line.startsWith("data:"));
             if (dataLine) {
               try {
-                applySessions(JSON.parse(dataLine.slice(5).trim()) as Aggregate);
+                const payload: unknown = JSON.parse(dataLine.slice(5).trim());
+                if (eventName === "quota") {
+                  const snapshot = readQuotaSnapshot(payload);
+                  if (snapshot) setQuota(snapshot);
+                } else {
+                  applySessions(payload as Aggregate);
+                }
               } catch {
                 // Un frame incompleto no rompe el stream; el siguiente lo corrige.
               }
@@ -456,7 +584,7 @@ function App() {
       if (retryTimer) clearTimeout(retryTimer);
       stopFallback();
     };
-  }, [isAuthenticated, token, refresh, applySessions]);
+  }, [isAuthenticated, token, refresh, applySessions, fetchQuota]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -894,7 +1022,7 @@ function App() {
     <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
       <div className="roam-body">
-        <nav aria-label="Sesiones" className="roam-rail overflow-y-auto">
+        <nav aria-label="Sesiones" className="roam-rail">
           <div className="roam-rail-head">
             <div className="roam-topbar-title">
               <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
@@ -904,7 +1032,8 @@ function App() {
               <NotificationToggle token={token} />
             </div>
           </div>
-          <div className="roam-rail-actions">
+          <div className="roam-rail-scroll min-h-0 flex-1 overflow-y-auto">
+            <div className="roam-rail-actions">
             <button
               type="button"
               className="roam-line has-lead"
@@ -1044,11 +1173,19 @@ function App() {
               )
             )}
           </div>
+          </div>
           <footer className="roam-foot">
             <div className="roam-foot-theme">
               <ThemeToggle />
             </div>
           </footer>
+          <div className="roam-quota-footer flex-shrink-0">
+            <QuotaPanel
+              state={quota.providers.antigravity}
+              refreshing={quotaRefreshing}
+              onRefresh={handleRefreshQuota}
+            />
+          </div>
         </nav>
         <div className="roam-desktop-main relative">
           <header className="roam-main-topbar">

@@ -127,10 +127,22 @@
   flex: none;
   min-height: 0;
   padding: 0 8px 16px;
-  overflow-y: auto;
+  overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--canvas);
+}
+
+.roam-rail-scroll {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-right: 2px;
+  margin-right: -2px;
   scrollbar-width: none;
+}
+
+.roam-rail-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .roam-rail::-webkit-scrollbar {
@@ -403,10 +415,202 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: auto;
-  padding: 8px 8px 0;
+  margin-top: 0;
+  padding: 8px;
   border-top: 1px solid var(--line);
   color: var(--ink-2);
+}
+
+.roam-quota-footer {
+  flex: none;
+  min-width: 0;
+  margin: 0 -8px -16px;
+  padding: 8px 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+.roam-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.roam-quota-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.roam-quota-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.roam-quota-stale-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--orange);
+}
+
+.roam-quota-age {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.roam-quota-refresh-wrap {
+  display: flex;
+  margin-left: auto;
+  flex: none;
+}
+
+.roam-quota-refresh {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.roam-quota-refresh:hover {
+  background: var(--hover);
+  color: var(--ink-2);
+}
+
+.roam-quota-refresh:active {
+  background: var(--inset);
+}
+
+.roam-quota-refresh:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.roam-quota-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.roam-quota-note-error {
+  color: var(--red);
+}
+
+.roam-quota-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.roam-quota-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.roam-quota-group-title {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.roam-quota-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.roam-quota-row-primary {
+  min-height: 18px;
+}
+
+.roam-quota-row-secondary {
+  min-height: 16px;
+}
+
+.roam-quota-window {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.roam-quota-track {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--inset);
+}
+
+.roam-quota-track-primary {
+  height: 6px;
+}
+
+.roam-quota-track-secondary {
+  height: 4px;
+}
+
+.roam-quota-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 220ms ease, background-color 220ms ease;
+}
+
+.roam-quota-fill-ok {
+  background: var(--green);
+}
+
+.roam-quota-fill-warn {
+  background: var(--orange);
+}
+
+.roam-quota-fill-critical {
+  background: var(--red);
+}
+
+.roam-quota-value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.roam-quota-sep {
+  color: var(--ink-4);
+}
+
+.roam-quota-countdown {
+  color: var(--ink-3);
 }
 
 .roam-app-icon {
@@ -543,7 +747,12 @@
   .roam-rail {
     width: 100%;
     border-right: none;
-    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    padding-bottom: 0;
+  }
+
+  .roam-quota-footer {
+    margin: 0 -8px;
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
   }
 
   .roam-line,
