@@ -46,8 +46,16 @@ interface ExtensionContextView {
       message?: string,
       options?: { timeout?: number; signal?: AbortSignal; blockedKind?: string }
     ) => Promise<boolean>;
-    select?: (title: string, options: string[]) => Promise<string | undefined>;
-    input?: (title: string, placeholder?: string) => Promise<string | undefined>;
+    select?: (
+      title: string,
+      options: string[],
+      options2?: { timeout?: number; signal?: AbortSignal }
+    ) => Promise<string | undefined>;
+    input?: (
+      title: string,
+      placeholder?: string,
+      options?: { timeout?: number; signal?: AbortSignal }
+    ) => Promise<string | undefined>;
   };
 }
 
@@ -221,9 +229,69 @@ export default function (pi: PiHost): void {
   let latestCtx: ExtensionContextView | null = null;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
   let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
+  let pendingSelect: {
+    id: string;
+    title: string;
+    options: readonly string[];
+    resolve: (value: string | undefined) => void;
+  } | null = null;
+  let pendingInput: {
+    id: string;
+    title: string;
+    resolve: (value: string | undefined) => void;
+  } | null = null;
   let confirmCount = 0;
+  let selectCount = 0;
+  let inputCount = 0;
   let confirmBridgeTimer: ReturnType<typeof setInterval> | null = null;
   const patchedUi = new WeakSet<object>();
+
+  const splitPromptTitle = (title: string): { summary: string; message?: string } => {
+    const lines = title.split("\n");
+    const first = lines.find((line) => line.trim().length > 0)?.trim() ?? title.trim();
+    const rest = lines.slice(1).join("\n").trim();
+    return rest ? { summary: first, message: rest } : { summary: first };
+  };
+
+  const resolveSelectAnswer = (
+    text: string,
+    title: string,
+    options: readonly string[]
+  ): string | undefined => {
+    const trimmed = text.trim();
+    if (!trimmed) return undefined;
+    const prefix = `${title}:`;
+    const candidate = trimmed.startsWith(prefix)
+      ? trimmed.slice(prefix.length).trim()
+      : trimmed;
+    const matchOption = (value: string): string | undefined => {
+      const exact = options.find((opt) => opt === value);
+      if (exact !== undefined) return exact;
+      const lower = value.toLowerCase();
+      const ci = options.find((opt) => opt.trim().toLowerCase() === lower);
+      if (ci !== undefined) return ci;
+      if (/^\d+$/.test(value)) {
+        const index = Number(value) - 1;
+        if (index >= 0 && index < options.length) return options[index];
+      }
+      return undefined;
+    };
+    const direct = matchOption(candidate);
+    if (direct !== undefined) return direct;
+    const colonAt = candidate.lastIndexOf(":");
+    if (colonAt >= 0) {
+      const tail = candidate.slice(colonAt + 1).trim();
+      const fromTail = matchOption(tail);
+      if (fromTail !== undefined) return fromTail;
+    }
+    return undefined;
+  };
+
+  const resolveInputAnswer = (text: string, title: string): string => {
+    const trimmed = text.trim();
+    const prefix = `${title}:`;
+    return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length).trim() : trimmed;
+  };
 
   // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
   // tools de Pi gana la última extensión cargada, así que esto gobierna solo
@@ -343,49 +411,174 @@ export default function (pi: PiHost): void {
   };
 
   /**
-   * Bridge ctx.ui.confirm to the phone: Pi shares one UI context across
-   * extensions, so wrapping confirm lets prompts from other extensions
-   * (pi-night-shift's delivery guard, etc.) be answered from the web while
-   * the terminal prompt stays available. Whichever answers first wins.
+   * Bridge ctx.ui.confirm, ctx.ui.select, and ctx.ui.input to the phone: Pi
+   * shares one UI context across extensions, so wrapping all three lets prompts
+   * from other extensions (gentle-pi's gitPush/guard selectors, pi-night-shift's
+   * delivery guard, etc.) be answered from the web while the terminal prompt
+   * stays available. Whichever answers first wins.
    */
   const installConfirmBridge = (ctx: ExtensionContextView | null): void => {
     const ui = ctx?.ui;
-    if (!ui || typeof ui.confirm !== "function" || patchedUi.has(ui)) return;
+    if (!ui || patchedUi.has(ui)) return;
+    if (
+      typeof ui.confirm !== "function" &&
+      typeof ui.select !== "function" &&
+      typeof ui.input !== "function"
+    ) {
+      return;
+    }
     patchedUi.add(ui);
-    const original = ui.confirm.bind(ui);
-    ui.confirm = async (title, message, options) => {
-      if (!controlServer) return original(title, message, options);
-      const id = `confirm:${++confirmCount}`;
-      const current = state.view().approvals.filter((approval) => approval.kind !== "confirm");
-      current.push({
-        id,
-        kind: "confirm",
-        summary: title,
-        ...(typeof message === "string" ? { message } : {}),
-        askedAt: Date.now()
-      });
-      state.setApprovals(current);
-      void publishCurrent({ force: true });
 
-      const abort = new AbortController();
-      const fromWeb = new Promise<boolean>((resolve) => {
-        pendingConfirm = { id, resolve };
-      });
-      const fromTerminal = original(title, message, { ...(options ?? {}), signal: abort.signal })
-        .then((value) => Boolean(value))
-        .catch(() => false);
-      let granted = false;
-      try {
-        granted = await Promise.race([fromWeb, fromTerminal]);
-      } catch {
-        granted = false;
-      }
-      abort.abort();
-      if (pendingConfirm?.id === id) pendingConfirm = null;
-      state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
-      void publishCurrent({ force: true });
-      return granted;
-    };
+    if (typeof ui.confirm === "function") {
+      const originalConfirm = ui.confirm.bind(ui);
+      ui.confirm = async (title, message, options) => {
+        if (!controlServer) return originalConfirm(title, message, options);
+        const id = `confirm:${++confirmCount}`;
+        const current = state.view().approvals.filter((approval) => approval.kind !== "confirm");
+        current.push({
+          id,
+          kind: "confirm",
+          summary: title,
+          ...(typeof message === "string" ? { message } : {}),
+          askedAt: Date.now()
+        });
+        state.setApprovals(current);
+        void publishCurrent({ force: true });
+
+        const abort = new AbortController();
+        const fromWeb = new Promise<boolean>((resolve) => {
+          pendingConfirm = { id, resolve };
+        });
+        const fromTerminal = originalConfirm(title, message, { ...(options ?? {}), signal: abort.signal })
+          .then((value) => Boolean(value))
+          .catch(() => false);
+        let granted = false;
+        try {
+          granted = await Promise.race([fromWeb, fromTerminal]);
+        } catch {
+          granted = false;
+        }
+        abort.abort();
+        if (pendingConfirm?.id === id) pendingConfirm = null;
+        state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
+        void publishCurrent({ force: true });
+        return granted;
+      };
+    }
+
+    if (typeof ui.select === "function") {
+      const originalSelect = ui.select.bind(ui);
+      ui.select = async (title, options, dialogOptions) => {
+        if (!controlServer || pendingPhoneAnswer) return originalSelect(title, options, dialogOptions);
+        const id = `select:${++selectCount}`;
+        const { summary, message } = splitPromptTitle(title);
+        const current = state.view().approvals.filter((approval) => approval.kind !== "select");
+        current.push({
+          id,
+          kind: "select",
+          summary,
+          ...(message ? { message } : {}),
+          askedAt: Date.now(),
+          questions: [{ q: title, type: "radio", options: [...options] }]
+        });
+        state.setApprovals(current);
+        void publishCurrent({ force: true });
+
+        const abort = new AbortController();
+        const callerSignal = dialogOptions?.signal;
+        const onCallerAbort = (): void => {
+          abort.abort();
+          if (pendingSelect?.id === id) {
+            const pending = pendingSelect;
+            pendingSelect = null;
+            pending.resolve(undefined);
+          }
+        };
+        if (callerSignal?.aborted) {
+          onCallerAbort();
+        } else {
+          callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+        }
+
+        const fromWeb = new Promise<string | undefined>((resolve) => {
+          pendingSelect = { id, title, options: [...options], resolve };
+        });
+        const fromTerminal = originalSelect(title, options, {
+          ...(dialogOptions ?? {}),
+          signal: abort.signal
+        }).catch(() => undefined);
+
+        let chosen: string | undefined;
+        try {
+          chosen = await Promise.race([fromWeb, fromTerminal]);
+        } catch {
+          chosen = undefined;
+        }
+        callerSignal?.removeEventListener("abort", onCallerAbort);
+        abort.abort();
+        if (pendingSelect?.id === id) pendingSelect = null;
+        state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
+        void publishCurrent({ force: true });
+        return chosen;
+      };
+    }
+
+    if (typeof ui.input === "function") {
+      const originalInput = ui.input.bind(ui);
+      ui.input = async (title, placeholder, dialogOptions) => {
+        if (!controlServer || pendingPhoneAnswer) return originalInput(title, placeholder, dialogOptions);
+        const id = `input:${++inputCount}`;
+        const { summary } = splitPromptTitle(title);
+        const current = state.view().approvals.filter((approval) => approval.kind !== "input");
+        current.push({
+          id,
+          kind: "input",
+          summary,
+          ...(typeof placeholder === "string" && placeholder.length > 0 ? { message: placeholder } : {}),
+          askedAt: Date.now(),
+          questions: [{ q: title, type: "radio", options: [] }]
+        });
+        state.setApprovals(current);
+        void publishCurrent({ force: true });
+
+        const abort = new AbortController();
+        const callerSignal = dialogOptions?.signal;
+        const onCallerAbort = (): void => {
+          abort.abort();
+          if (pendingInput?.id === id) {
+            const pending = pendingInput;
+            pendingInput = null;
+            pending.resolve(undefined);
+          }
+        };
+        if (callerSignal?.aborted) {
+          onCallerAbort();
+        } else {
+          callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+        }
+
+        const fromWeb = new Promise<string | undefined>((resolve) => {
+          pendingInput = { id, title, resolve };
+        });
+        const fromTerminal = originalInput(title, placeholder, {
+          ...(dialogOptions ?? {}),
+          signal: abort.signal
+        }).catch(() => undefined);
+
+        let answer: string | undefined;
+        try {
+          answer = await Promise.race([fromWeb, fromTerminal]);
+        } catch {
+          answer = undefined;
+        }
+        callerSignal?.removeEventListener("abort", onCallerAbort);
+        abort.abort();
+        if (pendingInput?.id === id) pendingInput = null;
+        state.setApprovals(state.view().approvals.filter((approval) => approval.id !== id));
+        void publishCurrent({ force: true });
+        return answer;
+      };
+    }
   };
 
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
@@ -479,6 +672,20 @@ export default function (pi: PiHost): void {
               const pending = pendingConfirm;
               pendingConfirm = null;
               pending.resolve(granted);
+              return true;
+            }
+            if (pendingSelect) {
+              const chosen = resolveSelectAnswer(text, pendingSelect.title, pendingSelect.options);
+              const pending = pendingSelect;
+              pendingSelect = null;
+              pending.resolve(chosen);
+              return true;
+            }
+            if (pendingInput) {
+              const value = resolveInputAnswer(text, pendingInput.title);
+              const pending = pendingInput;
+              pendingInput = null;
+              pending.resolve(value);
               return true;
             }
             if (typeof pi.events?.emit !== "function") {
