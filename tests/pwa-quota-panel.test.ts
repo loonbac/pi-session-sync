@@ -78,6 +78,8 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
   assert.doesNotMatch(panel, /\bdefault\s*:/, "sin rama default: el switch es exhaustivo");
 
   assert.match(panel, /Antigravity/, "muestra el proveedor Antigravity");
+  assert.match(panel, /<AntigravityLogo \/>\s*<span className="roam-quota-title">Antigravity<\/span>/, "muestra el logo SVG de Antigravity a la izquierda del título");
+  assert.match(panel, /viewBox="0 0 16 15"/, "usa el SVG oficial de Antigravity");
   assert.match(panel, /Consultando cuota…/, "texto de espera para idle");
   assert.match(panel, /No disponible/, "texto de error para error");
   assert.match(panel, /title=\{state\.error\}/, "el error queda como tooltip");

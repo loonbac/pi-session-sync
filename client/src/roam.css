@@ -447,6 +447,11 @@
   min-width: 0;
 }
 
+.roam-quota-logo {
+  flex: none;
+  display: block;
+}
+
 .roam-quota-title {
   font-size: 13px;
   font-weight: 600;
