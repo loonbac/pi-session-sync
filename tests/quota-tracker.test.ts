@@ -10,8 +10,10 @@ import { createSyncServer } from "../src/sync/server.js";
 import {
   createQuotaTracker,
   loadOpenCodeGoKey,
+  loadWorkbuddyAuth,
   parseAgyUsage,
-  parseOpenCodeGoUsage
+  parseOpenCodeGoUsage,
+  parseWorkbuddyCredits
 } from "../src/sync/quota-tracker.js";
 import type { QuotaSnapshot, SessionSnapshot } from "../src/shared/types.js";
 
@@ -20,6 +22,28 @@ const REAL_OPENCODE_SAMPLE = JSON.stringify({
     rolling: { status: "ok", percent: 14, resetsAt: "2026-12-26T08:00:00Z" },
     weekly: { status: "ok", percent: 28, resetsAt: "2026-12-29T00:00:00Z" },
     monthly: { status: "rate-limited", percent: 100, resetsAt: "2027-01-01T00:00:00Z" }
+  }
+});
+
+const REAL_WORKBUDDY_SAMPLE = JSON.stringify({
+  data: {
+    Response: {
+      Data: {
+        Accounts: [
+          {
+            PackageName: "Free Trial Pack",
+            CycleCapacitySize: 500,
+            CycleCapacityRemain: 125,
+            CycleCapacityUsed: 375
+          },
+          {
+            PackageName: "Bonus Pack",
+            CapacitySize: 100,
+            CapacityRemain: 40
+          }
+        ]
+      }
+    }
   }
 });
 
@@ -211,6 +235,64 @@ describe("loadOpenCodeGoKey", () => {
   });
 });
 
+describe("parseWorkbuddyCredits", () => {
+  it("reads cycle counters and falls back to plain capacity without inventing resetTime", () => {
+    const groups = parseWorkbuddyCredits(REAL_WORKBUDDY_SAMPLE);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].id, "workbuddy");
+    assert.equal(groups[0].label, "WorkBuddy");
+    assert.equal(groups[0].buckets.length, 2);
+
+    assert.equal(groups[0].buckets[0].window, "pack");
+    assert.equal(groups[0].buckets[0].name, "Free Trial Pack");
+    assert.equal(groups[0].buckets[0].remaining, 125);
+    assert.equal(groups[0].buckets[0].limit, 500);
+    assert.equal(groups[0].buckets[0].remainingFraction, 0.25);
+    assert.equal("resetTime" in groups[0].buckets[0], false);
+
+    assert.equal(groups[0].buckets[1].name, "Bonus Pack");
+    assert.equal(groups[0].buckets[1].remaining, 40);
+    assert.equal(groups[0].buckets[1].limit, 100);
+    assert.equal(groups[0].buckets[1].remainingFraction, 0.4);
+  });
+
+  it("rejects invalid JSON, missing Accounts, and empty pack list", () => {
+    assert.throws(() => parseWorkbuddyCredits("{"), /Invalid WorkBuddy usage JSON/);
+    assert.throws(() => parseWorkbuddyCredits(JSON.stringify({ data: {} })), /missing data\.Response\.Data\.Accounts/);
+    assert.throws(
+      () => parseWorkbuddyCredits(JSON.stringify({ data: { Response: { Data: { Accounts: [] } } } })),
+      /no account packs/
+    );
+  });
+});
+
+describe("loadWorkbuddyAuth", () => {
+  it("supports both { auth, account } and { version, credential } shapes safely", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-sync-wb-auth-"));
+    const authA = join(dir, "auth-a.json");
+    const authB = join(dir, "auth-b.json");
+    writeFileSync(
+      authA,
+      JSON.stringify({ auth: { accessToken: "fake-tok-a", expiresAtMs: 9999999999999 }, account: { uid: "uid-a" } }),
+      "utf8"
+    );
+    writeFileSync(
+      authB,
+      JSON.stringify({ version: 1, credential: { accessToken: "fake-tok-b", uid: "uid-b" } }),
+      "utf8"
+    );
+    try {
+      const a = await loadWorkbuddyAuth(authA, {});
+      assert.deepEqual(a, { accessToken: "fake-tok-a", uid: "uid-a", expiresAtMs: 9999999999999 });
+      const b = await loadWorkbuddyAuth(authB, {});
+      assert.deepEqual(b, { accessToken: "fake-tok-b", uid: "uid-b" });
+      assert.equal(await loadWorkbuddyAuth(join(dir, "missing.json"), {}), undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("createQuotaTracker", () => {
   it("deduplicates concurrent refresh calls (single-flight)", async () => {
     let runs = 0;
@@ -222,7 +304,8 @@ describe("createQuotaTracker", () => {
           resolveRun = resolve;
         });
       },
-      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
 
     const p1 = tracker.refresh();
@@ -250,7 +333,8 @@ describe("createQuotaTracker", () => {
         runs += 1;
         return REAL_AGY_SAMPLE;
       },
-      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
 
     await tracker.refresh();
@@ -281,6 +365,7 @@ describe("createQuotaTracker", () => {
       postTurnDebounceMs: 12_000,
       opencodeApiKey: "fake-test-key",
       opencodeFetch: (async () => new Response("nope", { status: 401 })) as unknown as typeof fetch,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE,
       runner: async () => {
         agyRuns += 1;
         return REAL_AGY_SAMPLE;
@@ -312,7 +397,8 @@ describe("createQuotaTracker", () => {
       opencodeRunner: async () => {
         ocRuns += 1;
         return REAL_OPENCODE_SAMPLE;
-      }
+      },
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
     const prevAgy = agyRuns;
     tracker2.addSubscriber();
@@ -344,7 +430,8 @@ describe("createQuotaTracker", () => {
         if (shouldFail) throw new Error("network down");
         return REAL_AGY_SAMPLE;
       },
-      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
 
     // Failure before any success -> error
@@ -419,7 +506,8 @@ describe("createQuotaTracker", () => {
         runs += 1;
         return REAL_AGY_SAMPLE;
       },
-      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
 
     tracker.observeSessions([makeSession({ activity: "thinking" })]);
@@ -465,7 +553,8 @@ describe("createQuotaTracker", () => {
     const hung = createQuotaTracker({
       agyBin: script,
       timeoutMs: 120,
-      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
     const started = Date.now();
     try {
@@ -474,9 +563,44 @@ describe("createQuotaTracker", () => {
       if (failed.providers.antigravity.kind === "error") {
         assert.match(failed.providers.antigravity.error, /timed out after 120ms/);
       }
-      assert.ok(Date.now() - started < 3_000);
+        assert.ok(Date.now() - started < 3_000);
     } finally {
       hung.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports expired WorkBuddy credentials without calling fetch or leaking the token", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-sync-wb-exp-"));
+    const authFile = join(dir, ".workbuddy-auth.json");
+    writeFileSync(
+      authFile,
+      JSON.stringify({ auth: { accessToken: "secret-wb-token", expiresAtMs: 1_000 }, account: { uid: "wb-1" } }),
+      "utf8"
+    );
+    let fetchCalled = false;
+    const tracker = createQuotaTracker({
+      now: () => 5_000,
+      runner: async () => REAL_AGY_SAMPLE,
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyAuthPath: authFile,
+      workbuddyFetch: (async () => {
+        fetchCalled = true;
+        return new Response(REAL_WORKBUDDY_SAMPLE, { status: 200 });
+      }) as unknown as typeof fetch
+    });
+    try {
+      const snap = await tracker.refresh();
+      assert.equal(fetchCalled, false);
+      assert.equal(snap.providers.antigravity.kind, "ok");
+      assert.equal(snap.providers.opencode.kind, "ok");
+      assert.equal(snap.providers.workbuddy.kind, "error");
+      if (snap.providers.workbuddy.kind === "error") {
+        assert.match(snap.providers.workbuddy.error, /expired/i);
+        assert.equal(snap.providers.workbuddy.error.includes("secret-wb-token"), false);
+      }
+    } finally {
+      tracker.dispose();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -493,7 +617,8 @@ describe("quota HTTP and SSE routes", () => {
         runs += 1;
         return REAL_AGY_SAMPLE;
       },
-      opencodeRunner: async () => REAL_OPENCODE_SAMPLE
+      opencodeRunner: async () => REAL_OPENCODE_SAMPLE,
+      workbuddyRunner: async () => REAL_WORKBUDDY_SAMPLE
     });
     const registry = createSessionRegistry({ sessionTtlMs: 60_000 });
     const server = createSyncServer({ registry, token, quotaTracker: tracker });

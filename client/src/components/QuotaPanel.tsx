@@ -7,7 +7,7 @@ import { useEffect, useId, useState } from "react";
  * pie del rail izquierdo (ventanas semanal y 5h por pool).
  * ───────────────────────────────────────────────────────── */
 
-export type QuotaWindow = "monthly" | "weekly" | "5h";
+export type QuotaWindow = "monthly" | "weekly" | "5h" | "pack";
 
 export interface QuotaBucket {
   id: string;
@@ -15,6 +15,8 @@ export interface QuotaBucket {
   window: QuotaWindow;
   remainingFraction: number;
   resetTime?: string;
+  remaining?: number;
+  limit?: number;
 }
 
 export interface QuotaGroup {
@@ -34,6 +36,7 @@ export interface QuotaSnapshot {
   providers: {
     antigravity: ProviderQuotaState;
     opencode: ProviderQuotaState;
+    workbuddy: ProviderQuotaState;
   };
 }
 
@@ -42,6 +45,7 @@ export type QuotaTone = "ok" | "warn" | "critical";
 export interface QuotaPanelProps {
   antigravity: ProviderQuotaState;
   opencode: ProviderQuotaState;
+  workbuddy: ProviderQuotaState;
   refreshing: boolean;
   onRefresh: () => void;
 }
@@ -253,6 +257,29 @@ function OpenCodeLogo() {
   );
 }
 
+function WorkbuddyLogo() {
+  return (
+    <svg
+      className="roam-quota-logo"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <rect width="24" height="24" rx="5" fill="var(--ink)" />
+      <path
+        d="M5.5 7.5L8.2 16.5L12 9.5L15.8 16.5L18.5 7.5"
+        stroke="var(--canvas)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function RefreshIcon({ spinning }: { spinning: boolean }) {
   return (
     <svg
@@ -310,8 +337,14 @@ function QuotaBarRow({
   const fraction = clampQuotaFraction(bucket.remainingFraction);
   const percent = formatQuotaPercent(fraction);
   const tone = quotaTone(fraction);
-  const countdown = formatResetCountdown(bucket.resetTime, nowMs);
-  const ariaLabel = `${label}: ${percent} restante${countdown ? `, reinicia ${countdown}` : ""}`;
+  const creditDetail =
+    bucket.remaining !== undefined && bucket.limit !== undefined
+      ? `${Math.round(bucket.remaining)}/${Math.round(bucket.limit)}`
+      : null;
+  const detail = creditDetail ?? formatResetCountdown(bucket.resetTime, nowMs);
+  const ariaLabel = creditDetail
+    ? `${label}: ${percent} restante (${creditDetail} créditos)`
+    : `${label}: ${percent} restante${detail ? `, reinicia ${detail}` : ""}`;
 
   return (
     <div className={`roam-quota-row roam-quota-row-${variant} tabular-nums`}>
@@ -331,12 +364,12 @@ function QuotaBarRow({
       </div>
       <span className="roam-quota-value">
         <span>{percent}</span>
-        {countdown && (
+        {detail && (
           <>
             <span className="roam-quota-sep" aria-hidden="true">
               ·
             </span>
-            <span className="roam-quota-countdown">{countdown}</span>
+            <span className="roam-quota-countdown">{detail}</span>
           </>
         )}
       </span>
@@ -348,6 +381,7 @@ function groupDisplayLabel(group: QuotaGroup): string {
   if (group.id === "gemini") return "Gemini";
   if (group.id === "claude") return "Claude / GPT";
   if (group.id === "opencode-go") return "OpenCode Go";
+  if (group.id === "workbuddy") return "WorkBuddy";
   return group.label;
 }
 
@@ -363,7 +397,8 @@ function QuotaGroupRow({
   const monthly = bucketForWindow(group.buckets, "monthly");
   const weekly = bucketForWindow(group.buckets, "weekly");
   const fiveHour = bucketForWindow(group.buckets, "5h");
-  if (!monthly && !weekly && !fiveHour) return null;
+  const packs = group.buckets.filter((bucket) => bucket.window === "pack");
+  if (!monthly && !weekly && !fiveHour && packs.length === 0) return null;
 
   return (
     <div className="roam-quota-group min-w-0">
@@ -382,6 +417,15 @@ function QuotaGroupRow({
       {fiveHour && (
         <QuotaBarRow label="5h" bucket={fiveHour} variant="secondary" nowMs={nowMs} />
       )}
+      {packs.map((pack, idx) => (
+        <QuotaBarRow
+          key={pack.id}
+          label={packs.length === 1 ? "Créditos" : pack.name}
+          bucket={pack}
+          variant={idx === 0 ? "primary" : "secondary"}
+          nowMs={nowMs}
+        />
+      ))}
     </div>
   );
 }
@@ -494,13 +538,21 @@ function ProviderQuotaSection({
   }
 }
 
-export default function QuotaPanel({ antigravity, opencode, refreshing, onRefresh }: QuotaPanelProps) {
+export default function QuotaPanel({
+  antigravity,
+  opencode,
+  workbuddy,
+  refreshing,
+  onRefresh
+}: QuotaPanelProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const live =
     antigravity.kind === "ok" ||
     antigravity.kind === "stale" ||
     opencode.kind === "ok" ||
-    opencode.kind === "stale";
+    opencode.kind === "stale" ||
+    workbuddy.kind === "ok" ||
+    workbuddy.kind === "stale";
 
   useEffect(() => {
     if (!live) return;
@@ -524,6 +576,14 @@ export default function QuotaPanel({ antigravity, opencode, refreshing, onRefres
         title="OpenCode Go"
         logo={<OpenCodeLogo />}
         state={opencode}
+        nowMs={nowMs}
+        showGroupTitles={false}
+      />
+      <div className="roam-quota-divider" role="separator" aria-hidden="true" />
+      <ProviderQuotaSection
+        title="WorkBuddy"
+        logo={<WorkbuddyLogo />}
+        state={workbuddy}
         nowMs={nowMs}
         showGroupTitles={false}
       />
