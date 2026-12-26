@@ -22,12 +22,18 @@ const DEFAULT_JITTER_MS = 10_000;
 const DEFAULT_POST_TURN_DEBOUNCE_MS = 12_000;
 const DEFAULT_BACKOFF_MS: readonly number[] = [120_000, 300_000, 900_000];
 const OPENCODE_GO_USAGE_ENDPOINT = "https://opencode.ai/zen/go/v1/usage";
+const WORKBUDDY_METER_ENDPOINT = "https://www.workbuddy.ai/v2/billing/meter/get-user-resource";
+const WORKBUDDY_ORIGIN = "https://www.workbuddy.ai";
+const WORKBUDDY_PRODUCT_CODE = "p_tcaca";
+const WORKBUDDY_CLIENT_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 const ACTIVE_ACTIVITIES: ReadonlySet<SessionActivity> = new Set(["thinking", "tooling", "editing"]);
 const WINDOW_ORDER: Readonly<Record<QuotaWindow, number>> = {
   monthly: 0,
   weekly: 1,
-  "5h": 2
+  "5h": 2,
+  pack: 3
 };
 
 export type QuotaUsageRunner = (signal: { timeoutMs: number; maxStdoutBytes: number }) => Promise<string>;
@@ -45,6 +51,12 @@ export interface QuotaTrackerOptions {
   opencodeApiKey?: string;
   /** Optional fetch implementation for OpenCode Go HTTP requests (used by tests). */
   opencodeFetch?: typeof fetch;
+  /** Optional custom runner returning raw JSON from WorkBuddy's billing meter (used by tests). */
+  workbuddyRunner?: QuotaUsageRunner;
+  /** Optional override path to WorkBuddy's `.workbuddy-auth.json` (used by tests). */
+  workbuddyAuthPath?: string;
+  /** Optional fetch implementation for WorkBuddy HTTP requests (used by tests). */
+  workbuddyFetch?: typeof fetch;
   /** Hard subprocess timeout in milliseconds. Defaults to 25s. */
   timeoutMs?: number;
   /** Maximum stdout/response bytes accepted from a usage source. Defaults to 1 MiB. */
@@ -95,7 +107,7 @@ function normalizeGroupIdentity(rawName: string): { id: string; label: string } 
 }
 
 function parseWindow(raw: unknown): QuotaWindow | null {
-  if (raw === "monthly" || raw === "weekly" || raw === "5h") return raw;
+  if (raw === "monthly" || raw === "weekly" || raw === "5h" || raw === "pack") return raw;
   return null;
 }
 
@@ -148,7 +160,7 @@ export function parseAgyUsage(rawJson: string): QuotaGroup[] {
     for (const rawBucket of rawGroup.buckets) {
       if (!isRecord(rawBucket)) continue;
       const window = parseWindow(rawBucket.window);
-      if (window === null || window === "monthly") continue;
+      if (window === null || window === "monthly" || window === "pack") continue;
       const rawFraction =
         typeof rawBucket.remaining_fraction === "number"
           ? rawBucket.remaining_fraction
@@ -273,6 +285,162 @@ export async function loadOpenCodeGoKey(
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export interface WorkbuddyCredential {
+  accessToken: string;
+  uid?: string;
+  expiresAtMs?: number;
+}
+
+/**
+ * Parses WorkBuddy's billing meter payload (`data.Response.Data.Accounts[]`).
+ *
+ * Uses cycle counters when present (`CycleCapacitySize`/`CycleCapacityRemain`/
+ * `CycleCapacityUsed`), falling back to plain `CapacitySize`/`CapacityRemain`.
+ * Never invents a reset timestamp because the meter does not report one.
+ */
+export function parseWorkbuddyCredits(rawJson: string): QuotaGroup[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Invalid WorkBuddy usage JSON: ${message}`);
+  }
+  const data = isRecord(parsed) ? parsed.data : undefined;
+  const response = isRecord(data) ? data.Response : undefined;
+  const inner = isRecord(response) ? response.Data : undefined;
+  const accounts = isRecord(inner) ? inner.Accounts : undefined;
+  if (!Array.isArray(accounts)) {
+    throw new Error("Invalid WorkBuddy usage payload: missing data.Response.Data.Accounts");
+  }
+
+  const num = (obj: Record<string, unknown>, key: string): number => {
+    const value = obj[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  };
+
+  const buckets: QuotaBucket[] = [];
+  for (let index = 0; index < accounts.length; index += 1) {
+    const account = accounts[index];
+    if (!isRecord(account)) continue;
+    const cycleSize = num(account, "CycleCapacitySize");
+    const cycleRemaining = num(account, "CycleCapacityRemain");
+    const cycleUsed = num(account, "CycleCapacityUsed");
+    const useCycle = cycleSize > 0 || cycleRemaining > 0 || cycleUsed > 0;
+    const remaining = Math.max(0, useCycle ? cycleRemaining : num(account, "CapacityRemain"));
+    const limit = Math.max(0, cycleSize > 0 ? cycleSize : num(account, "CapacitySize"));
+    const name =
+      typeof account.PackageName === "string" && account.PackageName.trim()
+        ? account.PackageName.trim()
+        : `Pack ${index + 1}`;
+    const remainingFraction = limit > 0 ? clampFraction(remaining / limit) : 0;
+    buckets.push({
+      id: `workbuddy-pack-${index}`,
+      name,
+      window: "pack",
+      remainingFraction,
+      remaining,
+      ...(limit > 0 ? { limit } : {})
+    });
+  }
+
+  if (buckets.length === 0) {
+    throw new Error("Invalid WorkBuddy usage payload: no account packs found");
+  }
+  return [{ id: "workbuddy", label: "WorkBuddy", buckets }];
+}
+
+/**
+ * Loads WorkBuddy's credential at runtime from `WORKBUDDY_AUTH_FILE` or
+ * `$PI_CODING_AGENT_DIR/.workbuddy-auth.json` (default `~/.pi/agent/.workbuddy-auth.json`).
+ * Supports both `{ auth, account }` and `{ version, credential }` shapes.
+ * Never logs or throws credential values.
+ */
+export async function loadWorkbuddyAuth(
+  authPath?: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<WorkbuddyCredential | undefined> {
+  const effectivePath =
+    authPath ??
+    (env.WORKBUDDY_AUTH_FILE?.trim() ||
+      join(env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent"), ".workbuddy-auth.json"));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(effectivePath, "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) return undefined;
+  const nestedAuth = isRecord(parsed.auth) ? parsed.auth : undefined;
+  const auth = nestedAuth ?? (isRecord(parsed.credential) ? parsed.credential : parsed);
+  const rawToken = typeof auth.accessToken === "string" ? auth.accessToken.trim() : "";
+  if (!rawToken) return undefined;
+  const identity = isRecord(parsed.account) ? parsed.account : nestedAuth === undefined ? auth : parsed;
+  const rawUid = typeof identity.uid === "string" ? identity.uid.trim() : "";
+  const expiresAtMs =
+    typeof auth.expiresAtMs === "number" && Number.isFinite(auth.expiresAtMs) ? auth.expiresAtMs : undefined;
+  return {
+    accessToken: rawToken,
+    ...(rawUid ? { uid: rawUid } : {}),
+    ...(expiresAtMs !== undefined ? { expiresAtMs } : {})
+  };
+}
+
+function workbuddyStamp(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+async function fetchWorkbuddyUsage(
+  getAuth: () => Promise<WorkbuddyCredential | undefined>,
+  fetchImpl: typeof fetch,
+  nowMs: number,
+  timeoutMs: number,
+  maxBytes: number
+): Promise<string> {
+  const cred = await getAuth();
+  if (!cred) {
+    throw new Error("WorkBuddy credential not configured");
+  }
+  if (cred.expiresAtMs !== undefined && cred.expiresAtMs <= nowMs) {
+    throw new Error("WorkBuddy credential expired");
+  }
+  const nowDate = new Date(nowMs);
+  const response = await fetchImpl(WORKBUDDY_METER_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Accept: "application/json, text/plain, */*",
+      "Content-Type": "application/json",
+      "X-Requested-With": "XMLHttpRequest",
+      Origin: WORKBUDDY_ORIGIN,
+      Referer: `${WORKBUDDY_ORIGIN}/`,
+      "User-Agent": WORKBUDDY_CLIENT_UA,
+      Authorization: `Bearer ${cred.accessToken}`,
+      ...(cred.uid ? { "X-User-Id": cred.uid } : {})
+    },
+    body: JSON.stringify({
+      PageNumber: 1,
+      PageSize: 100,
+      ProductCode: WORKBUDDY_PRODUCT_CODE,
+      Status: [0, 3],
+      PackageEndTimeRangeBegin: workbuddyStamp(nowDate),
+      PackageEndTimeRangeEnd: workbuddyStamp(new Date(nowMs + 365 * 101 * 86_400_000))
+    }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(`WorkBuddy authorization rejected (HTTP ${response.status})`);
+  }
+  if (!response.ok) {
+    throw new Error(`WorkBuddy billing meter returned HTTP ${response.status}`);
+  }
+  const body = await response.text();
+  if (Buffer.byteLength(body, "utf8") > maxBytes) {
+    throw new Error(`WorkBuddy usage response exceeded ${maxBytes} bytes`);
+  }
+  return body;
+}
+
 function killProcessGroup(pid: number | undefined, fallbackKill: () => void): void {
   if (pid !== undefined && process.platform !== "win32") {
     try {
@@ -395,7 +563,9 @@ function cloneGroups(groups: readonly QuotaGroup[]): QuotaGroup[] {
       name: bucket.name,
       window: bucket.window,
       remainingFraction: bucket.remainingFraction,
-      ...(bucket.resetTime !== undefined ? { resetTime: bucket.resetTime } : {})
+      ...(bucket.resetTime !== undefined ? { resetTime: bucket.resetTime } : {}),
+      ...(bucket.remaining !== undefined ? { remaining: bucket.remaining } : {}),
+      ...(bucket.limit !== undefined ? { limit: bucket.limit } : {})
     }))
   }));
 }
@@ -474,6 +644,17 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
         Math.min(limits.timeoutMs, DEFAULT_HTTP_TIMEOUT_MS),
         limits.maxStdoutBytes
       ));
+  const workbuddyFetchImpl = options.workbuddyFetch ?? fetch;
+  const workbuddyRunner: QuotaUsageRunner =
+    options.workbuddyRunner ??
+    ((limits) =>
+      fetchWorkbuddyUsage(
+        () => loadWorkbuddyAuth(options.workbuddyAuthPath),
+        workbuddyFetchImpl,
+        now(),
+        Math.min(limits.timeoutMs, DEFAULT_HTTP_TIMEOUT_MS),
+        limits.maxStdoutBytes
+      ));
 
   let updatedAt = 0;
   let subscriberCount = 0;
@@ -486,7 +667,8 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     updatedAt,
     providers: {
       antigravity: cloneState(antigravitySlot.getState()),
-      opencode: cloneState(opencodeSlot.getState())
+      opencode: cloneState(opencodeSlot.getState()),
+      workbuddy: cloneState(workbuddySlot.getState())
     }
   });
 
@@ -612,7 +794,12 @@ export function createQuotaTracker(options: QuotaTrackerOptions = {}): QuotaTrac
     parseOpenCodeGoUsage,
     (provider) => /^opencode/i.test(provider)
   );
-  const slots = [antigravitySlot, opencodeSlot];
+  const workbuddySlot = createSlot(
+    workbuddyRunner,
+    parseWorkbuddyCredits,
+    (provider) => /workbuddy/i.test(provider)
+  );
+  const slots = [antigravitySlot, opencodeSlot, workbuddySlot];
 
   const clearPeriodicTimer = (): void => {
     if (periodicTimer !== null) {

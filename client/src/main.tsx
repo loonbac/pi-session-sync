@@ -146,16 +146,24 @@ function readQuotaSnapshot(value: unknown): QuotaSnapshot | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as { updatedAt?: unknown; providers?: unknown };
   if (!raw.providers || typeof raw.providers !== "object") return null;
-  const providers = raw.providers as { antigravity?: unknown; opencode?: unknown };
+  const providers = raw.providers as {
+    antigravity?: unknown;
+    opencode?: unknown;
+    workbuddy?: unknown;
+  };
   const updatedAt = typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now();
   const antigravity = readProviderQuotaState(providers.antigravity, updatedAt);
   if (!antigravity) return null;
-  // Durante el despliegue gradual un daemon previo puede no enviar `opencode`.
+  // Durante el despliegue gradual un daemon previo puede no enviar `opencode` ni `workbuddy`.
   const opencode: ProviderQuotaState =
     providers.opencode !== undefined
       ? readProviderQuotaState(providers.opencode, updatedAt) ?? { kind: "idle" }
       : { kind: "idle" };
-  return { updatedAt, providers: { antigravity, opencode } };
+  const workbuddy: ProviderQuotaState =
+    providers.workbuddy !== undefined
+      ? readProviderQuotaState(providers.workbuddy, updatedAt) ?? { kind: "idle" }
+      : { kind: "idle" };
+  return { updatedAt, providers: { antigravity, opencode, workbuddy } };
 }
 
 /**
@@ -297,7 +305,11 @@ function App() {
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
     updatedAt: 0,
-    providers: { antigravity: { kind: "idle" }, opencode: { kind: "idle" } }
+    providers: {
+      antigravity: { kind: "idle" },
+      opencode: { kind: "idle" },
+      workbuddy: { kind: "idle" }
+    }
   }));
   const [quotaRefreshing, setQuotaRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -1178,6 +1190,7 @@ function App() {
             <QuotaPanel
               antigravity={quota.providers.antigravity}
               opencode={quota.providers.opencode}
+              workbuddy={quota.providers.workbuddy}
               refreshing={quotaRefreshing}
               onRefresh={handleRefreshQuota}
             />

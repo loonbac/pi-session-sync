@@ -90,6 +90,9 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
   assert.match(panel, /OpenCode Go/, "muestra el proveedor OpenCode Go");
   assert.match(panel, /<OpenCodeLogo \/>/, "muestra el logo SVG de OpenCode Go");
   assert.match(panel, /viewBox="0 0 512 512"/, "usa el SVG oficial de OpenCode");
+  assert.match(panel, /WorkBuddy/, "muestra el proveedor WorkBuddy");
+  assert.match(panel, /<WorkbuddyLogo \/>/, "muestra el logo SVG de WorkBuddy");
+  assert.match(panel, /Créditos/, "etiqueta para packs de créditos de WorkBuddy");
   assert.match(panel, /Mensual/, "ventana mensual primaria para OpenCode Go");
   assert.match(panel, /Semanal/, "ventana semanal");
   assert.match(panel, /"5h"/, "ventana de 5 horas secundaria");
@@ -118,6 +121,7 @@ test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel en el 
   assert.match(main, /<QuotaPanel/, "renderiza QuotaPanel en el rail");
   assert.match(main, /antigravity=\{quota\.providers\.antigravity\}/, "pasa el estado del proveedor Antigravity");
   assert.match(main, /opencode=\{quota\.providers\.opencode\}/, "pasa el estado del proveedor OpenCode Go");
+  assert.match(main, /workbuddy=\{quota\.providers\.workbuddy\}/, "pasa el estado del proveedor WorkBuddy");
   assert.match(main, /onRefresh=\{handleRefreshQuota\}/, "conecta el botón al refresco manual");
   assert.match(main, /roam-rail-scroll min-h-0 flex-1 overflow-y-auto/, "la lista de sesiones conserva su scroll interno");
   assert.match(main, /applySessions\(payload as Aggregate\)/, "los eventos SSE de sesiones siguen igual");
