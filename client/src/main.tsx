@@ -29,6 +29,11 @@ import {
   saveStoredBotColors
 } from "./lib/bot-colors";
 import {
+  orderSessionsWithSubagents,
+  type OrderedSession,
+  type SubagentTreeNode
+} from "./lib/subagent-tree";
+import {
   describeCallFailure,
   normalizeWorkspacePath,
   partitionSessionsByWorkspaces,
@@ -82,6 +87,8 @@ interface SessionSnapshot {
   source?: SessionSource;
   reachable?: boolean;
   managed?: boolean;
+  isSubagent?: boolean;
+  parentSessionId?: string;
 }
 
 interface Aggregate {
@@ -252,7 +259,7 @@ function sessionLabel(session: SessionSnapshot): string {
   return base || session.sessionId;
 }
 
-function toRow(session: SessionSnapshot, botColor?: string): TaskRow {
+function toRow(session: SessionSnapshot, botColor?: string, tree?: SubagentTreeNode): TaskRow {
   const source = session.source ?? "published";
   const stateLabel =
     source === "attached"
@@ -281,6 +288,7 @@ function toRow(session: SessionSnapshot, botColor?: string): TaskRow {
     label: sessionLabel(session),
     amount: session.activity === "starting" ? "conectando…" : timeAgo(session.startedAt) || stateLabel,
     ...(botState ? { botState, ...(botColor ? { botColor } : {}) } : {}),
+    ...(tree ? { tree } : {}),
     closable: session.managed === true,
     status:
       session.approvals.length > 0
@@ -306,6 +314,30 @@ function matchesSessionQuery(session: SessionSnapshot, normalizedQuery: string):
     .join(" ")
     .toLowerCase()
     .includes(normalizedQuery);
+}
+
+/**
+ * One rail row with its git-graph tree metadata: the parent's trunk keeps
+ * the parent's bot color and each child branch carries the parent color on
+ * the trunk plus its own color on the node. Standalone rows get no tree, so
+ * they render the exact plain layout.
+ */
+function toTreeRow(entry: OrderedSession<SessionSnapshot>, botColors: Record<string, string>): TaskRow {
+  const { session, role, isLastChild, parentId } = entry;
+  const color = botColors[session.sessionId];
+  const parentColor = parentId != null ? botColors[parentId] : undefined;
+  let tree: SubagentTreeNode | undefined;
+  if (role === "parent") {
+    tree = { kind: "parent", hasChildren: true, trunkColor: parentColor ?? color ?? "var(--ink-3)" };
+  } else if (role === "child") {
+    tree = {
+      kind: "child",
+      isLast: isLastChild,
+      parentColor: parentColor ?? "var(--ink-3)",
+      branchColor: color ?? "var(--ink-3)"
+    };
+  }
+  return toRow(session, color, tree);
 }
 
 
@@ -1073,6 +1105,7 @@ function App() {
             .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
           source={selected.source}
           reachable={selected.reachable}
+          isSubagent={Boolean(selected.isSubagent)}
           subagentsCount={subagentCount}
           onToggleSubagents={() => setSubagentsOpen((open) => !open)}
           workspaceId={selectedWorkspace?.id}
@@ -1117,8 +1150,8 @@ function App() {
   const rowsByWorkspace: Record<string, TaskRow[]> = {};
   for (const { workspace, sessions: workspaceSessions } of byWorkspace) {
     if (workspaceSessions.length > 0) {
-      rowsByWorkspace[workspace.id] = workspaceSessions.map((session) =>
-        toRow(session, botColors[session.sessionId])
+      rowsByWorkspace[workspace.id] = orderSessionsWithSubagents(workspaceSessions).map((entry) =>
+        toTreeRow(entry, botColors)
       );
     }
   }
@@ -1273,7 +1306,9 @@ function App() {
                         {!collapsed && (
                           <div className="workspace-sessions border-t border-line">
                             <TaskRows
-                              rows={group.sessions.map((session) => toRow(session, botColors[session.sessionId]))}
+                              rows={orderSessionsWithSubagents(group.sessions).map((entry) =>
+                                toTreeRow(entry, botColors)
+                              )}
                               selectedKey={selectedId}
                               onToggleRow={(key) => setSelectedId(key)}
                               onCloseRow={closeManagedSession}
@@ -1307,7 +1342,10 @@ function App() {
           <header className="roam-main-topbar">
             {selected ? (
               <div className="min-w-0 flex-1">
-                <h2 className="truncate text-[16px] font-medium text-ink">{sessionLabel(selected)}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="truncate text-[16px] font-medium text-ink">{sessionLabel(selected)}</h2>
+                  {selected.isSubagent && <span className="roam-subagent-badge">Subagente</span>}
+                </div>
                 {headerState(selected.activity, selected.source, selected.reachable) !== "" && (
                   <p className="truncate text-[13px] text-ink-3">
                     {headerState(selected.activity, selected.source, selected.reachable)}
@@ -1362,6 +1400,7 @@ function App() {
                 .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
               source={selected.source}
               reachable={selected.reachable}
+              isSubagent={Boolean(selected.isSubagent)}
               workspaceId={selectedWorkspace?.id}
               openSessionIds={openSessionIds}
               onResumeSession={

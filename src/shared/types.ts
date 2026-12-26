@@ -96,6 +96,10 @@ export interface SessionPublish {
   commands?: SessionCommandInfo[];
   /** True when the effective ask_user_choice definition is this extension's wrapper (T7). */
   askWrapper?: boolean;
+  /** True when this Pi process runs as a delegated subagent child (`GENTLE_PI_AGENTS_CHILD=1`). */
+  isSubagent?: boolean;
+  /** Parent session id when this session is a subagent of a live main session. */
+  parentSessionId?: string;
 }
 
 export interface SessionSnapshot extends SessionPublish {

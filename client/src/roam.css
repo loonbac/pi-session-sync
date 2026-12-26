@@ -410,6 +410,72 @@
   padding-left: 0;
 }
 
+/* Subagent git-graph (VS Code Git Graph style). The parent row keeps its
+ * bot lead but grows a 2px trunk from the icon's bottom edge to the row's
+ * bottom edge; the first child's gutter trunk continues it with zero
+ * vertical gap between consecutive rows. */
+.roam-line.roam-session.roam-session-parent .roam-lead {
+  position: relative;
+  height: auto;
+  align-self: stretch;
+}
+
+.roam-git-trunk {
+  position: absolute;
+  left: 13px;
+  top: calc(50% + 14px);
+  bottom: 0;
+  width: 2px;
+  pointer-events: none;
+}
+
+/* Child rows swap the bot lead for the git-graph gutter. The 4px offset
+ * lands the gutter trunk (local x=10) on the parent trunk (lead-slot
+ * center, 14px), so the line flows straight through the fork. Lines live
+ * in a stretched SVG (preserveAspectRatio none) and the commit node in a
+ * fixed 36px overlay centered vertically, so the circle never distorts. */
+.roam-session-child .roam-git-lead {
+  position: relative;
+  align-self: stretch;
+  width: 28px;
+  height: auto;
+  margin-left: 4px;
+}
+
+.roam-git-gutter {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 28px;
+  height: 100%;
+}
+
+.roam-git-node {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 28px;
+  height: 36px;
+  margin-top: -18px;
+  overflow: visible;
+}
+
+/* Subtle badge marking a read-only subagent session view. */
+.roam-subagent-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .roam-foot {
   flex: none;
   display: flex;

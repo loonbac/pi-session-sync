@@ -766,6 +766,8 @@ export default function (pi: PiHost): void {
     }
     const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
     const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
+    const isSubagent = process.env.GENTLE_PI_AGENTS_CHILD === "1";
+    const envParentSessionId = process.env.GENTLE_PI_PARENT_SESSION_ID?.trim() || undefined;
     state.startSession({
       sessionId,
       name: publishedName && publishedName.toLowerCase() !== "unnamed" ? publishedName : fallbackName,
@@ -778,6 +780,8 @@ export default function (pi: PiHost): void {
       ...(sessionModels ? { models: sessionModels } : {}),
       ...(sessionCommands ? { commands: sessionCommands } : {}),
       ...(askWrapper !== undefined ? { askWrapper } : {}),
+      ...(isSubagent ? { isSubagent: true } : {}),
+      ...(envParentSessionId ? { parentSessionId: envParentSessionId } : {}),
       ...(controlServer ? { control: { endpoint: controlServer.endpoint } } : {})
     });
     // «starting» describe el arranque, no lo que publica una sesión ya de pie:
