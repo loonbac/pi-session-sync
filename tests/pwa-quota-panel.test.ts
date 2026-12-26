@@ -110,6 +110,19 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
   assert.match(panel, /roam-quota-refresh/, "el botón de refresco tiene clase propia");
 });
 
+test("QuotaPanel es retraíble con toggle accesible y preferencia persistida", () => {
+  const panel = source("client/src/components/QuotaPanel.tsx");
+  const css = source("client/src/roam.css");
+  assert.match(panel, /roam-quota-toggle/, "cabecera retráctil con clase propia");
+  assert.match(panel, /aria-expanded=\{!collapsed\}/, "el toggle anuncia el estado expandido");
+  assert.match(panel, /aria-controls=\{bodyId\}/, "el toggle controla el cuerpo del panel");
+  assert.match(panel, /hidden=\{collapsed\}/, "el cuerpo se oculta al retraer");
+  assert.match(panel, /pi-sync-quota-collapsed/, "la preferencia se persiste en localStorage");
+  assert.match(panel, />Uso<\/span>/, "la cabecera se titula Uso");
+  assert.match(css, /\.roam-quota-toggle\[aria-expanded="false"\][\s\S]*?rotate\(-90deg\)/, "el chevron rota al retraer");
+  assert.match(css, /\.roam-quota-body\[hidden\]/, "el cuerpo oculto no ocupa espacio");
+});
+
 test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel en el rail", () => {
   const main = source("client/src/main.tsx");
   assert.match(main, /from "\.\/components\/QuotaPanel"/, "importa el componente de cuota");
