@@ -19,7 +19,15 @@ import {
   reconcileBotColors,
   saveStoredBotColors
 } from "./lib/bot-colors";
-import { partitionSessionsByWorkspaces, type Workspace } from "./lib/workspaces";
+import {
+  describeCallFailure,
+  normalizeWorkspacePath,
+  partitionSessionsByWorkspaces,
+  readCallFailure,
+  type StartSessionResult,
+  type Workspace,
+  type WorkspaceSession
+} from "./lib/workspaces";
 import {
   diffSessionNotifications,
   readNotificationsState,
@@ -699,7 +707,82 @@ function App() {
   }
 
   const allSessions: SessionSnapshot[] = [...sessions, ...Object.values(startingSessions).filter((pending) => !sessions.some((live) => live.sessionId === pending.sessionId))];
+  const openSessionIds = allSessions.map((s) => s.sessionId);
   const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
+  const selectedWorkspace = selected
+    ? workspaces.find((w) => normalizeWorkspacePath(w.path) === normalizeWorkspacePath(selected.cwd)) ?? null
+    : null;
+
+  const beginOptimisticSession = (sessionId: string, workspace?: Workspace, displayName?: string) => {
+    const pending: StartingSession = {
+      sessionId,
+      name: displayName || workspace?.name || sessionId,
+      cwd: workspace?.path || "",
+      provider: "",
+      model: "",
+      activity: "starting",
+      startedAt: Math.floor(Date.now() / 1000),
+      approvals: [],
+      source: "published",
+      createdAtMs: Date.now()
+    };
+    setStartingSessions((current) => ({ ...current, [sessionId]: pending }));
+    const previousTimer = startTimersRef.current[sessionId];
+    if (previousTimer) clearTimeout(previousTimer);
+    startTimersRef.current[sessionId] = setTimeout(() => {
+      delete startTimersRef.current[sessionId];
+      if (liveSessionIdsRef.current.has(sessionId)) return;
+      setStartingSessions((current) => {
+        if (!(sessionId in current)) return current;
+        const next = { ...current };
+        delete next[sessionId];
+        return next;
+      });
+      setError(STARTING_TIMEOUT_ERROR);
+    }, STARTING_TIMEOUT_MS);
+    setSelectedId(sessionId);
+    void refresh();
+  };
+
+  const resumeFromEmptySession = async (
+    currentSessionId: string,
+    workspace: Workspace,
+    target: WorkspaceSession
+  ): Promise<string | null> => {
+    try {
+      const stopRes = await fetch("./sessions/stop", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ sessionId: currentSessionId })
+      });
+      if (!stopRes.ok && stopRes.status !== 404) {
+        return await readCallFailure(stopRes, "no se pudo cerrar la sesión vacía");
+      }
+      setStartingSessions((current) => {
+        if (!(currentSessionId in current)) return current;
+        const next = { ...current };
+        delete next[currentSessionId];
+        return next;
+      });
+      const startRes = await fetch("./sessions/start", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ workspaceId: workspace.id, resumeSessionId: target.sessionId })
+      });
+      if (!startRes.ok) {
+        return await readCallFailure(startRes, "no se pudo retomar la sesión");
+      }
+      const result = (await startRes.json().catch(() => null)) as Partial<StartSessionResult> | null;
+      if (!result || typeof result.sessionId !== "string" || result.sessionId === "") {
+        return describeCallFailure(500, "respuesta inesperada al retomar la sesión");
+      }
+      beginOptimisticSession(result.sessionId, workspace, target.name);
+      setWorkspacesRefresh((current) => current + 1);
+      return null;
+    } catch {
+      return "sin conexión — no se pudo retomar la sesión";
+    }
+  };
 
   if (selected && isNarrow) {
     return (
@@ -724,6 +807,13 @@ function App() {
           reachable={selected.reachable}
           subagentsCount={subagentCount}
           onToggleSubagents={() => setSubagentsOpen((open) => !open)}
+          workspaceId={selectedWorkspace?.id}
+          openSessionIds={openSessionIds}
+          onResumeSession={
+            selectedWorkspace
+              ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
+              : undefined
+          }
         />
         {subagentsOpen && (
           <div
@@ -848,39 +938,11 @@ function App() {
             refreshKey={workspacesRefresh}
             onWorkspacesChange={setWorkspaces}
             rowsByWorkspace={rowsByWorkspace}
+            openSessionIds={openSessionIds}
             selectedId={selectedId}
             onSelectSession={setSelectedId}
             query={query}
-            onStarted={(sessionId, workspace) => {
-              const pending: StartingSession = {
-                sessionId,
-                name: workspace?.name || sessionId,
-                cwd: workspace?.path || "",
-                provider: "",
-                model: "",
-                activity: "starting",
-                startedAt: Math.floor(Date.now() / 1000),
-                approvals: [],
-                source: "published",
-                createdAtMs: Date.now()
-              };
-              setStartingSessions((current) => ({ ...current, [sessionId]: pending }));
-              const previousTimer = startTimersRef.current[sessionId];
-              if (previousTimer) clearTimeout(previousTimer);
-              startTimersRef.current[sessionId] = setTimeout(() => {
-                delete startTimersRef.current[sessionId];
-                if (liveSessionIdsRef.current.has(sessionId)) return;
-                setStartingSessions((current) => {
-                  if (!(sessionId in current)) return current;
-                  const next = { ...current };
-                  delete next[sessionId];
-                  return next;
-                });
-                setError(STARTING_TIMEOUT_ERROR);
-              }, STARTING_TIMEOUT_MS);
-              setSelectedId(sessionId);
-              void refresh();
-            }}
+            onStarted={(sessionId, workspace) => beginOptimisticSession(sessionId, workspace)}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
           />
           <div className="roam-browse">
@@ -1009,6 +1071,13 @@ function App() {
                 .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
               source={selected.source}
               reachable={selected.reachable}
+              workspaceId={selectedWorkspace?.id}
+              openSessionIds={openSessionIds}
+              onResumeSession={
+                selectedWorkspace
+                  ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
+                  : undefined
+              }
             />
           )}
         </div>

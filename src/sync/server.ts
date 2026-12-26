@@ -910,6 +910,14 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
             return;
           }
+          if (
+            typeof value.resumeSessionId === "string" &&
+            (registry.has(value.resumeSessionId) ||
+              manager.list().some((session) => session.sessionId === value.resumeSessionId))
+          ) {
+            res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "already_open" }));
+            return;
+          }
           manager.start({
             workspaceId: value.workspaceId,
             path: workspace.path,
