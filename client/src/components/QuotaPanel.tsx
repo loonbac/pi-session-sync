@@ -51,6 +51,23 @@ export interface QuotaPanelProps {
 }
 
 const MINUTE_MS = 60_000;
+const QUOTA_COLLAPSED_KEY = "pi-sync-quota-collapsed";
+
+function readQuotaCollapsedPreference(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(QUOTA_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeQuotaCollapsedPreference(collapsed: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(QUOTA_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Sin almacenamiento (modo privado): el panel simplemente no recuerda la elección.
+  }
+}
 
 /** Devuelve la fracción restante (0..1) saneada para calcular tono y barra. */
 function clampQuotaFraction(remainingFraction: number): number {
@@ -546,6 +563,14 @@ export default function QuotaPanel({
   onRefresh
 }: QuotaPanelProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [collapsed, setCollapsed] = useState(readQuotaCollapsedPreference);
+  const bodyId = useId();
+  const toggleCollapsed = () => {
+    setCollapsed((current) => {
+      writeQuotaCollapsedPreference(!current);
+      return !current;
+    });
+  };
   const live =
     antigravity.kind === "ok" ||
     antigravity.kind === "stale" ||
@@ -562,6 +587,22 @@ export default function QuotaPanel({
 
   return (
     <section className="roam-quota" aria-label="Cuota de proveedores">
+      <button
+        type="button"
+        className="roam-quota-toggle btn-spring"
+        aria-expanded={!collapsed}
+        aria-controls={bodyId}
+        onClick={toggleCollapsed}
+        title={collapsed ? "Mostrar uso" : "Ocultar uso"}
+      >
+        <span className="roam-quota-toggle-label">Uso</span>
+        <span className="roam-quota-toggle-chevron" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </span>
+      </button>
+      <div id={bodyId} className="roam-quota-body" hidden={collapsed}>
       <ProviderQuotaSection
         title="Antigravity"
         logo={<AntigravityLogo />}
@@ -587,6 +628,7 @@ export default function QuotaPanel({
         nowMs={nowMs}
         showGroupTitles={false}
       />
+      </div>
     </section>
   );
 }
