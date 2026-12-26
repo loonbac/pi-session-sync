@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readThreadEntries, readTodoState } from "./thread.js";
+import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "./thread.js";
 import type { PluginUpdateState, QuotaSnapshot, SessionPublish, SubagentSummary } from "../shared/types.js";
 import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
@@ -230,6 +230,9 @@ function parsePublish(value: unknown): SessionPublish | null {
   if (value.isSubagent === true) clean.isSubagent = true;
   if (typeof value.parentSessionId === "string" && value.parentSessionId.trim().length > 0 && value.parentSessionId.length <= 128) {
     clean.parentSessionId = value.parentSessionId.trim();
+  }
+  if (typeof value.thinkingLevel === "string" && value.thinkingLevel.trim().length > 0 && value.thinkingLevel.length <= 32) {
+    clean.thinkingLevel = value.thinkingLevel.trim();
   }
   if (control) clean.control = control;
   if (livePartial !== undefined) {
@@ -543,7 +546,14 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const sessions = rawSessions.map((session) => {
       if (!session.isSubagent) return session;
       const parentSessionId = resolveParentForSubagent(session);
-      return parentSessionId ? { ...session, parentSessionId } : session;
+      const thinkingLevel =
+        session.thinkingLevel ??
+        readLatestThinkingLevel(effectiveSessionsDir ?? join(homedir(), ".pi", "agent", "sessions"), session.sessionId);
+      return {
+        ...session,
+        ...(parentSessionId ? { parentSessionId } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {})
+      };
     });
     return JSON.stringify({ sessions, subagents: subagentCount() });
   };
@@ -1203,7 +1213,14 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         }
       }
       const todos = readTodoState(sessionsDir, sessionId);
-      sendJson(req, res, 200, JSON.stringify({ entries, todos }), { "cache-control": "no-cache" });
+      const thinkingLevel = readLatestThinkingLevel(sessionsDir, sessionId);
+      sendJson(
+        req,
+        res,
+        200,
+        JSON.stringify({ entries, todos, ...(thinkingLevel ? { thinkingLevel } : {}) }),
+        { "cache-control": "no-cache" }
+      );
       return;
     }
 
