@@ -227,6 +227,10 @@ function parsePublish(value: unknown): SessionPublish | null {
     if (commands.length > 0) clean.commands = commands;
   }
   if (typeof value.askWrapper === "boolean") clean.askWrapper = value.askWrapper;
+  if (value.isSubagent === true) clean.isSubagent = true;
+  if (typeof value.parentSessionId === "string" && value.parentSessionId.trim().length > 0 && value.parentSessionId.length <= 128) {
+    clean.parentSessionId = value.parentSessionId.trim();
+  }
   if (control) clean.control = control;
   if (livePartial !== undefined) {
     clean.livePartial = {
@@ -507,10 +511,40 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // S1: la lista viva es exactamente lo publicado por las extensiones; ni
     // registros de presencia ni transcripts de disco entran aquí.
     const managedIds = new Set(options.sessionManager?.list().map((item) => item.sessionId) ?? []);
-    const sessions = registry.aggregate().sessions.map((session) => ({
+    const rawSessions = registry.aggregate().sessions.map((session) => ({
       ...session,
-      managed: managedIds.has(session.sessionId)
+      managed: session.isSubagent ? false : managedIds.has(session.sessionId)
     }));
+    const liveParents = rawSessions.filter((s) => !s.isSubagent);
+    const liveParentIds = new Set(liveParents.map((s) => s.sessionId));
+    const activeSubagentTasks = rawSessions.some((s) => s.isSubagent && !s.parentSessionId)
+      ? (options.listSubagents?.({ activeOnly: true }) ?? [])
+      : [];
+
+    const resolveParentForSubagent = (sub: (typeof rawSessions)[number]): string | undefined => {
+      if (sub.parentSessionId && liveParentIds.has(sub.parentSessionId)) return sub.parentSessionId;
+      const subCwd = normalizeDirPath(sub.cwd);
+      // 1. Check active subagent task records whose parentSessionId is live in the same cwd.
+      for (const task of activeSubagentTasks) {
+        if (!task.parentSessionId || !liveParentIds.has(task.parentSessionId)) continue;
+        const parent = liveParents.find((p) => p.sessionId === task.parentSessionId);
+        if (parent && normalizeDirPath(parent.cwd) === subCwd) return parent.sessionId;
+      }
+      // 2. Fallback: live non-subagent session in the same cwd (prefer managed, then most recent).
+      const sameCwdParents = liveParents.filter((p) => normalizeDirPath(p.cwd) === subCwd);
+      if (sameCwdParents.length === 0) return sub.parentSessionId;
+      sameCwdParents.sort((a, b) => {
+        if (a.managed !== b.managed) return a.managed ? -1 : 1;
+        return b.startedAt - a.startedAt;
+      });
+      return sameCwdParents[0]?.sessionId;
+    };
+
+    const sessions = rawSessions.map((session) => {
+      if (!session.isSubagent) return session;
+      const parentSessionId = resolveParentForSubagent(session);
+      return parentSessionId ? { ...session, parentSessionId } : session;
+    });
     return JSON.stringify({ sessions, subagents: subagentCount() });
   };
 
