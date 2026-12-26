@@ -72,7 +72,20 @@ test("motion.css defines session-enter and plus-starting animations for a fluid 
 
 test("chat.tsx uses BotIcon and an animated surface while connecting, and desktop entrance is wired", () => {
   const chat = source("chat.tsx");
-  const main = source("main.tsx");
   assert.match(chat, /import BotIcon from "\.\/components\/BotIcon"/, "importa BotIcon para la superficie de conexión");
   assert.match(chat, /anim-chat-enter/, "aplica la entrada sutil al contenedor del chat");
+});
+
+test("container entrance animations release transform/filter (fill-mode backwards) so fixed popovers align to the viewport", () => {
+  const css = source("motion.css");
+  assert.match(
+    css,
+    /\.anim-chat-enter\s*\{[^}]*animation:[^;]*\bbackwards;/,
+    "anim-chat-enter usa backwards para no retener transform/filter ni desalinear popovers fixed (selector de modelo)"
+  );
+  assert.match(
+    css,
+    /\.anim-view-enter\s*\{[^}]*animation:[^;]*\bbackwards;/,
+    "anim-view-enter usa backwards para liberar el containing block de fixed tras la entrada"
+  );
 });
