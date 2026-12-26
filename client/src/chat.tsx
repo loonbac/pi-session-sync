@@ -268,6 +268,7 @@ export default function ChatView({
   peerSessions,
   source,
   reachable,
+  isSubagent = false,
   subagentsCount = 0,
   onToggleSubagents,
   workspaceId,
@@ -288,6 +289,7 @@ export default function ChatView({
   peerSessions?: Array<{ sessionId: string; name: string }>;
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
+  isSubagent?: boolean;
   subagentsCount?: number;
   onToggleSubagents?: () => void;
   workspaceId?: string;
@@ -1131,7 +1133,10 @@ export default function ChatView({
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[16px] font-medium text-ink">{name || sessionId}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="truncate text-[16px] font-medium text-ink">{name || sessionId}</h2>
+            {isSubagent && <span className="roam-subagent-badge">Subagente</span>}
+          </div>
           {headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>}
         </div>
         {!embedded && onToggleSubagents && (
@@ -1420,6 +1425,7 @@ export default function ChatView({
           )}
         </div>
       )}
+      {!isSubagent && (
       <div
         className="w-full min-w-0 shrink-0 overflow-x-hidden bg-canvas px-3 pb-2 pt-2 sm:px-6"
         style={{
@@ -1740,6 +1746,7 @@ export default function ChatView({
           </div>
         </div>
       </div>
+      )}
       </div>
       {todos.length > 0 && (
         <aside className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex">

@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from "react";
 import BotIcon, { type BotIconState } from "../BotIcon";
+import type { SubagentTreeNode } from "../../lib/subagent-tree";
 
 /* Roam rail session rows: one line, no lead, name on the left and a
  * fit-content(40%) end cell (meta + status mark), ghost hover/active fill
  * across the full rail width. Working sessions show the three pulsing dots;
- * a failed sequence shows a negative dot; idle has no mark, as in Roam. */
+ * a failed sequence shows a negative dot; idle has no mark, as in Roam.
+ * Subagent rows draw a VS Code Git Graph-style connector instead: the
+ * parent keeps its bot lead plus a trunk stub, and the child swaps the bot
+ * lead for a full-height SVG gutter (stretched trunk + Bézier branch into
+ * a crisp commit node). */
 
 const TICKS = [600, 900, 2400, 1400, 2400, 600];
 
@@ -64,9 +69,87 @@ export type TaskRow = {
   botColor?: string;
   /** True only for sessions controlled by the web daemon (closable from the UI). */
   closable?: boolean;
+  /** Subagent git-graph role: absent or standalone renders the plain row. */
+  tree?: SubagentTreeNode;
   step?: number;
   details: TaskDetail[];
 };
+
+type ChildTree = Extract<SubagentTreeNode, { kind: "child" }>;
+
+/** Git-graph lead for a parent row: bot icon plus a 2px trunk stub that
+ * runs from the icon's bottom edge to the row's bottom, where the first
+ * child's gutter trunk continues with zero vertical gap. */
+function ParentTrunkLead({ row, trunkColor }: { row: TaskRow; trunkColor: string }) {
+  return (
+    <span className="roam-lead" aria-hidden="true">
+      <BotIcon state={row.botState ?? "idle"} color={row.botColor} />
+      <span className="roam-git-trunk" style={{ background: trunkColor }} />
+    </span>
+  );
+}
+
+/** Git-graph lead for a child row: full-height SVG gutter with the parent
+ * trunk (stretched, preserveAspectRatio none) plus a fixed 36px overlay so
+ * the branch curve's commit node stays crisp at any row height. */
+function ChildGutterLead({ tree, running }: { tree: ChildTree; running: boolean }) {
+  return (
+    <span className="roam-git-lead" aria-hidden="true">
+      <svg
+        className="roam-git-gutter"
+        width="28"
+        height="100%"
+        viewBox="0 0 28 36"
+        preserveAspectRatio="none"
+        focusable="false"
+      >
+        <line
+          x1="10"
+          y1="0"
+          x2="10"
+          y2="36"
+          stroke={tree.parentColor}
+          strokeWidth="2"
+        />
+        <path
+          d="M 10 4 C 10 18, 22 10, 22 18"
+          stroke={tree.branchColor}
+          strokeWidth="2"
+          fill="none"
+          strokeLinecap="round"
+        />
+      </svg>
+      <svg className="roam-git-node" width="28" height="36" viewBox="0 0 28 36" focusable="false">
+        <circle cx="22" cy="18" r="4.2" fill={tree.branchColor} />
+        {running && (
+          <circle cx="22" cy="18" r="6.8" fill="none" stroke={tree.branchColor} strokeWidth="1.2" opacity="0.4" />
+        )}
+      </svg>
+    </span>
+  );
+}
+
+/** Lead slot per git-graph role: absent/standalone keeps the exact plain
+ * row (bot lead when there is one); parent adds the trunk; child replaces
+ * the bot lead with the gutter. Exhaustive on purpose — adding a tree kind
+ * must fail the build here. */
+function leadFor(row: TaskRow) {
+  const botLead = row.botState ? (
+    <span className="roam-lead" aria-hidden="true">
+      <BotIcon state={row.botState} color={row.botColor} />
+    </span>
+  ) : null;
+  const tree = row.tree;
+  if (!tree) return botLead;
+  switch (tree.kind) {
+    case "standalone":
+      return botLead;
+    case "parent":
+      return <ParentTrunkLead row={row} trunkColor={tree.trunkColor} />;
+    case "child":
+      return <ChildGutterLead tree={tree} running={row.status === "running"} />;
+  }
+}
 
 export type TaskRowsLabels = {
   completed: string;
@@ -144,19 +227,18 @@ export default function TaskRows({
     <div className={`flex w-full flex-col${className ? ` ${className}` : ""}`}>
       {rows.map((row) => {
         const showClose = Boolean(row.closable && onCloseRow);
+        const tree = row.tree;
+        const isChildRow = tree?.kind === "child";
+        const isParentRow = tree?.kind === "parent";
         const button = (
           <button
             key={showClose ? undefined : row.key}
             type="button"
             onClick={() => onToggleRow?.(row.key, true)}
-            className={`roam-line roam-session${row.botState ? " has-lead" : ""}${selectedKey === row.key ? " is-selected" : ""}${showClose ? " flex-1 min-w-0" : ""}`}
+            className={`roam-line roam-session${row.botState || isChildRow ? " has-lead" : ""}${isParentRow ? " roam-session-parent" : ""}${isChildRow ? " roam-session-child" : ""}${selectedKey === row.key ? " is-selected" : ""}${showClose ? " flex-1 min-w-0" : ""}`}
             aria-current={selectedKey === row.key ? "page" : undefined}
           >
-            {row.botState && (
-              <span className="roam-lead" aria-hidden="true">
-                <BotIcon state={row.botState} color={row.botColor} />
-              </span>
-            )}
+            {leadFor(row)}
             <span className="roam-name">{row.label}</span>
             <span className="roam-end">
               <StatusMark row={row} row2={row2} />
