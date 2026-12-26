@@ -1,0 +1,232 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createPluginUpdater } from "../src/sync/plugin-updater.js";
+import type { PluginUpdateItem, PluginUpdateState } from "../src/shared/types.js";
+import type { ManagedSessionInfo } from "../src/sync/session-manager.js";
+
+const SAMPLE_UPDATES: PluginUpdateItem[] = [
+  { name: "gentle-pi", kind: "npm", currentVersion: "5.4.0", latestVersion: "5.5.0" },
+  { name: "gentle-engram", kind: "npm", currentVersion: "0.9.0", latestVersion: "0.10.0" }
+];
+
+function createFakeSessionManager(initial: ManagedSessionInfo[] = []) {
+  let live = [...initial];
+  const calls: string[] = [];
+  const started: Array<{ workspaceId: string; path: string; resumeSessionId?: string }> = [];
+  return {
+    calls,
+    started,
+    list(): ManagedSessionInfo[] {
+      return [...live];
+    },
+    async stopAll(): Promise<void> {
+      calls.push("stopAll");
+      live = [];
+    },
+    async start(input: { workspaceId: string; path: string; resumeSessionId?: string }) {
+      calls.push(`start:${input.workspaceId}:${input.resumeSessionId ?? "new"}`);
+      started.push(input);
+      const sessionId = input.resumeSessionId ?? "new-id";
+      live.push({ sessionId, workspaceId: input.workspaceId, path: input.path, startedAt: Date.now() });
+      return { sessionId, workspaceId: input.workspaceId, mode: input.resumeSessionId ? ("resume" as const) : ("new" as const) };
+    }
+  };
+}
+
+describe("createPluginUpdater", () => {
+  it("stays idle when no updates are available", async () => {
+    let clock = 1_000;
+    const updater = createPluginUpdater({
+      now: () => ++clock,
+      checkForUpdates: async () => [],
+      installUpdates: async () => {
+        throw new Error("should not install");
+      }
+    });
+
+    assert.equal(updater.getState().kind, "idle");
+    const result = await updater.checkNow();
+    assert.equal(result.kind, "idle");
+    assert.equal(result.lastCheckedAt, 1_001);
+    assert.equal(updater.isUpdating(), false);
+    updater.dispose();
+  });
+
+  it("auto-applies updates when periodic check finds updates and no managed sessions are running", async () => {
+    const installed: PluginUpdateItem[][] = [];
+    const phases: string[] = [];
+    const manager = createFakeSessionManager([]);
+
+    const updater = createPluginUpdater({
+      sessionManager: manager,
+      autoApplyWhenIdle: true,
+      checkForUpdates: async () => SAMPLE_UPDATES,
+      installUpdates: async (items) => {
+        installed.push(items);
+      }
+    });
+    updater.subscribe((state) => {
+      phases.push(state.kind === "updating" ? `updating:${state.phase}` : state.kind);
+    });
+
+    const result = await updater.checkNow();
+    assert.equal(result.kind, "idle");
+    assert.ok(result.lastUpdatedAt !== null);
+    assert.equal(installed.length, 1);
+    assert.deepEqual(installed[0], SAMPLE_UPDATES);
+    assert.deepEqual(phases, ["checking", "updating:stopping_sessions", "updating:installing", "idle"]);
+    assert.deepEqual(manager.calls, []);
+    updater.dispose();
+  });
+
+  it("transitions to available (does not kill sessions) when managed sessions are active", async () => {
+    const manager = createFakeSessionManager([
+      { sessionId: "s-1", workspaceId: "ws-1", path: "/repo/a", startedAt: 100 }
+    ]);
+    let installCalled = false;
+
+    const updater = createPluginUpdater({
+      sessionManager: manager,
+      autoApplyWhenIdle: true,
+      checkForUpdates: async () => SAMPLE_UPDATES,
+      installUpdates: async () => {
+        installCalled = true;
+      }
+    });
+
+    const result = await updater.checkNow();
+    assert.equal(result.kind, "available");
+    assert.deepEqual(result.updates, SAMPLE_UPDATES);
+    assert.equal(installCalled, false);
+    assert.equal(manager.list().length, 1);
+    updater.dispose();
+  });
+
+  it("closes all managed sessions, installs updates, and reopens every session resumed as it was", async () => {
+    const manager = createFakeSessionManager([
+      { sessionId: "s-1", workspaceId: "ws-1", path: "/repo/a", startedAt: 100 },
+      { sessionId: "s-2", workspaceId: "ws-2", path: "/repo/b", startedAt: 200 }
+    ]);
+    const retired: string[][] = [];
+    const order: string[] = [];
+    const observedStates: PluginUpdateState[] = [];
+
+    const updater = createPluginUpdater({
+      sessionManager: manager,
+      onSessionsRetired: (ids) => {
+        retired.push(ids);
+        order.push(`retire:${ids.join(",")}`);
+      },
+      checkForUpdates: async () => SAMPLE_UPDATES,
+      installUpdates: async () => {
+        assert.equal(updater.isUpdating(), true);
+        assert.equal(manager.list().length, 0);
+        order.push("install");
+      }
+    });
+    updater.subscribe((state) => observedStates.push(state));
+
+    await updater.checkNow();
+    assert.equal(updater.getState().kind, "available");
+
+    const finalState = await updater.applyUpdates();
+    assert.equal(finalState.kind, "idle");
+    assert.equal(updater.isUpdating(), false);
+    assert.deepEqual(retired, [["s-1", "s-2"]]);
+    assert.deepEqual(order, ["retire:s-1,s-2", "install"]);
+    assert.deepEqual(manager.started, [
+      { workspaceId: "ws-1", path: "/repo/a", resumeSessionId: "s-1" },
+      { workspaceId: "ws-2", path: "/repo/b", resumeSessionId: "s-2" }
+    ]);
+    assert.deepEqual(
+      manager.list().map((s) => s.sessionId),
+      ["s-1", "s-2"]
+    );
+    const updatingPhases = observedStates
+      .filter((s): s is Extract<PluginUpdateState, { kind: "updating" }> => s.kind === "updating")
+      .map((s) => s.phase);
+    assert.deepEqual(updatingPhases, ["stopping_sessions", "installing", "reopening_sessions"]);
+    updater.dispose();
+  });
+
+  it("reopens captured sessions even if plugin installation fails, and preserves updates for retry", async () => {
+    const manager = createFakeSessionManager([
+      { sessionId: "s-1", workspaceId: "ws-1", path: "/repo/a", startedAt: 100 }
+    ]);
+
+    const updater = createPluginUpdater({
+      sessionManager: manager,
+      checkForUpdates: async () => SAMPLE_UPDATES,
+      installUpdates: async () => {
+        throw new Error("npm ECONNRESET");
+      }
+    });
+
+    await updater.checkNow();
+    const afterFailure = await updater.applyUpdates();
+    assert.equal(afterFailure.kind, "error");
+    assert.match(afterFailure.error, /npm ECONNRESET/);
+    assert.deepEqual(afterFailure.updates, SAMPLE_UPDATES);
+    assert.equal(updater.isUpdating(), false);
+    // Session MUST be reopened despite install failure.
+    assert.deepEqual(manager.started, [{ workspaceId: "ws-1", path: "/repo/a", resumeSessionId: "s-1" }]);
+    assert.equal(manager.list().length, 1);
+    updater.dispose();
+  });
+
+  it("reopens sessions and surfaces error when stopAll fails, instead of sticking in updating", async () => {
+    const manager = createFakeSessionManager([
+      { sessionId: "s-1", workspaceId: "ws-1", path: "/repo/a", startedAt: 100 }
+    ]);
+    manager.stopAll = async () => { throw new Error("stop boom"); };
+    const updater = createPluginUpdater({
+      sessionManager: manager,
+      checkForUpdates: async () => SAMPLE_UPDATES,
+      installUpdates: async () => { throw new Error("should not install after stop failure"); }
+    });
+    await updater.checkNow();
+    const result = await updater.applyUpdates();
+    assert.equal(result.kind, "error");
+    assert.match(result.error, /stop boom/);
+    assert.equal(updater.isUpdating(), false);
+    assert.equal(manager.started.length, 0);
+    assert.equal(manager.list().length, 1);
+    updater.dispose();
+  });
+
+  it("schedules periodic background checks and stops cleanly on dispose", async () => {
+    let checkCount = 0;
+    const scheduled: Array<{ fn: () => void; ms: number }> = [];
+    let cleared = 0;
+
+    const updater = createPluginUpdater({
+      initialDelayMs: 50,
+      checkIntervalMs: 500,
+      checkForUpdates: async () => {
+        checkCount += 1;
+        return [];
+      },
+      setTimeoutFn: ((fn: () => void, ms?: number) => {
+        const entry = { fn, ms: ms ?? 0 };
+        scheduled.push(entry);
+        return entry as unknown as ReturnType<typeof setTimeout>;
+      }) as typeof setTimeout,
+      clearTimeoutFn: (() => {
+        cleared += 1;
+      }) as typeof clearTimeout
+    });
+
+    updater.startBackgroundCheck();
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0]!.ms, 50);
+
+    scheduled[0]!.fn();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(checkCount, 1);
+    assert.equal(scheduled.length, 2);
+    assert.equal(scheduled[1]!.ms, 500);
+
+    updater.dispose();
+    assert.equal(cleared, 1);
+  });
+});

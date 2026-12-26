@@ -18,6 +18,10 @@ import QuotaPanel, {
 } from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
 import WorkspacesSection from "./components/WorkspacesSection";
+import PluginUpdateBanner, {
+  readPluginUpdateState,
+  type PluginUpdateState
+} from "./components/PluginUpdateBanner";
 import {
   botColorsEqual,
   loadStoredBotColors,
@@ -137,6 +141,52 @@ function readProviderQuotaState(value: unknown, fallbackUpdatedAt: number): Prov
         kind: "error",
         error: state.error,
         attemptedAt: typeof state.attemptedAt === "number" ? state.attemptedAt : fallbackUpdatedAt
+      };
+  }
+}
+
+function readPluginUpdateErrorState(
+  current: PluginUpdateState,
+  attemptedAt: number,
+  error: string
+): PluginUpdateState {
+  switch (current.kind) {
+    case "idle":
+    case "checking":
+      return {
+        kind: "error",
+        attemptedAt,
+        lastCheckedAt: current.lastCheckedAt,
+        lastUpdatedAt: current.lastUpdatedAt,
+        error,
+        updates: []
+      };
+    case "available":
+      return {
+        kind: "error",
+        attemptedAt,
+        lastCheckedAt: current.checkedAt,
+        lastUpdatedAt: current.lastUpdatedAt,
+        error,
+        updates: current.updates
+      };
+    case "updating":
+      return {
+        kind: "error",
+        attemptedAt,
+        lastCheckedAt: null,
+        lastUpdatedAt: null,
+        error,
+        updates: current.updates
+      };
+    case "error":
+      return {
+        kind: "error",
+        attemptedAt,
+        lastCheckedAt: current.lastCheckedAt,
+        lastUpdatedAt: current.lastUpdatedAt,
+        error,
+        updates: current.updates
       };
   }
 }
@@ -312,6 +362,11 @@ function App() {
     }
   }));
   const [quotaRefreshing, setQuotaRefreshing] = useState(false);
+  const [pluginUpdate, setPluginUpdate] = useState<PluginUpdateState>({
+    kind: "idle",
+    lastCheckedAt: null,
+    lastUpdatedAt: null
+  });
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
@@ -482,8 +537,7 @@ function App() {
     }
   }, [isAuthenticated, token]);
 
-  const handleRefreshQuota = useCallback(async () => {
-    if (!isAuthenticated || quotaRefreshing) return;
+  const handleRefreshQuota = useCallback(async () => {    if (!isAuthenticated || quotaRefreshing) return;
     setQuotaRefreshing(true);
     try {
       const response = await fetch("./quota/refresh", {
@@ -500,10 +554,57 @@ function App() {
     }
   }, [isAuthenticated, token, quotaRefreshing]);
 
+  const fetchPluginUpdate = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const response = await fetch("./plugins/status", {
+        headers: authHeaders(token),
+        cache: "no-store"
+      });
+      if (!response.ok) return;
+      const state = readPluginUpdateState(await response.json());
+      if (state) setPluginUpdate(state);
+    } catch {
+      // Sin ruta de plugins o sin red: el banner conserva su último estado.
+    }
+  }, [isAuthenticated, token]);
+
+  const pluginUpdateInFlightRef = useRef(false);
+  const handleApplyPluginUpdates = useCallback(async () => {
+    if (!isAuthenticated || pluginUpdateInFlightRef.current) return;
+    pluginUpdateInFlightRef.current = true;
+    try {
+      const response = await fetch("./plugins/update", {
+        method: "POST",
+        headers: authHeaders(token)
+      });
+      if (response.status === 409) { void fetchPluginUpdate(); return; }
+      if (!response.ok) {
+        const message = await readCallFailure(response, "no se pudieron actualizar los plugins");
+        setPluginUpdate((current) => readPluginUpdateErrorState(current, Date.now(), message));
+        return;
+      }
+      const state = readPluginUpdateState(await response.json().catch(() => null));
+      if (response.status === 202) {
+        if (state) setPluginUpdate(state);
+        else void fetchPluginUpdate();
+        return;
+      }
+      if (state) setPluginUpdate(state);
+    } catch {
+      setPluginUpdate((current) =>
+        readPluginUpdateErrorState(current, Date.now(), "sin conexión — no se pudieron actualizar los plugins")
+      );
+    } finally {
+      pluginUpdateInFlightRef.current = false;
+    }
+  }, [isAuthenticated, token, fetchPluginUpdate]);
+
   useEffect(() => {
     if (!isAuthenticated) return;
     void fetchQuota();
-  }, [isAuthenticated, fetchQuota]);
+    void fetchPluginUpdate();
+  }, [isAuthenticated, fetchQuota, fetchPluginUpdate]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -523,13 +624,14 @@ function App() {
       if (fallbackTimer) return;
       void refresh();
       void fetchQuota();
+      void fetchPluginUpdate();
       fallbackTimer = setInterval(() => void refresh(), 5000);
     };
     const connect = async () => {
       const attempt = new AbortController();
       active = attempt;
       try {
-        const response = await fetch("./events?quota=1", {
+        const response = await fetch("./events?quota=1&plugins=1", {
           headers: authHeaders(token),
           signal: attempt.signal
         });
@@ -561,6 +663,9 @@ function App() {
                 if (eventName === "quota") {
                   const snapshot = readQuotaSnapshot(payload);
                   if (snapshot) setQuota(snapshot);
+                } else if (eventName === "plugins") {
+                  const state = readPluginUpdateState(payload);
+                  if (state) setPluginUpdate(state);
                 } else {
                   applySessions(payload as Aggregate);
                 }
@@ -591,7 +696,7 @@ function App() {
       if (retryTimer) clearTimeout(retryTimer);
       stopFallback();
     };
-  }, [isAuthenticated, token, refresh, applySessions, fetchQuota]);
+  }, [isAuthenticated, token, refresh, applySessions, fetchQuota, fetchPluginUpdate]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -1097,9 +1202,11 @@ function App() {
               {error}
             </p>
           )}
+          <PluginUpdateBanner state={pluginUpdate} onUpdate={() => void handleApplyPluginUpdates()} />
           <WorkspacesSection
             token={token}
             refreshKey={workspacesRefresh}
+            pluginsUpdating={pluginUpdate.kind === "updating"}
             onWorkspacesChange={setWorkspaces}
             rowsByWorkspace={rowsByWorkspace}
             openSessionIds={openSessionIds}

@@ -38,7 +38,8 @@ export default function WorkspacesSection({
   selectedId = null,
   onSelectSession,
   onCloseSession,
-  query = ""
+  query = "",
+  pluginsUpdating = false
 }: {
   token: string;
   refreshKey: number;
@@ -51,6 +52,7 @@ export default function WorkspacesSection({
   onSelectSession?: (sessionId: string) => void;
   onCloseSession?: (sessionId: string) => void;
   query?: string;
+  pluginsUpdating?: boolean;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -121,6 +123,7 @@ export default function WorkspacesSection({
   }, []);
 
   const startSession = async (workspace: Workspace, resumeSessionId?: string) => {
+    if (pluginsUpdating) return;
     const workspaceId = workspace.id;
     setBusyKey(resumeSessionId ? `resume:${resumeSessionId}` : `new:${workspaceId}`);
     setStartingSessionId(resumeSessionId ?? null);
@@ -264,9 +267,9 @@ export default function WorkspacesSection({
                 <button
                   type="button"
                   onClick={() => void startSession(workspace)}
-                  disabled={busyKey !== ""}
+                  disabled={busyKey !== "" || pluginsUpdating}
                   aria-label={`Nueva sesión en ${workspace.name}`}
-                  title="Nueva sesión"
+                  title={pluginsUpdating ? "Actualizando plugins…" : "Nueva sesión"}
                   className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <svg
@@ -289,10 +292,10 @@ export default function WorkspacesSection({
                   onClick={() =>
                     resumeOpen ? setResumeFor(null) : void loadResumeSessions(workspace.id)
                   }
-                  disabled={busyKey !== ""}
+                  disabled={busyKey !== "" || pluginsUpdating}
                   aria-expanded={resumeOpen}
                   aria-label={`Reanudar sesión en ${workspace.name}`}
-                  title="Reanudar sesión"
+                  title={pluginsUpdating ? "Actualizando plugins…" : "Reanudar sesión"}
                   className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <svg
@@ -349,7 +352,7 @@ export default function WorkspacesSection({
                               onClick={() => {
                                 if (!alreadyOpen) void startSession(workspace, session.sessionId);
                               }}
-                              disabled={busyKey !== "" || alreadyOpen}
+                              disabled={busyKey !== "" || pluginsUpdating || alreadyOpen}
                               className="btn-row-spring flex min-h-11 w-full flex-col items-start gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-hover disabled:opacity-50"
                             >
                               <span className="flex w-full items-baseline gap-2">

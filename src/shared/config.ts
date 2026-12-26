@@ -34,6 +34,8 @@ export interface SyncConfig {
   workspacesFile: string;
   /** Contact URI (`mailto:` or `https://`) included in VAPID JWT `sub` claim. */
   vapidSubject: string;
+  /** How often the daemon checks configured Pi plugins for updates, in milliseconds. */
+  pluginCheckIntervalMs: number;
 }
 
 const DEFAULT_PORT = 42771;
@@ -105,6 +107,7 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     agyBin: env.PI_SYNC_AGY_BIN?.trim() || "agy",
     fsRoot: env.PI_SYNC_FS_ROOT?.trim() || homedir(),
     workspacesFile: env.PI_SYNC_WORKSPACES_FILE?.trim() || join(stateDir, "workspaces.json"),
-    vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync"
+    vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync",
+    pluginCheckIntervalMs: positiveMs(env.PI_SYNC_PLUGIN_CHECK_INTERVAL_MS?.trim(), 1_800_000)
   };
 }
