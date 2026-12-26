@@ -309,9 +309,7 @@ export default function ChatView({
   const composerExpanded = draft.includes("\n") || composerWrapped || Boolean(pendingImage);
   const [sendState, setSendState] = useState<
     | { kind: "idle" }
-    | { kind: "queued" }
     | { kind: "sending" }
-    | { kind: "sent" }
     | { kind: "closed" }
     | { kind: "failed"; status: string }
   >({ kind: "idle" });
@@ -667,7 +665,7 @@ export default function ChatView({
             return;
           }
         }
-        if (mountedRef.current) setSendState({ kind: "sent" });
+        if (mountedRef.current) setSendState({ kind: "idle" });
       } catch {
         if (mountedRef.current) setSendState({ kind: "failed", status: "sin conexión" });
       }
@@ -818,8 +816,7 @@ export default function ChatView({
           })
         });
         if (response.ok) {
-          setSendState({ kind: "sent" });
-          setCommandNotice(text ? "imagen enviada con tu mensaje" : "imagen enviada — llega como turno nuevo");
+          setSendState({ kind: "idle" });
         } else if (response.status === 404) {
           setSendState({ kind: "closed" });
         } else {
@@ -834,7 +831,6 @@ export default function ChatView({
     setDraft("");
     if (isStarting) {
       queuedSendsRef.current = [...queuedSendsRef.current, text];
-      setSendState({ kind: "queued" });
       return;
     }
     setSendState({ kind: "sending" });
@@ -845,7 +841,7 @@ export default function ChatView({
         body: JSON.stringify({ sessionId, message: text })
       });
       if (response.ok) {
-        setSendState({ kind: "sent" });
+        setSendState({ kind: "idle" });
       } else if (response.status === 404) {
         setSendState({ kind: "closed" });
       } else {
@@ -1380,7 +1376,7 @@ export default function ChatView({
         })}
         {echoes.map((echo) => (
           <div key={echo.id} className="anim-msg-enter flex min-w-0 justify-end pl-6 sm:pl-12">
-            <div className="w-fit min-w-0 max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink">
+            <div className="w-fit min-w-0 max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)] rounded-[14px] bg-field px-4 py-2.5 text-[17px] text-ink-3 opacity-60 transition-[color,opacity] duration-300" title="Todavía no lo lee el agente">
               <MarkdownText text={echo.text} />
             </div>
           </div>
@@ -1453,10 +1449,8 @@ export default function ChatView({
             {commandNotice}
           </p>
         )}
-        {(sendState.kind === "queued" || sendState.kind === "sent" || sendState.kind === "closed" || sendState.kind === "failed") && (
+        {(sendState.kind === "closed" || sendState.kind === "failed") && (
           <p className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            {sendState.kind === "queued" && "enviando en cuanto pi conecte…"}
-            {sendState.kind === "sent" && "enviado — llega como turno nuevo"}
             {sendState.kind === "closed" && "esa sesión ya no está abierta"}
             {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
           </p>
