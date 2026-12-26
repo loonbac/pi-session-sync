@@ -114,4 +114,9 @@ test("ApprovalCard is centered cleanly and pending label stays on one line", () 
     /shrink-0 whitespace-nowrap font-semibold">\{approvals\.length\} pendiente/,
     "pending count label does not wrap onto two lines"
   );
+  assert.doesNotMatch(src, /advanceTimer\.current\s*=\s*setTimeout/, "radio click must not auto-submit before clicking Enviar");
+  assert.match(src, /ring-1 ring-line/, "ApprovalCard shares ApprovalConfirm bordered card styling");
+  assert.match(src, /<pre className=/, "multi-line question details render in monospace code block");
+  assert.doesNotMatch(chat, /detenido — le pedí a la sesión que pare/, "redundant stopped notice removed");
+  assert.doesNotMatch(chat, /respuesta enviada a la sesión/, "redundant answer-sent notice removed");
 });

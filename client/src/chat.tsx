@@ -1010,11 +1010,12 @@ export default function ChatView({
         headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId, text })
       });
-      setCommandNotice(
-        response.ok
-          ? "respuesta enviada a la sesión"
-          : "no llegó la respuesta a la sesión — quedó en el borrador para enviar"
-      );
+      if (response.ok) {
+        setDraft("");
+        setCommandNotice(null);
+      } else {
+        setCommandNotice("no llegó la respuesta a la sesión — quedó en el borrador para enviar");
+      }
     } catch {
       setCommandNotice("no llegó la respuesta a la sesión — quedó en el borrador para enviar");
     }
@@ -1432,10 +1433,9 @@ export default function ChatView({
             {disabledReason}
           </p>
         )}
-        {(stopState === "stopped" || stopState === "failed") && (
+        {stopState === "failed" && (
           <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            {stopState === "stopped" && "detenido — le pedí a la sesión que pare"}
-            {stopState === "failed" && "no se pudo detener (esa sesión no tiene canal de control abierto)"}
+            no se pudo detener (esa sesión no tiene canal de control abierto)
           </p>
         )}
         {(modelState === "switched" || modelState === "failed") && (
