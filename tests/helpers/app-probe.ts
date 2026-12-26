@@ -133,6 +133,8 @@ export async function openApp(options: { base: string; query?: string; timeoutMs
         "--no-sandbox",
         "--no-first-run",
         "--disable-extensions",
+        "--password-store=basic",
+        "--use-mock-keychain",
         `--user-data-dir=${profile}`,
         "--virtual-time-budget=6000",
         "--dump-dom",

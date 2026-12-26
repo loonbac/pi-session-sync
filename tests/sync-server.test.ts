@@ -668,3 +668,28 @@ test("POST /send falls back to the control endpoint when there is no presence re
     } catch {}
   }
 });
+
+test("POST /sessions/start rejects resuming a session that is already open in the web", async () => {
+  await withFullServer(async ({ base, workspace }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    const ws = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) })).json()) as { workspace: { id: string } }).workspace;
+
+    // Publish a live session in the registry (no managed child running in sessionManager).
+    const openId = "already-open-session";
+    const pub = await fetch(`${base}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(session({ sessionId: openId, cwd: workspace }))
+    });
+    assert.equal(pub.status, 204);
+
+    const dup = await fetch(`${base}/sessions/start`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ workspaceId: ws.id, resumeSessionId: openId })
+    });
+    assert.equal(dup.status, 409, "no debe dejar retomar una sesión que ya está abierta en la web");
+    const body = (await dup.json()) as { error?: string };
+    assert.equal(body.error, "already_open");
+  });
+});
