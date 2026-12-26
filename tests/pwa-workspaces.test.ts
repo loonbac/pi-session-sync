@@ -18,6 +18,7 @@ import {
   describeCallFailure,
   errorFieldFromBody,
   formatWorkspaceSessionDate,
+  isSessionAlreadyOpen,
   normalizeWorkspace,
   normalizeWorkspacePath,
   normalizeWorkspaceSessions,
@@ -301,7 +302,7 @@ test("WorkspacesSection renders active sessions inside the workspace card with T
 
 test("main.tsx partitions sessions by workspaces so a workspace is not duplicated in roam-browse", () => {
   const main = source("main.tsx");
-  assert.match(main, /import \{ partitionSessionsByWorkspaces/, "usa el reparto puro");
+  assert.match(main, /import \{[\s\S]*?\bpartitionSessionsByWorkspaces\b/, "usa el reparto puro");
   assert.match(main, /partitionSessionsByWorkspaces<[\s\S]*SessionSnapshot[\s\S]*>\(workspaces, filteredSessions\)/, "reparte las sesiones filtradas por workspace");
   assert.match(main, /unmatched: unmatchedSessions/, "las no emparejadas siguen en roam-browse");
   assert.match(main, /sortGroupsByOpenTime\([\s\S]*groupByProject\(unmatchedSessions\)[\s\S]*\)/, "agrupa solo las sesiones no emparejadas");
@@ -435,4 +436,16 @@ test("main.tsx creates an optimistic starting session immediately and hands off 
     "fusiona optimistas con vivas sin duplicar por sessionId"
   );
   assert.match(main, /onStarted=\{\(sessionId,\s*workspace\)\s*=>/, "usa el workspace recibido en onStarted");
+});
+
+test("isSessionAlreadyOpen and describeCallFailure guard against resuming already-open sessions", () => {
+  assert.equal(isSessionAlreadyOpen("s1", ["s1", "s2"]), true);
+  assert.equal(isSessionAlreadyOpen("s3", ["s1", "s2"]), false);
+  assert.equal(isSessionAlreadyOpen("s2", new Set(["s2"])), true);
+  assert.match(describeCallFailure(409, "fallback", "already_open"), /ya está abierta/i);
+
+  const section = source("components/WorkspacesSection.tsx");
+  assert.match(section, /openSessionIds/, "WorkspacesSection recibe los sessionIds abiertos");
+  assert.match(section, /isSessionAlreadyOpen/, "bloquea sesiones previas que ya están abiertas");
+  assert.match(section, /Abierta/, "marca las sesiones que ya están abiertas");
 });

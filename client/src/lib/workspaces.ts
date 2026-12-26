@@ -165,13 +165,27 @@ export function formatWorkspaceSessionDate(updatedAt: number, nowMs: number = Da
   return `hace ${days}d`;
 }
 
+/** Verdadero cuando un `sessionId` ya está abierto en la web. */
+export function isSessionAlreadyOpen(
+  sessionId: string,
+  openSessionIds: ReadonlySet<string> | readonly string[]
+): boolean {
+  if (!sessionId) return false;
+  return Array.isArray(openSessionIds)
+    ? openSessionIds.includes(sessionId)
+    : (openSessionIds as ReadonlySet<string>).has(sessionId);
+}
+
 /**
  * Texto de error legible para una respuesta fallida del daemon. Los códigos
  * con significado fijo (409, 403...) se explican solos; el resto conserva el
  * respaldo y, si lo hay, el detalle textual del cuerpo.
  */
 export function describeCallFailure(status: number, fallback: string, detail = ""): string {
-  if (status === 409) return "ya hay una sesión viva en este workspace";
+  if (status === 409) {
+    if (detail === "already_open") return "esa sesión ya está abierta en la web";
+    return "ya hay una sesión viva en este workspace";
+  }
   if (status === 404) return "el recurso ya no existe";
   if (status === 403) return "fuera de la carpeta permitida";
   if (status === 400) return fallback || detail || "solicitud inválida";

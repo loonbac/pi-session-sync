@@ -7,6 +7,7 @@ import { authHeaders } from "../lib/auth-headers";
 import {
   describeCallFailure,
   formatWorkspaceSessionDate,
+  isSessionAlreadyOpen,
   normalizeWorkspaceSessions,
   normalizeWorkspaces,
   readCallFailure,
@@ -33,6 +34,7 @@ export default function WorkspacesSection({
   onChanged,
   onWorkspacesChange,
   rowsByWorkspace,
+  openSessionIds = [],
   selectedId = null,
   onSelectSession,
   query = ""
@@ -43,6 +45,7 @@ export default function WorkspacesSection({
   onChanged?: () => void;
   onWorkspacesChange?: (workspaces: Workspace[]) => void;
   rowsByWorkspace?: Record<string, TaskRow[]>;
+  openSessionIds?: readonly string[];
   selectedId?: string | null;
   onSelectSession?: (sessionId: string) => void;
   query?: string;
@@ -335,18 +338,26 @@ export default function WorkspacesSection({
                     <ul className="flex flex-col gap-1">
                       {resumeSessions.map((session) => {
                         const busy = startingSessionId === session.sessionId;
+                        const alreadyOpen = isSessionAlreadyOpen(session.sessionId, openSessionIds);
                         return (
                           <li key={session.sessionId}>
                             <button
                               type="button"
-                              onClick={() => void startSession(workspace, session.sessionId)}
-                              disabled={busyKey !== ""}
+                              onClick={() => {
+                                if (!alreadyOpen) void startSession(workspace, session.sessionId);
+                              }}
+                              disabled={busyKey !== "" || alreadyOpen}
                               className="btn-row-spring flex min-h-11 w-full flex-col items-start gap-0.5 rounded-control px-2 py-1.5 text-left hover:bg-hover disabled:opacity-50"
                             >
                               <span className="flex w-full items-baseline gap-2">
                                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
                                   {session.name}
                                 </span>
+                                {alreadyOpen && (
+                                  <span className="shrink-0 rounded-full bg-field px-1.5 py-0.5 text-[10px] font-medium text-ink-3">
+                                    Abierta
+                                  </span>
+                                )}
                                 <span className="shrink-0 text-[11px] text-ink-3">
                                   {formatWorkspaceSessionDate(session.updatedAt)}
                                 </span>

@@ -28,6 +28,13 @@ import {
   partitionThreadEntries,
   shouldReduceMotion
 } from "./lib/streaming";
+import {
+  formatWorkspaceSessionDate,
+  isSessionAlreadyOpen,
+  normalizeWorkspaceSessions,
+  readCallFailure,
+  type WorkspaceSession
+} from "./lib/workspaces";
 
 /**
  * Session text rendered as readable markdown. The raw text is escaped
@@ -262,7 +269,10 @@ export default function ChatView({
   source,
   reachable,
   subagentsCount = 0,
-  onToggleSubagents
+  onToggleSubagents,
+  workspaceId,
+  openSessionIds = [],
+  onResumeSession
 }: {
   sessionId: string;
   name: string;
@@ -280,6 +290,9 @@ export default function ChatView({
   reachable?: boolean;
   subagentsCount?: number;
   onToggleSubagents?: () => void;
+  workspaceId?: string;
+  openSessionIds?: readonly string[];
+  onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
 }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -307,6 +320,11 @@ export default function ChatView({
   const [plusOpen, setPlusOpen] = useState(false);
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [resumeOpen, setResumeOpen] = useState(false);
+  const [resumeSessions, setResumeSessions] = useState<WorkspaceSession[]>([]);
+  const [resumeLoading, setResumeLoading] = useState(false);
+  const [resumeError, setResumeError] = useState("");
+  const [resumingId, setResumingId] = useState<string | null>(null);
   const [filesPath, setFilesPath] = useState("");
   const [fileEntries, setFileEntries] = useState<Array<{ name: string; path: string; type: "dir" | "file" }>>([]);
   const [filesError, setFilesError] = useState(false);
@@ -415,10 +433,50 @@ export default function ChatView({
 
   useEffect(() => {
     queuedSendsRef.current = [];
+    setResumeOpen(false);
+    setResumeSessions([]);
+    setResumeError("");
+    setResumingId(null);
     return () => {
       queuedSendsRef.current = [];
     };
   }, [sessionId]);
+
+  const loadPreviousSessions = useCallback(async () => {
+    if (!workspaceId) return;
+    setResumeOpen(true);
+    setResumeLoading(true);
+    setResumeError("");
+    try {
+      const response = await fetch(`./workspaces/${encodeURIComponent(workspaceId)}/sessions`, {
+        headers: authHeaders(token),
+        cache: "no-store"
+      });
+      if (!response.ok) {
+        setResumeError(await readCallFailure(response, "no se pudieron cargar las sesiones previas"));
+        return;
+      }
+      const body = (await response.json()) as { sessions?: unknown };
+      setResumeSessions(normalizeWorkspaceSessions(body?.sessions));
+    } catch {
+      setResumeError("sin conexión — no se pudieron cargar las sesiones previas");
+    } finally {
+      setResumeLoading(false);
+    }
+  }, [token, workspaceId]);
+
+  const handleResumePrevious = async (target: WorkspaceSession) => {
+    if (!onResumeSession || resumingId !== null) return;
+    if (isSessionAlreadyOpen(target.sessionId, openSessionIds)) return;
+    setResumingId(target.sessionId);
+    setResumeError("");
+    const failure = await onResumeSession(target);
+    if (!mountedRef.current) return;
+    if (failure) {
+      setResumeError(failure);
+      setResumingId(null);
+    }
+  };
 
   useEffect(() => {
     setEntries([]);
@@ -1147,6 +1205,92 @@ export default function ChatView({
                 ? "Puedes escribir ahora; tu mensaje se enviará automáticamente."
                 : "Escribe tu primer mensaje para comenzar."}
             </p>
+            {!isStarting && workspaceId && onResumeSession && (
+              <div className="mt-2 flex w-full max-w-[24rem] flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => (resumeOpen ? setResumeOpen(false) : void loadPreviousSessions())}
+                  disabled={resumingId !== null}
+                  aria-expanded={resumeOpen}
+                  className="btn-spring inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-50"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 12a9 9 0 1 0 2.64-6.36M3 3v6h6" />
+                    <path d="M12 8v4l3 2" />
+                  </svg>
+                  <span>Retomar sesión anterior</span>
+                </button>
+                {resumeOpen && (
+                  <div className="anim-panel-enter w-full rounded-[12px] border border-line bg-surface p-2 text-left shadow-card">
+                    {resumeError !== "" && (
+                      <p role="alert" className="px-2 py-1 text-[13px] leading-[1.45] text-red">
+                        {resumeError}
+                      </p>
+                    )}
+                    {resumeLoading && (
+                      <p className="px-2 py-1.5 text-[13px] text-ink-3">
+                        Cargando sesiones anteriores…
+                      </p>
+                    )}
+                    {!resumeLoading && resumeError === "" && resumeSessions.length === 0 && (
+                      <p className="px-2 py-1.5 text-[13px] text-ink-3">
+                        No hay sesiones anteriores guardadas en este workspace.
+                      </p>
+                    )}
+                    {resumeSessions.length > 0 && (
+                      <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+                        {resumeSessions.map((item) => {
+                          const alreadyOpen = isSessionAlreadyOpen(item.sessionId, openSessionIds);
+                          const busy = resumingId === item.sessionId;
+                          return (
+                            <li key={item.sessionId}>
+                              <button
+                                type="button"
+                                onClick={() => void handleResumePrevious(item)}
+                                disabled={resumingId !== null || alreadyOpen}
+                                className="btn-row-spring flex min-h-11 w-full flex-col items-start gap-0.5 rounded-control px-2.5 py-1.5 text-left hover:bg-hover disabled:opacity-50"
+                              >
+                                <span className="flex w-full items-baseline gap-2">
+                                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                                    {item.name}
+                                  </span>
+                                  {alreadyOpen && (
+                                    <span className="shrink-0 rounded-full bg-field px-1.5 py-0.5 text-[10px] font-medium text-ink-3">
+                                      Abierta
+                                    </span>
+                                  )}
+                                  <span className="shrink-0 text-[11px] text-ink-3">
+                                    {formatWorkspaceSessionDate(item.updatedAt)}
+                                  </span>
+                                </span>
+                                {item.preview !== "" && (
+                                  <span className="line-clamp-2 w-full text-[12px] leading-[1.4] text-ink-2">
+                                    {item.preview}
+                                  </span>
+                                )}
+                                {busy && (
+                                  <span className="text-[11px] text-ink-3">Retomando…</span>
+                                )}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         {renderedEntries.map((entry, entryIndex) => {

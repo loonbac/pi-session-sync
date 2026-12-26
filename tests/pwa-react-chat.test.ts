@@ -242,3 +242,17 @@ test("a starting session keeps the composer alive, shows a calm empty state and 
   assert.match(chat, /const isReachable = reachable !== false;/, "el composer permanece habilitado al arrancar");
   assert.match(chat, /queuedSendsRef\.current\.length === 0/, "vacía la cola al salir de starting");
 });
+
+test("empty ready chat offers a button to resume an older session while blocking already-open ones", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /Retomar sesión anterior/, "muestra el botón para retomar una sesión anterior en el chat vacío");
+  assert.match(chat, /workspaces\/\$\{encodeURIComponent\(workspaceId\)\}\/sessions/, "carga las sesiones previas del workspace");
+  assert.match(chat, /isSessionAlreadyOpen/, "bloquea retomar sesiones ya abiertas en la web");
+  assert.match(chat, /Abierta/, "etiqueta visualmente las sesiones ya abiertas");
+  assert.match(chat, /onResumeSession/, "delega el reemplazo limpio de la sesión vacía al padre");
+
+  const main = source("main.tsx");
+  assert.match(main, /onResumeSession=/, "main.tsx conecta el botón de retomar sesión anterior del chat vacío");
+  assert.match(main, /openSessionIds=/, "main.tsx pasa las sesiones abiertas a ChatView y WorkspacesSection");
+  assert.match(main, /\.\/sessions\/stop/, "detiene la sesión vacía antes de retomar la sesión anterior en el mismo workspace");
+});
