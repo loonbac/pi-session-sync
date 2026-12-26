@@ -237,7 +237,9 @@ test("a starting session keeps the composer alive, shows a calm empty state and 
     "el bot anima según el estado de conexión"
   );
   assert.match(chat, /queuedSendsRef/, "guarda los envíos hechos mientras conecta");
-  assert.match(chat, /enviando en cuanto pi conecte…/, "explica el envío en cola");
+  assert.doesNotMatch(chat, /enviando en cuanto pi conecte…/, "sin línea de estado de envío en cola: el eco en gris ya lo dice");
+  assert.doesNotMatch(chat, /llega como turno nuevo/, "sin texto redundante de «enviado»: el usuario ya vio su mensaje");
+  assert.match(chat, /text-ink-3 opacity-60 transition-\[color,opacity\] duration-300/, "el eco optimista va en gris atenuado hasta que el agente lo lee");
   assert.match(chat, /activityRef\.current !== "starting"/, "no pinta sin conexión mientras arranca");
   assert.match(chat, /const isReachable = reachable !== false;/, "el composer permanece habilitado al arrancar");
   assert.match(chat, /queuedSendsRef\.current\.length === 0/, "vacía la cola al salir de starting");
