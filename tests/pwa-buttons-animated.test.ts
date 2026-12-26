@@ -45,6 +45,15 @@ const INJECT = `
 
   await wait(700);
   const list = buttons();
+  const railHead = document.querySelector(".roam-rail-head");
+  const mainTopbar = document.querySelector(".roam-main-topbar");
+  const topbarAlign =
+    railHead && mainTopbar
+      ? {
+          railBottom: Math.round(railHead.getBoundingClientRect().bottom * 100) / 100,
+          mainBottom: Math.round(mainTopbar.getBoundingClientRect().bottom * 100) / 100
+        }
+      : null;
 
   const nuevo = Array.from(document.querySelectorAll("button")).find((b) =>
     (b.textContent || "").includes("Nuevo workspace")
@@ -86,7 +95,7 @@ const INJECT = `
 
   const out = document.createElement("pre");
   out.id = "probe-output";
-  out.textContent = JSON.stringify({ list, picker, early, progress });
+  out.textContent = JSON.stringify({ list, topbarAlign, picker, early, progress });
   document.body ? document.body.appendChild(out) : null;
 })();
 </script>`;
@@ -98,6 +107,10 @@ interface ButtonReport {
 
 interface Probe {
   list: ButtonReport[];
+  topbarAlign: {
+    railBottom: number;
+    mainBottom: number;
+  } | null;
   picker: ButtonReport[];
   early: {
     state: string;
@@ -175,4 +188,14 @@ test("holding a workspace waits for the hold delay before starting the HoldButto
   assert.match(probe.progress.animation, /oklch\(0\.4815 0\.1571 25\)|rgb\(220, 38, 38\)/, "el relleno es rojo");
   assert.equal(probe.progress.hasFill, true, "el relleno knockout está montado");
   assert.match(probe.progress.label, /Mantén presionado…/, "muestra la etiqueta de mantener presionado");
+});
+
+test("the sidebar title hairline and the right main topbar hairline align to the exact pixel", async () => {
+  const probe = await measure();
+  assert.ok(probe.topbarAlign, "ambas cabeceras (.roam-rail-head y .roam-main-topbar) están visibles en escritorio");
+  assert.equal(
+    probe.topbarAlign.railBottom,
+    probe.topbarAlign.mainBottom,
+    "la línea inferior del título lateral y la barra derecha deben coincidir al píxel"
+  );
 });
