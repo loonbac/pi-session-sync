@@ -19,5 +19,10 @@ describe("scripts/vps-deploy.sh frontend-only hot-swap", () => {
       "only backend/runtime paths trigger service restart"
     );
     assert.match(src, /hot-swapped frontend/, "logs frontend hot-swap without restart");
+    assert.match(
+      src,
+      /health check failed after frontend hot-swap[\s\S]*?rollback[\s\S]*?systemctl restart "\$SERVICE" \|\| true/,
+      "restarts the service if the post-swap health check fails so an outage is not left down"
+    );
   });
 });

@@ -284,6 +284,11 @@ test("PromptBar uses tactile square controls, gliding menus, keyboard nav, and r
   assert.match(chat, /<GlideMenu /, "el selector de modelo usa GlideMenu");
   assert.match(chat, /promptbar-rainbow-sweep/, "dispara el destello arcoíris al cambiar de modelo");
   assert.match(chat, /promptbar-eq-bar/, "muestra barras de ecualizador al dictar");
+  assert.match(
+    chat,
+    /\{activeMenu === "at" && filesError && \(\s*<p role="status"[^>]*>\s*no se pudieron listar los archivos de esta sesión/,
+    "muestra el fallo de listado de archivos incluso cuando existen otros ítems en el menú @"
+  );
 
   const motion = source("motion.css");
   assert.match(motion, /@keyframes promptbar-rainbow-sweep/, "define la animación de barrido arcoíris");

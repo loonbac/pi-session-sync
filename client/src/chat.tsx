@@ -1718,12 +1718,8 @@ export default function ChatView({
                     }}
                   />
                 )}
-                {composerMenuItems.length === 0 ? (
-                  <p className="px-2.5 py-2 text-[13px] text-ink-3">
-                    {activeMenu === "at" && filesError
-                      ? "no se pudieron listar los archivos de esta sesión"
-                      : "sin coincidencias"}
-                  </p>
+                {composerMenuItems.length === 0 && !(activeMenu === "at" && filesError) ? (
+                  <p className="px-2.5 py-2 text-[13px] text-ink-3">sin coincidencias</p>
                 ) : (
                   composerMenuItems.map((item, idx) => (
                     <button
@@ -1758,6 +1754,11 @@ export default function ChatView({
                       {item.desc && <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-3">{item.desc}</span>}
                     </button>
                   ))
+                )}
+                {activeMenu === "at" && filesError && (
+                  <p role="status" className="px-2.5 py-1.5 text-[12.5px] text-ink-3">
+                    no se pudieron listar los archivos de esta sesión
+                  </p>
                 )}
               </div>
             </div>
