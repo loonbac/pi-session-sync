@@ -170,11 +170,11 @@ test("roam.css connects the git-graph between consecutive rows", () => {
   }
 });
 
-test("the service worker version is bumped to pi-chat-v26 and subagent view omits resume/empty-chat copy", () => {
+test("the service worker version is bumped to pi-chat-v27 and subagent view omits resume/empty-chat copy", () => {
   const deploy = readFileSync(join(repoRoot, "client", "scripts", "deploy.mjs"), "utf8");
-  assert.match(deploy, /const WORKER_VERSION = "pi-chat-v26"/, "el worker sube a v26 para jubilar el caché viejo");
+  assert.match(deploy, /const WORKER_VERSION = "pi-chat-v27"/, "el worker sube a v27 para jubilar el caché viejo");
   const pin = readFileSync(join(repoRoot, "tests", "pwa-react-deploy.test.ts"), "utf8");
-  assert.match(pin, /pi-chat-v26/, "el pin del test de deploy sigue la versión nueva");
+  assert.match(pin, /pi-chat-v27/, "el pin del test de deploy sigue la versión nueva");
   const chat = source("chat.tsx");
   assert.match(chat, /!isSubagent && !isStarting && workspaceId && onResumeSession/, "subagente no muestra retomar sesión anterior");
   assert.match(chat, /Subagente en curso/, "subagente muestra estado propio mientras espera entradas");
