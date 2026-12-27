@@ -119,4 +119,6 @@ test("ApprovalCard is centered cleanly and pending label stays on one line", () 
   assert.match(src, /<pre className=/, "multi-line question details render in monospace code block");
   assert.doesNotMatch(chat, /detenido — le pedí a la sesión que pare/, "redundant stopped notice removed");
   assert.doesNotMatch(chat, /respuesta enviada a la sesión/, "redundant answer-sent notice removed");
+  const answerBlock = chat.slice(chat.indexOf("const submitApprovalAnswer"), chat.indexOf("const response = await fetch(\"./answer\""));
+  assert.doesNotMatch(answerBlock, /setDraft\(text\);\s*\n\s*if\s*\(!isReachable\)/, "must not flash answer in composer before POST ./answer");
 });
