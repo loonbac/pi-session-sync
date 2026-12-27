@@ -34,6 +34,50 @@ function isFence(line: string): boolean {
   return line.trimStart().startsWith("```");
 }
 
+type ColumnAlign = "left" | "center" | "right";
+
+function splitTableRow(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return null;
+  let inner = trimmed;
+  if (inner.startsWith("|")) inner = inner.slice(1);
+  if (inner.endsWith("|") && !inner.endsWith("\\|")) inner = inner.slice(0, -1);
+  const cells: string[] = [];
+  let current = "";
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === "\\" && inner[i + 1] === "|") {
+      current += "|";
+      i += 1;
+    } else if (inner[i] === "|") {
+      cells.push(current.trim());
+      current = "";
+    } else {
+      current += inner[i];
+    }
+  }
+  cells.push(current.trim());
+  return cells.length > 0 ? cells : null;
+}
+
+function parseTableSeparator(line: string, expectedCols: number): ColumnAlign[] | null {
+  const cells = splitTableRow(line);
+  if (!cells || cells.length !== expectedCols) return null;
+  const aligns: ColumnAlign[] = [];
+  for (const cell of cells) {
+    if (!/^:?-{1,}:?$/.test(cell)) return null;
+    const left = cell.startsWith(":");
+    const right = cell.endsWith(":");
+    aligns.push(left && right ? "center" : right ? "right" : "left");
+  }
+  return aligns;
+}
+
+function alignAttr(align: ColumnAlign): string {
+  if (align === "right") return ' class="md-align-right"';
+  if (align === "center") return ' class="md-align-center"';
+  return "";
+}
+
 /** Render session markdown to a safe HTML fragment (no outer wrapper). */
 export function renderMarkdown(raw: string): string {
   const lines = escapeHtml(raw).split("\n");
@@ -55,7 +99,8 @@ export function renderMarkdown(raw: string): string {
     }
   };
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     if (fence) {
       if (isFence(line)) {
         parts.push(`<pre><code>${fence.join("\n")}</code></pre>`);
@@ -70,6 +115,38 @@ export function renderMarkdown(raw: string): string {
       flushList();
       fence = [];
       continue;
+    }
+    if (i + 1 < lines.length) {
+      const headerCells = splitTableRow(line);
+      const aligns = headerCells ? parseTableSeparator(lines[i + 1], headerCells.length) : null;
+      if (headerCells && aligns) {
+        flushParagraph();
+        flushList();
+        const thead = `<thead><tr>${headerCells
+          .map((cell, idx) => `<th${alignAttr(aligns[idx])}>${inlineSpans(cell)}</th>`)
+          .join("")}</tr></thead>`;
+        const bodyRows: string[] = [];
+        let j = i + 2;
+        while (j < lines.length) {
+          const rowLine = lines[j];
+          if (rowLine.trim() === "" || isFence(rowLine) || !rowLine.includes("|")) break;
+          const rowCells = splitTableRow(rowLine);
+          if (!rowCells) break;
+          const normalized = headerCells.map((_, idx) => rowCells[idx] ?? "");
+          bodyRows.push(
+            `<tr>${normalized
+              .map((cell, idx) => `<td${alignAttr(aligns[idx])}>${inlineSpans(cell)}</td>`)
+              .join("")}</tr>`
+          );
+          j += 1;
+        }
+        const tbody = bodyRows.length > 0 ? `<tbody>${bodyRows.join("")}</tbody>` : "";
+        parts.push(
+          `<div class="md-table-wrap" role="region" aria-label="Tabla" tabindex="0"><table class="md-table">${thead}${tbody}</table></div>`
+        );
+        i = j - 1;
+        continue;
+      }
     }
     const heading = line.match(/^(#{1,3})\s+(.*)$/);
     if (heading) {
