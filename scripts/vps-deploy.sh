@@ -96,10 +96,11 @@ if [ "$needs_backend_restart" = 0 ]; then
   swapping=0
 
   if ! curl -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:42771/health >/dev/null; then
-    echo "health check failed after frontend hot-swap of $remote_rev; rolling back pwa/" >&2
+    echo "health check failed after frontend hot-swap of $remote_rev; rolling back pwa/ and restarting $SERVICE" >&2
     swapping=1
     rollback
     swapping=0
+    systemctl restart "$SERVICE" || true
     exit 1
   fi
   rm -rf "$APP_DIR/pwa.old"
