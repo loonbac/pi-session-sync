@@ -1003,8 +1003,8 @@ export default function ChatView({
       setCommandNotice("elige una opción o escribe una respuesta para responder");
       return;
     }
-    setDraft(text);
     if (!isReachable) {
+      setDraft(text);
       setCommandNotice("sin conexión con la sesión — la respuesta quedó en el borrador");
       return;
     }
@@ -1015,12 +1015,13 @@ export default function ChatView({
         body: JSON.stringify({ sessionId, text })
       });
       if (response.ok) {
-        setDraft("");
         setCommandNotice(null);
       } else {
+        setDraft(text);
         setCommandNotice("no llegó la respuesta a la sesión — quedó en el borrador para enviar");
       }
     } catch {
+      setDraft(text);
       setCommandNotice("no llegó la respuesta a la sesión — quedó en el borrador para enviar");
     }
   };
