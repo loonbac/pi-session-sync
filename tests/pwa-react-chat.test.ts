@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parsePromptToken, replacePromptToken } from "../client/src/lib/prompt-token.ts";
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src");
 
@@ -103,7 +104,7 @@ test("the composer expands from wrapped height before paint instead of draft.len
     /draft\.length === 0 && !composerExpanded \? "overflow-hidden whitespace-nowrap text-ellipsis" : ""/,
     "el placeholder vacío no se envuelve en dos líneas ni estira la píldora"
   );
-  assert.match(chat, /composerExpanded \? "gap-3 rounded-\[24px\] p-4" : "gap-1\.5 rounded-full p-2\.5"/, "el radio cambia junto con el layout apilado");
+  assert.match(chat, /composerExpanded \? "gap-2 rounded-\[18px\] p-2" : "gap-1\.5 rounded-\[14px\] p-1\.5"/, "el radio cambia junto con el layout apilado");
   assert.match(chat, /composerExpanded \? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"/, "el textarea pasa a fila completa al expandirse");
 });
 
@@ -257,4 +258,34 @@ test("empty ready chat offers a button to resume an older session while blocking
   assert.match(main, /onResumeSession=/, "main.tsx conecta el botón de retomar sesión anterior del chat vacío");
   assert.match(main, /openSessionIds=/, "main.tsx pasa las sesiones abiertas a ChatView y WorkspacesSection");
   assert.match(main, /\.\/sessions\/stop/, "detiene la sesión vacía antes de retomar la sesión anterior en el mismo workspace");
+});
+
+test("PromptBar parses trailing @ and / tokens and replaces them cleanly", () => {
+  assert.deepEqual(parsePromptToken("@"), { kind: "at", query: "", start: 0 });
+  assert.deepEqual(parsePromptToken("revisa @src/chat"), { kind: "at", query: "src/chat", start: 7 });
+  assert.deepEqual(parsePromptToken("/comp"), { kind: "slash", query: "comp", start: 0 });
+  assert.equal(parsePromptToken("hola@correo.com"), null);
+  assert.equal(parsePromptToken("texto normal"), null);
+
+  assert.equal(
+    replacePromptToken("revisa @src/ch", { start: 7 }, "@src/chat.tsx"),
+    "revisa @src/chat.tsx "
+  );
+  assert.equal(replacePromptToken("hola", null, "/compact"), "hola /compact ");
+});
+
+test("PromptBar uses tactile square controls, gliding menus, keyboard nav, and rainbow sweep", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /rounded-\[14px\] p-1\.5/, "usa el marco compacto rounded-[14px] p-1.5");
+  assert.match(chat, /rounded-\[8px\]/, "usa botones táctiles cuadrados rounded-[8px]");
+  assert.match(chat, /parsePromptToken\(draft\)/, "abre menús @ y / al escribir en el textarea");
+  assert.match(chat, /event\.key === "ArrowDown"/, "navega el menú con flechas");
+  assert.match(chat, /event\.key === "Escape"/, "cierra el menú con Escape");
+  assert.match(chat, /<GlideMenu /, "el selector de modelo usa GlideMenu");
+  assert.match(chat, /promptbar-rainbow-sweep/, "dispara el destello arcoíris al cambiar de modelo");
+  assert.match(chat, /promptbar-eq-bar/, "muestra barras de ecualizador al dictar");
+
+  const motion = source("motion.css");
+  assert.match(motion, /@keyframes promptbar-rainbow-sweep/, "define la animación de barrido arcoíris");
+  assert.match(motion, /@keyframes promptbar-eq/, "define la animación de ecualizador de dictado");
 });

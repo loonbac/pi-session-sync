@@ -13,7 +13,9 @@ import { buildToolCodeBlock } from "./lib/code-diff";
 import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTasks";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ApprovalConfirm, { canRespondToConfirm, type ApprovalConfirmState } from "./components/primitives/ApprovalConfirm";
+import GlideMenu from "./components/primitives/GlideMenu";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
+import { parsePromptToken, replacePromptToken } from "./lib/prompt-token";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import {
   appendTranscript,
@@ -322,6 +324,11 @@ export default function ChatView({
   const [plusOpen, setPlusOpen] = useState(false);
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [menuDismissed, setMenuDismissed] = useState(false);
+  const [activeMenuIndex, setActiveMenuIndex] = useState(0);
+  const [menuRowBox, setMenuRowBox] = useState<{ top: number; height: number } | null>(null);
+  const menuRowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [sweepKey, setSweepKey] = useState(0);
   const [resumeOpen, setResumeOpen] = useState(false);
   const [resumeSessions, setResumeSessions] = useState<WorkspaceSession[]>([]);
   const [resumeLoading, setResumeLoading] = useState(false);
@@ -770,11 +777,19 @@ export default function ChatView({
     };
   }, []);
 
-  // Fuentes @ (T4): al abrir el panel se listan los archivos del proyecto
-  // de ESTA sesión (GET /files acotado a su cwd en el daemon); navegar una
-  // carpeta vuelve a pedir. Nada se cachea entre aperturas.
+  const promptToken = useMemo(() => (menuDismissed ? null : parsePromptToken(draft)), [draft, menuDismissed]);
+  const activeMenu: "at" | "slash" | null = plusOpen || sourcesOpen
+    ? "at"
+    : commandsOpen
+      ? "slash"
+      : promptToken?.kind ?? null;
+  const menuQuery = plusOpen || sourcesOpen || commandsOpen ? "" : promptToken?.query ?? "";
+
+  // Fuentes @ (T4): al abrir el panel (por botón o escribiendo `@`) se listan
+  // los archivos del proyecto de ESTA sesión (GET /files acotado a su cwd en
+  // el daemon); navegar una carpeta vuelve a pedir. Nada se cachea entre aperturas.
   useEffect(() => {
-    if (!sourcesOpen) return;
+    if (activeMenu !== "at") return;
     let cancelled = false;
     fetch(`./files?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(filesPath)}`, {
       headers: authHeaders(token)
@@ -796,7 +811,7 @@ export default function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [sourcesOpen, filesPath, sessionId, token]);
+  }, [activeMenu, filesPath, sessionId, token]);
 
   const send = async () => {
     if (!isReachable) return;
@@ -892,7 +907,12 @@ export default function ChatView({
         headers: { "content-type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ sessionId, provider: target.provider, id: target.id })
       });
-      setModelState(response.ok ? "switched" : "failed");
+      if (response.ok) {
+        setModelState("switched");
+        setSweepKey((k) => k + 1);
+      } else {
+        setModelState("failed");
+      }
     } catch {
       setModelState("failed");
     }
@@ -1032,11 +1052,188 @@ export default function ChatView({
     if (!trigger) return;
     const t = trigger.getBoundingClientRect();
     setModelMenuPos({
-      left: Math.max(8, Math.min(t.left, window.innerWidth - 232)),
+      left: Math.max(8, Math.min(t.left, window.innerWidth - 220)),
       bottom: window.innerHeight - t.top + 8,
       maxHeight: Math.max(120, Math.min(420, t.top - 16))
     });
   }, [modelMenuOpen, model, provider]);
+
+  type ComposerMenuItem = {
+    key: string;
+    glyph: "clip" | "at" | "slash" | "up" | "dir";
+    label: string;
+    desc?: string;
+    disabled?: boolean;
+    onSelect: () => void;
+  };
+
+  const closeComposerMenus = () => {
+    setPlusOpen(false);
+    setSourcesOpen(false);
+    setCommandsOpen(false);
+    setMenuDismissed(true);
+  };
+
+  const insertToken = (insertion: string) => {
+    setDraft((previous) => replacePromptToken(previous, promptToken, insertion));
+    setPlusOpen(false);
+    setSourcesOpen(false);
+    setCommandsOpen(false);
+    setMenuDismissed(false);
+    draftRef.current?.focus({ preventScroll: true });
+  };
+
+  const composerMenuItems: ComposerMenuItem[] = [];
+  if (activeMenu === "at") {
+    if (!menuQuery || "adjuntar imagen foto captura".includes(menuQuery)) {
+      composerMenuItems.push({
+        key: "attach-image",
+        glyph: "clip",
+        label: "Adjuntar imagen",
+        desc: "Sube una foto o captura",
+        onSelect: () => {
+          closeComposerMenus();
+          fileInputRef.current?.click();
+        }
+      });
+    }
+    if (!menuQuery || "comandos acciones".includes(menuQuery)) {
+      if (plusOpen) {
+        composerMenuItems.push({
+          key: "open-commands",
+          glyph: "slash",
+          label: "Comandos",
+          desc: "Acciones y comandos de Ressy-Agents",
+          onSelect: () => {
+            setPlusOpen(false);
+            setSourcesOpen(false);
+            setCommandsOpen(true);
+          }
+        });
+      }
+    }
+    for (const peer of peerSessions ?? []) {
+      if (menuQuery && !peer.name.toLowerCase().includes(menuQuery)) continue;
+      composerMenuItems.push({
+        key: `peer:${peer.sessionId}`,
+        glyph: "at",
+        label: peer.name,
+        desc: "Sesión abierta",
+        onSelect: () => insertToken(`@${peer.name}`)
+      });
+    }
+    if (filesPath && !menuQuery) {
+      composerMenuItems.push({
+        key: "dir-up",
+        glyph: "up",
+        label: "Subir carpeta",
+        desc: filesPath,
+        onSelect: () => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))
+      });
+    }
+    for (const entry of fileEntries) {
+      if (menuQuery && !entry.name.toLowerCase().includes(menuQuery) && !entry.path.toLowerCase().includes(menuQuery)) {
+        continue;
+      }
+      if (entry.type === "dir") {
+        composerMenuItems.push({
+          key: `dir:${entry.path}`,
+          glyph: "dir",
+          label: `${entry.name}/`,
+          desc: "Carpeta",
+          onSelect: () => setFilesPath(entry.path)
+        });
+      } else {
+        composerMenuItems.push({
+          key: `file:${entry.path}`,
+          glyph: "at",
+          label: entry.name,
+          desc: entry.path !== entry.name ? entry.path : undefined,
+          onSelect: () => insertToken(`@${entry.path}`)
+        });
+      }
+    }
+  } else if (activeMenu === "slash") {
+    const builtinCommands: ComposerMenuItem[] = [
+      {
+        key: "cmd:stop",
+        glyph: "slash",
+        label: "/stop",
+        desc: "detener el turno",
+        disabled: !canStop,
+        onSelect: () => {
+          closeComposerMenus();
+          void stopSession();
+        }
+      },
+      {
+        key: "cmd:model",
+        glyph: "slash",
+        label: "/model",
+        desc: "cambiar de modelo",
+        disabled: !(models?.length),
+        onSelect: () => {
+          closeComposerMenus();
+          setModelMenuOpen(true);
+        }
+      },
+      {
+        key: "cmd:compact",
+        glyph: "slash",
+        label: "/compact",
+        desc: "compactar el contexto",
+        onSelect: () => {
+          closeComposerMenus();
+          void compactSession();
+        }
+      },
+      {
+        key: "cmd:reload",
+        glyph: "slash",
+        label: "/reload",
+        desc: "recargar la sesión",
+        onSelect: () => {
+          closeComposerMenus();
+          void reloadSession();
+        }
+      }
+    ];
+    for (const item of builtinCommands) {
+      if (menuQuery && !item.label.slice(1).toLowerCase().startsWith(menuQuery)) continue;
+      composerMenuItems.push(item);
+    }
+    for (const command of commands ?? []) {
+      if (menuQuery && !command.name.toLowerCase().startsWith(menuQuery)) continue;
+      composerMenuItems.push({
+        key: `session-cmd:${command.name}`,
+        glyph: "slash",
+        label: `/${command.name}`,
+        desc: command.description,
+        onSelect: () => insertToken(`/${command.name}`)
+      });
+    }
+  }
+
+  useEffect(() => {
+    setActiveMenuIndex(0);
+  }, [activeMenu, menuQuery, filesPath]);
+
+  useLayoutEffect(() => {
+    if (!activeMenu || composerMenuItems.length === 0) {
+      setMenuRowBox(null);
+      return;
+    }
+    const clamped = Math.min(activeMenuIndex, composerMenuItems.length - 1);
+    const target = menuRowRefs.current[clamped];
+    if (target) {
+      setMenuRowBox({ top: target.offsetTop, height: target.offsetHeight });
+    }
+  }, [activeMenu, menuQuery, activeMenuIndex, composerMenuItems.length, filesPath]);
+
+  const canSend =
+    isReachable &&
+    (draft.trim().length > 0 || Boolean(pendingImage)) &&
+    sendState.kind !== "sending";
 
   useLayoutEffect(() => {
     if (!modelMenuOpen) return;
@@ -1501,135 +1698,103 @@ export default function ChatView({
           </p>
         )}
         <div ref={composerAnchorRef} data-composer className="relative mx-auto w-full max-w-[48rem]">
-          {/* plus menu */}
-          {plusOpen && (
-            <div className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-[10px] bg-surface p-1 shadow-raised" style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}>
-              <button
-                type="button"
-                aria-label="Adjuntar imagen"
-                onClick={() => { setPlusOpen(false); fileInputRef.current?.click(); }}
-                className="btn-row-spring flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-                <span className="font-medium">Adjuntar imagen</span>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Sube una foto o captura</span>
-              </button>
-              <button
-                type="button"
-                aria-label="Fuentes @"
-                onClick={() => { setPlusOpen(false); setFilesPath(""); setSourcesOpen(true); }}
-                className="btn-row-spring flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
-              >
-                <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">@</span>
-                <span className="font-medium">Fuentes</span>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Sesiones y archivos del proyecto</span>
-              </button>
-              <button
-                type="button"
-                aria-label="Comandos /"
-                onClick={() => { setPlusOpen(false); setCommandsOpen(true); }}
-                className="btn-row-spring flex h-10 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover"
-              >
-                <span className="flex size-4 items-center justify-center text-[15px] text-ink-2" aria-hidden="true">/</span>
-                <span className="font-medium">Comandos</span>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-3">Acciones y comandos de Ressy-Agents</span>
-              </button>
-            </div>
-          )}
-
-          {/* commands menu */}
-          {commandsOpen && (
-            <div className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-96 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised" style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}>
-              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Acciones</p>
-              <button type="button" disabled={!canStop} onClick={() => { setCommandsOpen(false); void stopSession(); }} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover disabled:opacity-40">
-                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/stop — detener el turno</span>
-              </button>
-              <button type="button" disabled={!(models?.length)} onClick={() => { setCommandsOpen(false); setModelMenuOpen(true); }} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover disabled:opacity-40">
-                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/model — cambiar de modelo</span>
-              </button>
-              <button type="button" onClick={() => void compactSession()} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover">
-                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/compact — compactar el contexto</span>
-              </button>
-              <button type="button" onClick={() => void reloadSession()} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover">
-                <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">/reload — recargar la sesión</span>
-              </button>
-              <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Comandos de esta sesión</p>
-              {(commands ?? []).length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[13px] text-ink-3">esta sesión no publicó comandos</p>
-              ) : (
-                (commands ?? []).map((command) => (
-                  <button key={command.name} type="button" onClick={() => { setDraft((previous) => appendTranscript(previous, `/${command.name}`)); setCommandsOpen(false); }} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
-                    <span className="w-5 shrink-0 font-mono text-ink-3">/</span>
-                    <span className="min-w-0 flex-1 truncate">/{command.name}{command.description ? <span className="text-ink-3"> — {command.description}</span> : null}</span>
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-
-          {/* sources menu */}
-          {sourcesOpen && (
-            <div className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-96 overflow-y-auto rounded-[10px] bg-surface p-1 shadow-raised" style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}>
-              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Sesiones abiertas</p>
-              {(peerSessions ?? []).length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[13px] text-ink-3">sin otras sesiones alcanzables</p>
-              ) : (
-                (peerSessions ?? []).map((peer) => (
-                  <button key={peer.sessionId} type="button" onClick={() => { setDraft((previous) => appendTranscript(previous, `@${peer.name}`)); setSourcesOpen(false); }} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
-                    <span className="w-5 shrink-0 font-mono text-ink-3">@</span><span className="min-w-0 flex-1 truncate">{peer.name}</span>
-                  </button>
-                ))
-              )}
-              <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">Archivos{filesPath ? ` · ${filesPath}` : ""}</p>
-              {filesPath && (
-                <button type="button" onClick={() => setFilesPath(filesPath.split("/").slice(0, -1).join("/"))} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink-2 hover:bg-hover">
-                  <span className="w-5 shrink-0 font-mono text-ink-3">↑</span><span>arriba</span>
-                </button>
-              )}
-              {filesError ? (
-                <p className="px-2.5 py-1.5 text-[13px] text-ink-3">no se pudieron listar los archivos de esta sesión</p>
-              ) : (
-                fileEntries.map((entry) =>
-                  entry.type === "dir" ? (
-                    <button key={entry.path} type="button" onClick={() => setFilesPath(entry.path)} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
-                      <span className="w-5 shrink-0 font-mono text-ink-3">/</span><span className="min-w-0 flex-1 truncate">{entry.name}/</span>
+          {/* unified @ sources / / commands gliding popover */}
+          {activeMenu !== null && (
+            <div
+              role="listbox"
+              aria-label={activeMenu === "at" ? "Fuentes y archivos" : "Comandos"}
+              className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 overflow-y-auto rounded-[10px] border border-line bg-surface p-1 shadow-raised"
+              style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}
+            >
+              <div className="relative">
+                {menuRowBox && composerMenuItems.length > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 rounded-[7px] bg-hover"
+                    style={{
+                      top: menuRowBox.top,
+                      height: menuRowBox.height,
+                      transition: "top 180ms cubic-bezier(0.23,1,0.32,1), height 180ms cubic-bezier(0.23,1,0.32,1)"
+                    }}
+                  />
+                )}
+                {composerMenuItems.length === 0 ? (
+                  <p className="px-2.5 py-2 text-[13px] text-ink-3">
+                    {activeMenu === "at" && filesError
+                      ? "no se pudieron listar los archivos de esta sesión"
+                      : "sin coincidencias"}
+                  </p>
+                ) : (
+                  composerMenuItems.map((item, idx) => (
+                    <button
+                      key={item.key}
+                      ref={(el) => {
+                        menuRowRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === activeMenuIndex}
+                      aria-label={item.label}
+                      disabled={item.disabled}
+                      onMouseEnter={() => setActiveMenuIndex(idx)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => item.onSelect()}
+                      className="btn-row-spring relative flex h-9 w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13.5px] text-ink disabled:opacity-40"
+                    >
+                      <span className="flex size-4 shrink-0 items-center justify-center text-ink-2" aria-hidden="true">
+                        {item.glyph === "clip" ? (
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                        ) : item.glyph === "up" ? (
+                          <span className="font-mono text-[12px] text-ink-3">↑</span>
+                        ) : item.glyph === "dir" ? (
+                          <span className="font-mono text-[12px] text-ink-3">/</span>
+                        ) : item.glyph === "slash" ? (
+                          <span className="font-mono text-[12px] text-ink-3">/</span>
+                        ) : (
+                          <span className="font-mono text-[12px] text-ink-3">@</span>
+                        )}
+                      </span>
+                      <span className="shrink-0 font-medium text-ink">{item.label}</span>
+                      {item.desc && <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-3">{item.desc}</span>}
                     </button>
-                  ) : (
-                    <button key={entry.path} type="button" onClick={() => { setDraft((previous) => appendTranscript(previous, `@${entry.path}`)); setSourcesOpen(false); }} className="btn-row-spring flex h-10 w-full items-center gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover">
-                      <span className="w-5 shrink-0 font-mono text-ink-3">@</span><span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                    </button>
-                  )
-                )
-              )}
+                  ))
+                )}
+              </div>
             </div>
           )}
 
-          {/* model menu */}
+          {/* compact gliding model menu */}
           {modelMenuOpen && (
-            <div className="fixed z-[100] w-56 overflow-y-auto overscroll-contain rounded-[10px] bg-surface p-1 shadow-overlay" style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, maxHeight: modelMenuPos.maxHeight, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}>
-              {(models ?? []).map((candidate) => {
-                const isCurrent = candidate.provider === provider && candidate.id === model;
-                return (
-                  <button
-                    key={`${candidate.provider}/${candidate.id}`}
-                    ref={isCurrent ? selectedModelRef : undefined}
-                    type="button"
-                    disabled={modelState === "switching"}
-                    onClick={() => void switchModel(candidate)}
-                    className="btn-row-spring flex h-10 w-full items-center justify-between gap-2 rounded-[6px] px-2.5 text-left text-[14px] text-ink hover:bg-hover disabled:opacity-40"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{candidate.name ?? candidate.id}</span>
-                      <span className="block truncate text-[12px] text-ink-3">{candidate.provider}/{candidate.id}</span>
-                    </span>
-                    {isCurrent && <span aria-label="modelo actual" className="shrink-0 text-ink-3">✓</span>}
-                  </button>
-                );
-              })}
+            <div
+              className="fixed z-[100] w-52 overflow-y-auto overscroll-contain rounded-[10px] border border-line bg-surface p-1 shadow-overlay"
+              style={{ left: modelMenuPos.left, bottom: modelMenuPos.bottom, maxHeight: modelMenuPos.maxHeight, animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom left" }}
+            >
+              <GlideMenu highlightClassName="inset-x-0 rounded-[7px] bg-hover">
+                {(models ?? []).map((candidate) => {
+                  const isCurrent = candidate.provider === provider && candidate.id === model;
+                  return (
+                    <button
+                      key={`${candidate.provider}/${candidate.id}`}
+                      ref={isCurrent ? selectedModelRef : undefined}
+                      type="button"
+                      data-menu-row
+                      disabled={modelState === "switching"}
+                      onClick={() => void switchModel(candidate)}
+                      className="btn-row-spring relative flex h-9 w-full items-center justify-between gap-2 rounded-[7px] px-2.5 text-left text-[13px] text-ink disabled:opacity-40"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium leading-tight">{candidate.name ?? candidate.id}</span>
+                        <span className="block truncate text-[11px] leading-tight text-ink-3">{candidate.provider}/{candidate.id}</span>
+                      </span>
+                      {isCurrent && <span aria-label="modelo actual" className="shrink-0 text-[12px] text-ink-2">✓</span>}
+                    </button>
+                  );
+                })}
+              </GlideMenu>
             </div>
           )}
 
-          {/* composer pill */}
+          {/* PromptBar composer */}
           <div
             onPaste={(event) => {
               const files = Array.from(event.clipboardData?.items ?? [])
@@ -1641,9 +1806,16 @@ export default function ChatView({
               void handleImageFile(files[0] ?? null);
             }}
             className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color] duration-150 focus-within:border-line-strong ${
-              composerExpanded ? "gap-3 rounded-[24px] p-4" : "gap-1.5 rounded-full p-2.5"
+              composerExpanded ? "gap-2 rounded-[18px] p-2" : "gap-1.5 rounded-[14px] p-1.5"
             }`}
           >
+            {sweepKey > 0 && (
+              <span
+                key={sweepKey}
+                aria-hidden="true"
+                className="promptbar-rainbow-sweep pointer-events-none absolute inset-0 z-0"
+              />
+            )}
             <input
               ref={fileInputRef}
               type="file"
@@ -1657,12 +1829,12 @@ export default function ChatView({
               }}
             />
             {pendingImage && (
-              <div className="flex items-center gap-2 px-1 pb-0.5">
+              <div className="relative z-10 flex items-center gap-2 px-1 pb-0.5">
                 <div className="relative shrink-0">
                   <img
                     src={pendingImage.preview}
                     alt="Imagen adjunta"
-                    className="size-14 rounded-[10px] object-cover ring-1 ring-line"
+                    className="size-12 rounded-[8px] object-cover ring-1 ring-line"
                   />
                   <button
                     type="button"
@@ -1677,10 +1849,10 @@ export default function ChatView({
               </div>
             )}
             <div
-              className={`grid items-center gap-x-1 gap-y-1.5 ${
+              className={`relative z-10 grid items-center gap-x-1 gap-y-1.5 ${
                 composerExpanded
-                  ? "grid-cols-[36px_auto_minmax(0,1fr)_36px_36px]"
-                  : "grid-cols-[36px_minmax(0,1fr)_auto_36px_36px]"
+                  ? "grid-cols-[32px_auto_minmax(0,1fr)_32px_32px] sm:grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
+                  : "grid-cols-[32px_minmax(0,1fr)_auto_32px_32px] sm:grid-cols-[28px_minmax(0,1fr)_auto_28px_28px]"
               }`}
             >
               <button
@@ -1689,10 +1861,28 @@ export default function ChatView({
                 aria-expanded={plusOpen}
                 disabled={!isReachable}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
-                onClick={() => { setModelMenuOpen(false); setCommandsOpen(false); setSourcesOpen(false); setPlusOpen((open) => !open); }}
-                className={`btn-spring flex size-9 shrink-0 items-center justify-center justify-self-start rounded-full text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""} ${composerExpanded ? "col-start-1 row-start-2" : "col-start-1 row-start-1"}`}
+                onClick={() => {
+                  setModelMenuOpen(false);
+                  setCommandsOpen(false);
+                  setSourcesOpen(false);
+                  setMenuDismissed(false);
+                  setPlusOpen((open) => !open);
+                }}
+                className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""} ${composerExpanded ? "col-start-1 row-start-2" : "col-start-1 row-start-1"}`}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  className={`transition-transform duration-150 ${plusOpen ? "rotate-45" : ""}`}
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
               </button>
 
               <textarea
@@ -1713,14 +1903,38 @@ export default function ChatView({
                   setPlusOpen(false);
                   setCommandsOpen(false);
                   setSourcesOpen(false);
+                  setMenuDismissed(false);
                 }}
                 onKeyDown={(event) => {
+                  if (activeMenu !== null && composerMenuItems.length > 0) {
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setActiveMenuIndex((i) => (i + 1) % composerMenuItems.length);
+                      return;
+                    }
+                    if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setActiveMenuIndex((i) => (i - 1 + composerMenuItems.length) % composerMenuItems.length);
+                      return;
+                    }
+                    if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      const chosen = composerMenuItems[Math.min(activeMenuIndex, composerMenuItems.length - 1)];
+                      if (chosen && !chosen.disabled) chosen.onSelect();
+                      return;
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      closeComposerMenus();
+                      return;
+                    }
+                  }
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     if (isReachable) void send();
                   }
                 }}
-                className={`min-h-9 min-w-0 w-full resize-none bg-transparent px-1.5 py-[7px] text-[16px] leading-[22px] sm:py-[8px] sm:text-[15px] sm:leading-[20px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.length === 0 && !composerExpanded ? "overflow-hidden whitespace-nowrap text-ellipsis" : ""} ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+                className={`min-h-8 sm:min-h-7 min-w-0 w-full resize-none bg-transparent px-1.5 py-[5px] text-[16px] leading-[22px] sm:py-[4px] sm:text-[14px] sm:leading-[20px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.length === 0 && !composerExpanded ? "overflow-hidden whitespace-nowrap text-ellipsis" : ""} ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
               />
 
               {(models?.length ?? 0) > 0 && (
@@ -1731,11 +1945,16 @@ export default function ChatView({
                   aria-expanded={modelMenuOpen}
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
-                  onClick={() => { setPlusOpen(false); setCommandsOpen(false); setSourcesOpen(false); setModelMenuOpen((open) => !open); }}
-                  className={`btn-spring flex h-9 max-w-48 shrink-0 items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
+                  onClick={() => {
+                    setPlusOpen(false);
+                    setCommandsOpen(false);
+                    setSourcesOpen(false);
+                    setModelMenuOpen((open) => !open);
+                  }}
+                  className={`btn-spring flex h-8 sm:h-7 max-w-44 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
                 >
                   <span className="truncate">{currentModelName}</span>
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
                 </button>
               )}
 
@@ -1746,9 +1965,9 @@ export default function ChatView({
                   disabled={stopState === "stopping"}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => void stopSession()}
-                  className={`btn-spring flex size-9 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                  className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
                 </button>
               ) : dictationCtor !== null ? (
                 <button
@@ -1758,27 +1977,35 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={toggleDictation}
-                  className={`btn-spring flex size-9 shrink-0 items-center justify-center rounded-full disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink"} ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                  className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink"} ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
                 >
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" /></svg>
+                  {dictating ? (
+                    <span className="flex h-3.5 items-center gap-[2px]" aria-hidden="true">
+                      <span className="promptbar-eq-bar h-3 w-[2px] rounded-full bg-current" style={{ animationDelay: "0ms" }} />
+                      <span className="promptbar-eq-bar h-3.5 w-[2px] rounded-full bg-current" style={{ animationDelay: "150ms" }} />
+                      <span className="promptbar-eq-bar h-2.5 w-[2px] rounded-full bg-current" style={{ animationDelay: "300ms" }} />
+                    </span>
+                  ) : (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" /></svg>
+                  )}
                 </button>
               ) : (
-                <span className={`size-9 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`} />
+                <span className={`size-8 sm:size-7 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`} />
               )}
 
               <button
                 type="button"
                 aria-label="Enviar"
-                disabled={!isReachable || (draft.trim().length === 0 && !pendingImage) || sendState.kind === "sending"}
+                disabled={!canSend}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
-                className={`btn-spring flex size-9 shrink-0 items-center justify-center rounded-full ${composerExpanded ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
+                className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] ${composerExpanded ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
                 style={{
-                  background: isReachable && (draft.trim().length > 0 || Boolean(pendingImage)) && sendState.kind !== "sending" ? "var(--ink)" : "var(--field)",
-                  color: isReachable && (draft.trim().length > 0 || Boolean(pendingImage)) && sendState.kind !== "sending" ? "var(--surface)" : "var(--ink-3)"
+                  background: canSend ? "var(--ink)" : "var(--line-strong)",
+                  color: canSend ? "var(--surface)" : "var(--ink-2)"
                 }}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
               </button>
             </div>
           </div>
