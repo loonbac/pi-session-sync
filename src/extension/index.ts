@@ -7,11 +7,12 @@ import {
   type CommandLikeView,
   type ModelLikeView
 } from "./state.js";
-import { publishSession, retireSession, syncAuthHeaders, syncBaseUrl } from "./transport.js";
+import { getJson, postJson, publishSession, retireSession, syncAuthHeaders, syncBaseUrl } from "./transport.js";
 import { startControlServer, type ControlServer } from "./control-server.js";
 import { startInboxClient, type InboxClient } from "./inbox-client.js";
 import { createAskTools, type AskToolDefinition } from "./ask-wrapper.js";
-import type { ApprovalQuestionPayload, ControlCommand, SessionApproval } from "../shared/types.js";
+import { createPeerTools } from "./peer-tools.js";
+import type { ApprovalQuestionPayload, ControlCommand, SessionAggregate, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
 const BLOCKED_CHANNELS: Record<string, SessionApproval["kind"]> = {
@@ -795,6 +796,31 @@ export default function (pi: PiHost): void {
       }
     } catch {
       askWrapper = undefined;
+    }
+
+    try {
+      if (typeof pi.registerTool === "function") {
+        const existingNames = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name));
+        const peerTools = createPeerTools({
+          getSelf: () => {
+            const view = state.view();
+            return {
+              sessionId: view.sessionId || sessionId,
+              name: view.name || sessionId,
+              host: view.host || syncConfig.hostLabel
+            };
+          },
+          fetchAggregate: () => getJson<SessionAggregate>("/sessions"),
+          sendToHub: (payload) => postJson("/send", payload, 8_000)
+        });
+        for (const tool of peerTools) {
+          if (!existingNames.has(tool.name)) {
+            pi.registerTool(tool);
+          }
+        }
+      }
+    } catch {
+      // Peer tool registration must never crash session_start.
     }
     const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
     const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;

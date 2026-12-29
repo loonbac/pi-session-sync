@@ -28,7 +28,7 @@ Source plan: Engram `pi-session-sync/cross-host-peer-plan` (observation #11362)
 
 ## Tasks
 
-- [ ] **T1** (S1) — Add host metadata, `PI_SYNC_URL`, server `/inbox` + `/inbox/ack` SSE delivery, and extension inbox client (`inline`, commit: pending)
+- [x] **T1** (S1) — Add host metadata, `PI_SYNC_URL`, server `/inbox` + `/inbox/ack` SSE delivery, and extension inbox client (`inline`, commit: `e871d99`)
 - [ ] **T2** (S2) — Add `sync_peer_list` and `sync_peer_send` extension tools with target resolution, bidirectional reply headers, and offline fallback (`inline`, commit: pending)
 - [ ] **T3** (S3) — Add PWA multi-host badge and `daemonHost` awareness + deploy shell (`inline`, commit: pending)
 - [ ] **T4** (S4) — Configure Tailscale bind on `vps-hostbrr` and `PI_SYNC_URL` on `nixos-pc` + end-to-end verification (`inline`, commit: pending)
