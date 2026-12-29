@@ -239,8 +239,9 @@ test("el cliente ofrece el menú / con acciones reales y comandos insertables, s
   const chat = readFileSync("client/src/chat.tsx", "utf8");
   const main = readFileSync("client/src/main.tsx", "utf8");
   assert.match(main, /commands\?:/, "el snapshot del cliente conoce los comandos publicados");
-  assert.match(chat, /aria-label="Comandos \/"/, "hay botón de comandos en el composer");
+  assert.match(chat, /aria-label=\{activeMenu === "at" \? "Fuentes y archivos" : "Comandos"\}/, "hay menú de comandos en el composer");
   assert.match(chat, /fetch\("\.\/compact"/, "compactar va al canal de control");
   assert.match(chat, /fetch\("\.\/reload"/, "recargar va al canal de control");
-  assert.match(chat, /appendTranscript\(previous, `\/\$\{/, "un comando publicado se inserta como texto");
+  assert.match(chat, /insertToken\(`\/\$\{/, "un comando publicado se inserta como texto");
+  assert.match(chat, /replacePromptToken\(previous, promptToken, insertion\)/, "la inserción reemplaza el token activo del borrador");
 });
