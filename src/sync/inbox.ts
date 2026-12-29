@@ -39,6 +39,7 @@ interface PendingDispatch {
 
 const DEFAULT_PING_MS = 15_000;
 const DEFAULT_TIMEOUT_MS = 5_000;
+const MAX_WRITABLE_BYTES = 2 * 1024 * 1024;
 
 /**
  * Outbound SSE command inbox for remote Pi sessions.
@@ -68,10 +69,12 @@ export function createSessionInbox(options: SessionInboxOptions = {}): SessionIn
           continue;
         }
         try {
-          if (!res.write(": ping\n\n")) {
+          if (res.writableLength > MAX_WRITABLE_BYTES) {
             detach(sessionId, res);
             res.destroy();
+            continue;
           }
+          res.write(": ping\n\n");
         } catch {
           detach(sessionId, res);
           res.destroy();
@@ -133,6 +136,11 @@ export function createSessionInbox(options: SessionInboxOptions = {}): SessionIn
       if (!res || res.writableEnded || res.destroyed) {
         return Promise.reject(new InboxDispatchError("not_connected", "Session inbox is not connected"));
       }
+      if (res.writableLength > MAX_WRITABLE_BYTES) {
+        detach(sessionId, res);
+        res.destroy();
+        return Promise.reject(new InboxDispatchError("write_failed", "Inbox stream stalled"));
+      }
       return new Promise<ControlResponseFrame>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(frame.id);
@@ -142,13 +150,9 @@ export function createSessionInbox(options: SessionInboxOptions = {}): SessionIn
         pending.set(frame.id, { sessionId, timer, resolve, reject });
         try {
           const payload = `event: command\ndata: ${JSON.stringify(frame)}\n\n`;
-          if (!res.write(payload)) {
-            clearTimeout(timer);
-            pending.delete(frame.id);
-            detach(sessionId, res);
-            res.destroy();
-            reject(new InboxDispatchError("write_failed", "Inbox stream backpressure"));
-          }
+          // res.write() returning false signals normal backpressure (highWaterMark),
+          // not a failed write; let the stream drain while the ack timeout bounds it.
+          res.write(payload);
         } catch {
           clearTimeout(timer);
           pending.delete(frame.id);

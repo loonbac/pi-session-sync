@@ -223,3 +223,53 @@ test("startInboxClient delivers /send and /abort over SSE /inbox and acks via /i
     await srv.close();
   }
 });
+
+test("POST /send rejects unregistered session even if an inbox stream is attached", async () => {
+  const srv = await startTestServer("vps-hostbrr");
+  const received: ControlRequestFrame[] = [];
+  const client = startInboxClient({
+    sessionId: "unregistered-victim",
+    baseUrl: srv.baseUrl,
+    authHeaders: async () => ({ Authorization: `Bearer ${TOKEN}` }),
+    reconnectMs: 50,
+    onCommand: async (f) => { received.push(f); return { version: 1, kind: "control-result", id: f.id, ok: true }; }
+  });
+  try {
+    while (client.getState() !== "connected") await new Promise((r) => setTimeout(r, 15));
+    const send = await fetch(`${srv.baseUrl}/send`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ sessionId: "unregistered-victim", message: "secret" })
+    });
+    assert.equal(send.status, 404);
+    assert.equal(received.length, 0);
+  } finally { client.stop(); await srv.close(); }
+});
+
+test("inbox delivers large payload (>64 KiB) without tearing down stream on backpressure", async () => {
+  const srv = await startTestServer("vps-hostbrr");
+  const received: ControlRequestFrame[] = [];
+  const client = startInboxClient({
+    sessionId: "remote-large",
+    baseUrl: srv.baseUrl,
+    authHeaders: async () => ({ Authorization: `Bearer ${TOKEN}` }),
+    reconnectMs: 50,
+    onCommand: async (f) => { received.push(f); return { version: 1, kind: "control-result", id: f.id, ok: true }; }
+  });
+  try {
+    await fetch(`${srv.baseUrl}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(makePublish({ sessionId: "remote-large", host: "nixos-pc" }))
+    });
+    while (client.getState() !== "connected") await new Promise((r) => setTimeout(r, 15));
+    const res = await fetch(`${srv.baseUrl}/image`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ sessionId: "remote-large", mediaType: "image/png", data: "A".repeat(80_000), text: "big" })
+    });
+    assert.equal(res.status, 200);
+    assert.equal(received[0]?.image?.data.length, 80_000);
+    assert.equal(client.getState(), "connected");
+  } finally { client.stop(); await srv.close(); }
+});

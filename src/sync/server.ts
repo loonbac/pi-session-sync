@@ -1473,7 +1473,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
               // (ack_timeout, invalid_ack, io_error) may already have delivered
               // the message and must not duplicate-send.
               const canFallbackToControl = code === "not_found" || code === "connect_timeout";
-              if (canFallbackToControl && (endpoint || sessionInbox.has(target))) {
+              if (canFallbackToControl && (endpoint || (registry.has(target) && sessionInbox.has(target)))) {
                 dispatchControl(target, "send", { text: message, ...(sender ? { sender } : {}) }).then(
                   (result) => {
                     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
