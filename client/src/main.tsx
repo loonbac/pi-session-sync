@@ -5,7 +5,7 @@ import "./motion.css";
 import "./scroll.css";
 import "./roam.css";
 import { useVisualHeight } from "./lib/use-visual-height";
-import TaskRows, { type TaskRow } from "./components/primitives/TaskRows";
+import TaskRows, { resolveHostBadge, type TaskRow } from "./components/primitives/TaskRows";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
@@ -92,11 +92,13 @@ interface SessionSnapshot {
   isSubagent?: boolean;
   parentSessionId?: string;
   thinkingLevel?: string;
+  host?: string;
 }
 
 interface Aggregate {
   sessions: SessionSnapshot[];
   subagents: number;
+  daemonHost?: string;
 }
 
 interface StartingSession extends SessionSnapshot {
@@ -262,8 +264,15 @@ function sessionLabel(session: SessionSnapshot): string {
   return base || session.sessionId;
 }
 
-function toRow(session: SessionSnapshot, botColor?: string, tree?: SubagentTreeNode): TaskRow {
+function toRow(
+  session: SessionSnapshot,
+  botColor?: string,
+  tree?: SubagentTreeNode,
+  daemonHost?: string,
+  liveHosts: ReadonlyArray<string | undefined> = []
+): TaskRow {
   const source = session.source ?? "published";
+  const hostBadge = resolveHostBadge(session.host, daemonHost, liveHosts);
   const stateLabel =
     source === "attached"
       ? "alcanzable (silenciosa)"
@@ -293,6 +302,7 @@ function toRow(session: SessionSnapshot, botColor?: string, tree?: SubagentTreeN
     ...(botState ? { botState, ...(botColor ? { botColor } : {}) } : {}),
     ...(tree ? { tree } : {}),
     closable: session.managed === true,
+    ...(hostBadge ? { host: hostBadge } : {}),
     status:
       session.approvals.length > 0
         ? "attention"
@@ -325,7 +335,12 @@ function matchesSessionQuery(session: SessionSnapshot, normalizedQuery: string):
  * the trunk plus its own color on the node. Standalone rows get no tree, so
  * they render the exact plain layout.
  */
-function toTreeRow(entry: OrderedSession<SessionSnapshot>, botColors: Record<string, string>): TaskRow {
+function toTreeRow(
+  entry: OrderedSession<SessionSnapshot>,
+  botColors: Record<string, string>,
+  daemonHost?: string,
+  liveHosts: ReadonlyArray<string | undefined> = []
+): TaskRow {
   const { session, role, isLastChild, parentId } = entry;
   const color = botColors[session.sessionId];
   const parentColor = parentId != null ? botColors[parentId] : undefined;
@@ -340,7 +355,7 @@ function toTreeRow(entry: OrderedSession<SessionSnapshot>, botColors: Record<str
       branchColor: color ?? "var(--ink-3)"
     };
   }
-  return toRow(session, color, tree);
+  return toRow(session, color, tree, daemonHost, liveHosts);
 }
 
 
@@ -375,6 +390,7 @@ function App() {
   const isAuthenticated = authState.kind === "authenticated";
   const token = authState.kind === "authenticated" && authState.mode === "token" ? authState.token : "";
   const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
+  const [daemonHost, setDaemonHost] = useState<string | undefined>(undefined);
   const [startingSessions, setStartingSessions] = useState<Record<string, StartingSession>>({});
   const startTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const liveSessionIdsRef = useRef<Set<string>>(new Set());
@@ -433,6 +449,9 @@ function App() {
 
   const applySessions = useCallback((aggregate: Aggregate) => {
     const nextSessions = aggregate.sessions || [];
+    const reportedHost =
+      typeof aggregate.daemonHost === "string" ? aggregate.daemonHost.trim() : "";
+    setDaemonHost(reportedHost || undefined);
     setSessions(
       sortGroupsByOpenTime(groupByProject(nextSessions)).flatMap(
         (group: { name: string; sessions: SessionSnapshot[] }) => group.sessions
@@ -993,7 +1012,11 @@ function App() {
 
   const allSessions: SessionSnapshot[] = [...sessions, ...Object.values(startingSessions).filter((pending) => !sessions.some((live) => live.sessionId === pending.sessionId))];
   const openSessionIds = allSessions.map((s) => s.sessionId);
+  const liveHosts = allSessions.map((s) => s.host);
   const selected = selectedId ? (allSessions.find((s) => s.sessionId === selectedId) ?? null) : null;
+  const selectedHostBadge = selected
+    ? resolveHostBadge(selected.host, daemonHost, liveHosts)
+    : undefined;
   const selectedWorkspace = selected
     ? workspaces.find((w) => normalizeWorkspacePath(w.path) === normalizeWorkspacePath(selected.cwd)) ?? null
     : null;
@@ -1118,6 +1141,7 @@ function App() {
           source={selected.source}
           reachable={selected.reachable}
           isSubagent={Boolean(selected.isSubagent)}
+          hostBadge={selectedHostBadge}
           thinkingLevel={selected.thinkingLevel}
           subagentsCount={subagentCount}
           onToggleSubagents={() => setSubagentsOpen((open) => !open)}
@@ -1164,7 +1188,7 @@ function App() {
   for (const { workspace, sessions: workspaceSessions } of byWorkspace) {
     if (workspaceSessions.length > 0) {
       rowsByWorkspace[workspace.id] = orderSessionsWithSubagents(workspaceSessions).map((entry) =>
-        toTreeRow(entry, botColors)
+        toTreeRow(entry, botColors, daemonHost, liveHosts)
       );
     }
   }
@@ -1320,7 +1344,7 @@ function App() {
                           <div className="workspace-sessions border-t border-line">
                             <TaskRows
                               rows={orderSessionsWithSubagents(group.sessions).map((entry) =>
-                                toTreeRow(entry, botColors)
+                                toTreeRow(entry, botColors, daemonHost, liveHosts)
                               )}
                               selectedKey={selectedId}
                               onToggleRow={(key) => setSelectedId(key)}
@@ -1358,6 +1382,7 @@ function App() {
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="truncate text-[16px] font-medium text-ink">{sessionLabel(selected)}</h2>
                   {selected.isSubagent && <span className="roam-subagent-badge">Subagente</span>}
+                  {selectedHostBadge && <span className="roam-host-badge">{selectedHostBadge}</span>}
                   {selected.isSubagent && selected.model && selected.model !== "unknown" && (
                     <span className="truncate text-[12px] text-ink-3">
                       {selected.provider && selected.provider !== "unknown"
@@ -1423,6 +1448,7 @@ function App() {
               source={selected.source}
               reachable={selected.reachable}
               isSubagent={Boolean(selected.isSubagent)}
+              hostBadge={selectedHostBadge}
               thinkingLevel={selected.thinkingLevel}
               workspaceId={selectedWorkspace?.id}
               openSessionIds={openSessionIds}
