@@ -10,6 +10,7 @@ import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
+import EngramView from "./components/EngramView";
 import QuotaPanel, {
   type ProviderQuotaState,
   type QuotaGroup,
@@ -413,13 +414,30 @@ function App() {
     lastUpdatedAt: null
   });
   const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(() => {
+  type MainView =
+    | { kind: "empty" }
+    | { kind: "session"; sessionId: string }
+    | { kind: "engram" };
+  const [mainView, setMainView] = useState<MainView>(() => {
     try {
-      return new URLSearchParams(location.search).get("session") || null;
+      const fromUrl = new URLSearchParams(location.search).get("session");
+      return fromUrl ? { kind: "session", sessionId: fromUrl } : { kind: "empty" };
     } catch {
-      return null;
+      return { kind: "empty" };
     }
   });
+  const selectedId = mainView.kind === "session" ? mainView.sessionId : null;
+  const setSelectedId = useCallback(
+    (next: string | null | ((current: string | null) => string | null)) => {
+      setMainView((prev) => {
+        const currentId = prev.kind === "session" ? prev.sessionId : null;
+        const resolved = typeof next === "function" ? next(currentId) : next;
+        if (resolved) return { kind: "session", sessionId: resolved };
+        return prev.kind === "engram" ? prev : { kind: "empty" };
+      });
+    },
+    []
+  );
   const selectedIdRef = useRef<string | null>(selectedId);
   const prevSessionsRef = useRef<Map<string, SessionNotificationMemory> | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
@@ -1086,6 +1104,14 @@ function App() {
     }
   };
 
+  if (mainView.kind === "engram" && isNarrow) {
+    return (
+      <main className="anim-view-enter flex h-full w-full flex-col overflow-hidden bg-canvas" style={rootStyle}>
+        <EngramView token={token} onBack={() => setMainView({ kind: "empty" })} />
+      </main>
+    );
+  }
+
   if (selected && isNarrow) {
     return (
       <main className="anim-view-enter h-dvh">
@@ -1178,6 +1204,21 @@ function App() {
                 </svg>
               </span>
               <span className="roam-name">Nuevo workspace</span>
+            </button>
+            <button
+              type="button"
+              className={`roam-line has-lead${mainView.kind === "engram" ? " is-selected" : ""}`}
+              aria-current={mainView.kind === "engram" ? "page" : undefined}
+              onClick={() => setMainView({ kind: "engram" })}
+            >
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <ellipse cx="12" cy="5" rx="8" ry="3" />
+                  <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+                  <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
+                </svg>
+              </span>
+              <span className="roam-name">Memoria Engram</span>
             </button>
             <label className="roam-search">
               <span className="roam-lead" aria-hidden="true">
@@ -1326,43 +1367,62 @@ function App() {
                   </p>
                 )}
               </div>
+            ) : mainView.kind === "engram" ? (
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-ink">
+                  Memoria Engram
+                </h2>
+                <p className="truncate text-[13px] text-ink-3">
+                  Memorias persistentes de los proyectos de esta máquina
+                </p>
+              </div>
             ) : (
               <div className="min-w-0 flex-1" />
             )}
           </header>
-          {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
-          {selected && (
-            <ChatView
-              key={selected.sessionId}
-              sessionId={selected.sessionId}
-              name={sessionLabel(selected)}
-              activity={selected.activity}
-              approvals={selected.approvals}
-              livePartial={selected.livePartial}
-              token={token}
-              onBack={() => setSelectedId(null)}
-              embedded
-              provider={selected.provider}
-              model={selected.model}
-              models={selected.models}
-              commands={selected.commands}
-              peerSessions={allSessions
-                .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
-                .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
-              source={selected.source}
-              reachable={selected.reachable}
-              isSubagent={Boolean(selected.isSubagent)}
-              hostBadge={selectedHostBadge}
-              thinkingLevel={selected.thinkingLevel}
-              workspaceId={selectedWorkspace?.id}
-              openSessionIds={openSessionIds}
-              onResumeSession={
-                selectedWorkspace
-                  ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
-                  : undefined
-              }
-            />
-          )}
+          {(() => {
+            switch (mainView.kind) {
+              case "engram":
+                return <EngramView token={token} embedded />;
+              case "empty":
+                return <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>;
+              case "session":
+                return selected ? (
+                  <ChatView
+                    key={selected.sessionId}
+                    sessionId={selected.sessionId}
+                    name={sessionLabel(selected)}
+                    activity={selected.activity}
+                    approvals={selected.approvals}
+                    livePartial={selected.livePartial}
+                    token={token}
+                    onBack={() => setSelectedId(null)}
+                    embedded
+                    provider={selected.provider}
+                    model={selected.model}
+                    models={selected.models}
+                    commands={selected.commands}
+                    peerSessions={allSessions
+                      .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
+                      .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
+                    source={selected.source}
+                    reachable={selected.reachable}
+                    isSubagent={Boolean(selected.isSubagent)}
+                    hostBadge={selectedHostBadge}
+                    thinkingLevel={selected.thinkingLevel}
+                    workspaceId={selectedWorkspace?.id}
+                    openSessionIds={openSessionIds}
+                    onResumeSession={
+                      selectedWorkspace
+                        ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>
+                );
+            }
+          })()}
         </div>
       </div>
       {pickerOpen && (
