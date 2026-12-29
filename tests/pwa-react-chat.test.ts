@@ -188,6 +188,7 @@ test("the messages ride up with the composer, never hidden behind it", () => {
   assert.match(chat, /scrollTo\(\{\s*top:\s*msgsRef/, "nuevas entradas bajan el puerto");
   assert.match(chat, /isKeyboardVisible[\s\S]{0,300}scrollTop\s*=/, "al abrir el teclado baja al final exacto");
   assert.ok(!chat.includes("ref={bottom}"), "sin espaciador que deje el padding fuera");
+  assert.match(chat, /observer\.observe\(el\)/, "observa cambios de altura del propio puerto (p. ej. al abrir/cerrar Tareas en móvil)");
 });
 
 test("the view polls for what is new and shows typing honestly", () => {
