@@ -31,14 +31,18 @@ export default function ToolChips({
   steps,
   header,
   className,
+  active = false,
   onPreviewImage,
 }: {
   steps: ToolStep[];
   header?: string;
   className?: string;
+  /** When true, expands to show live actions; compacts automatically once finished unless toggled manually. */
+  active?: boolean;
   onPreviewImage?: (image: { mediaType: string; data: string }) => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [manualOpen, setManualOpen] = useState<boolean | null>(null);
+  const open = manualOpen ?? Boolean(active);
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   if (steps.length === 0) return null;
   const toggleRow = (key: string) =>
@@ -54,7 +58,7 @@ export default function ToolChips({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setManualOpen((current) => !(current ?? Boolean(active)))}
         className="btn-row-spring -mx-1.5 flex w-fit items-center gap-1.5 rounded-control px-1.5 py-1 text-[14.5px] text-ink-2 hover:bg-hover"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-200" style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)" }} aria-hidden="true">
