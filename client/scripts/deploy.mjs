@@ -84,14 +84,32 @@ self.addEventListener("push", (event) => {
   const body = typeof data.body === "string" ? data.body : "";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
   const sessionId = typeof data.sessionId === "string" ? data.sessionId : undefined;
+  const kind =
+    data.kind === "approval" || data.kind === "error" || data.kind === "done"
+      ? data.kind
+      : tag && tag.startsWith("pi-approval:")
+      ? "approval"
+      : tag && tag.startsWith("pi-error:")
+      ? "error"
+      : "done";
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: "./icon-192.png",
-      badge: "./icon-192.png",
-      ...(tag ? { tag } : {}),
-      data: sessionId ? { sessionId } : {}
-    })
+    Promise.all([
+      self.registration.showNotification(title, {
+        body,
+        icon: "./icon-192.png",
+        badge: "./icon-192.png",
+        ...(tag ? { tag } : {}),
+        data: sessionId ? { sessionId } : {}
+      }),
+      self.clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .then((clients) => {
+          for (const client of clients) {
+            client.postMessage({ type: "pi-sync-play-sound", kind });
+          }
+        })
+        .catch(() => {})
+    ])
   );
 });
 
