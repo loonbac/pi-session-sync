@@ -4,9 +4,9 @@
 Helpers puros, utilidades de formato/red y hooks de React compartidos por la PWA (`main.tsx`, `chat.tsx` y componentes), aislados del DOM completo para poder probarse en `tests/pwa-*.test.ts`.
 
 ## API pública
-- Helpers puros: `attachment.ts`, `cn.ts` (`cn`), `dictation.ts`, `echo.ts`, `markdown.ts` (`renderMarkdown`), `notifications.ts` (`diffSessionNotifications`, `resolveNotificationsState`, `readNotificationsState`, `urlBase64ToUint8Array`, `isPushSubscriptionActive`, `syncPushSubscription`, `unsubscribePush`, `showSessionNotification`), `pinned-scroll.ts`, `prefetch.ts`, `streaming.ts`, `theme.ts`.
-- Hooks de viewport/scroll: `use-keyboard-height.ts` (`useKeyboardHeight`, `transitionKeyboardState`, `KeyboardState`, `KeyboardEvent`), `use-scroll-lock.ts`, `use-visual-height.ts`.
-- Piezas de presentación ligadas a streaming/progreso: `streaming-text.tsx` (`StreamingText`, `MessageActions`), `work-indicator.tsx` (`WorkIndicator`, `formatElapsed`).
+- Helpers puros: `attachment.ts`, `auth-headers.ts`, `bot-colors.ts`, `cn.ts`, `code-diff.ts`, `dictation.ts`, `echo.ts`, `folders.ts`, `markdown.ts`, `notification-sound.ts`, `notifications.ts`, `pinned-scroll.ts`, `prefetch.ts`, `prompt-token.ts`, `streaming.ts`, `subagent-tree.ts`, `theme.ts`, `thread-grouping.ts`, `workspaces.ts`.
+- Hooks de viewport/scroll: `use-keyboard-height.ts` (`useKeyboardHeight`, `transitionKeyboardState`), `use-scroll-lock.ts`, `use-visual-height.ts`.
+- Presentación de streaming/progreso: `streaming-text.tsx` (`StreamingText`, `MessageActions`), `work-indicator.tsx` (`WorkIndicator`, `formatElapsed`, `resolveWorkIndicatorLabel`).
 
 ## Imports permitidos
 - `react`, dependencias de `client/package.json` (`clsx`, `tailwind-merge`) y archivos hermanos de `client/src/lib/`.

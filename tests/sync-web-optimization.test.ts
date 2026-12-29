@@ -9,7 +9,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
-import { readThreadEntries, readTodoState } from "../src/sync/thread.js";
+import { readThreadEntries, readTodoState } from "../src/shared/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const auth = { Authorization: `Bearer ${TOKEN}` };

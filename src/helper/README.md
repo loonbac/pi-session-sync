@@ -1,13 +1,13 @@
 # `src/helper/`
 
 ## Responsabilidad
-Composición del daemon local: conecta configuración, `SessionRegistry`, conteo de subagentes, directorio opcional del shell `pwa/` y el servidor HTTP, gestionando arranque y cierre limpio.
+Composición del daemon local: conecta configuración, `SessionRegistry`, workspaces, sesiones gestionadas, Cloudflare Access, Web Push, cuotas, actualizador de plugins, subagentes, directorio opcional `pwa/` y servidor HTTP, gestionando arranque y cierre limpio.
 
 ## API pública
 - `index.ts` (campo `main: dist/helper/index.js` en `package.json`): `createSyncDaemon(options?)`, `SyncDaemonOptions`, `RunningDaemon`.
 
 ## Imports permitidos
-- Biblioteca estándar de Node (`node:*`), `../shared/config.js`, `../sync/registry.js`, `../sync/server.js` y `../sync/subagents.js`.
+- Biblioteca estándar de Node (`node:*`), `../shared/*` y `../sync/*` (`registry.js`, `server.js`, `workspaces.js`, `session-manager.js`, `cloudflare-access.js`, `web-push.js`, `quota-tracker.js`, `plugin-updater.js`, `subagents.js`).
 - Prohibido importar `src/extension/`, `src/cli/` o `client/`.
 
 ## Invariantes
