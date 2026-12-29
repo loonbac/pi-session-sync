@@ -9,9 +9,11 @@ Extensión de Pi que observa una sesión viva, publica su estado al daemon local
 - `transport.ts`: `publishSession`, `retireSession`.
 - `control-server.ts`: `startControlServer` y tipos `ControlServer`, `ControlServerOptions`, `CommandHandlerResult`.
 - `ask-wrapper.ts`: `createAskTools`, `asRecord` y tipos `Ask*`.
+- `inbox-client.ts`: `startInboxClient`, `InboxClient`, `InboxClientOptions`, `InboxClientState`.
+- `peer-tools.ts`: `createPeerTools`, `PeerSelfIdentity`, `PeerSendPayload`, `PeerToolsDeps`.
 
 ## Imports permitidos
-- Biblioteca estándar de Node (`node:*`), `../shared/config.js`, `../shared/types.js` y archivos hermanos en `./`.
+- Biblioteca estándar de Node (`node:*`), `../shared/*` (`config.js`, `types.js`, `thread.js`) y archivos hermanos en `./`.
 - Prohibido importar `src/sync/`, `src/helper/`, `src/cli/` o `client/`.
 
 ## Invariantes

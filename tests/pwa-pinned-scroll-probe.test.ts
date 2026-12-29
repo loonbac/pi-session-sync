@@ -193,10 +193,10 @@ for (let i = 0; i < 15; i++) {
 
 ${isFixed ? "port.scrollTop = port.scrollHeight;" : "port.scrollTo({ top: port.scrollHeight, behavior: 'smooth' });"}
 
-requestAnimationFrame(() => {
+setTimeout(() => {
   const dist = port.scrollHeight - (port.scrollTop + port.clientHeight);
   document.getElementById("t").textContent = JSON.stringify({ dist, scrollTop: port.scrollTop });
-});
+}, 50);
 </script></body></html>`;
     writeFileSync(file, html);
     try {

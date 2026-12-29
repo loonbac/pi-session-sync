@@ -285,11 +285,13 @@ export default function ChatView({
     | { kind: "failed"; status: string }
   >({ kind: "idle" });
   const [stopState, setStopState] = useState<"idle" | "stopping" | "stopped" | "failed">("idle");
-  const [commandsOpen, setCommandsOpen] = useState(false);
-  const [plusOpen, setPlusOpen] = useState(false);
+  type ComposerMenu =
+    | { kind: "closed" }
+    | { kind: "dismissed" }
+    | { kind: "plus" }
+    | { kind: "commands" };
+  const [composerMenu, setComposerMenu] = useState<ComposerMenu>({ kind: "closed" });
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [menuDismissed, setMenuDismissed] = useState(false);
   const [activeMenuIndex, setActiveMenuIndex] = useState(0);
   const [menuRowBox, setMenuRowBox] = useState<{ top: number; height: number } | null>(null);
   const menuRowRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -785,13 +787,31 @@ export default function ChatView({
     };
   }, []);
 
-  const promptToken = useMemo(() => (menuDismissed ? null : parsePromptToken(draft)), [draft, menuDismissed]);
-  const activeMenu: "at" | "slash" | null = plusOpen || sourcesOpen
-    ? "at"
-    : commandsOpen
-      ? "slash"
-      : promptToken?.kind ?? null;
-  const menuQuery = plusOpen || sourcesOpen || commandsOpen ? "" : promptToken?.query ?? "";
+  const promptToken = useMemo(
+    () => (composerMenu.kind === "dismissed" ? null : parsePromptToken(draft)),
+    [draft, composerMenu.kind]
+  );
+  const activeMenu: "at" | "slash" | null = (() => {
+    switch (composerMenu.kind) {
+      case "plus":
+        return "at";
+      case "commands":
+        return "slash";
+      case "closed":
+      case "dismissed":
+        return promptToken?.kind ?? null;
+    }
+  })();
+  const menuQuery = (() => {
+    switch (composerMenu.kind) {
+      case "plus":
+      case "commands":
+        return "";
+      case "closed":
+      case "dismissed":
+        return promptToken?.query ?? "";
+    }
+  })();
 
   // Fuentes @ (T4): al abrir el panel (por botón o escribiendo `@`) se listan
   // los archivos del proyecto de ESTA sesión (GET /files acotado a su cwd en
@@ -930,7 +950,7 @@ export default function ChatView({
   // control propio; el daemon solo reenvía y la sesión ejecuta su ctx.
   const compactSession = async () => {
     if (!isReachable) return;
-    setCommandsOpen(false);
+    setComposerMenu({ kind: "closed" });
     try {
       const response = await fetch("./compact", {
         method: "POST",
@@ -947,7 +967,7 @@ export default function ChatView({
 
   const reloadSession = async () => {
     if (!isReachable) return;
-    setCommandsOpen(false);
+    setComposerMenu({ kind: "closed" });
     try {
       const response = await fetch("./reload", {
         method: "POST",
@@ -1076,18 +1096,12 @@ export default function ChatView({
   };
 
   const closeComposerMenus = () => {
-    setPlusOpen(false);
-    setSourcesOpen(false);
-    setCommandsOpen(false);
-    setMenuDismissed(true);
+    setComposerMenu({ kind: "dismissed" });
   };
 
   const insertToken = (insertion: string) => {
     setDraft((previous) => replacePromptToken(previous, promptToken, insertion));
-    setPlusOpen(false);
-    setSourcesOpen(false);
-    setCommandsOpen(false);
-    setMenuDismissed(false);
+    setComposerMenu({ kind: "closed" });
     draftRef.current?.focus({ preventScroll: true });
   };
 
@@ -1106,16 +1120,14 @@ export default function ChatView({
       });
     }
     if (!menuQuery || "comandos acciones".includes(menuQuery)) {
-      if (plusOpen) {
+      if (composerMenu.kind === "plus") {
         composerMenuItems.push({
           key: "open-commands",
           glyph: "slash",
           label: "Comandos",
           desc: "Acciones y comandos de Ressy-Agents",
           onSelect: () => {
-            setPlusOpen(false);
-            setSourcesOpen(false);
-            setCommandsOpen(true);
+            setComposerMenu({ kind: "commands" });
           }
         });
       }
@@ -1254,19 +1266,22 @@ export default function ChatView({
     else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
   }, [modelMenuOpen, model, provider]);
 
+  const isComposerMenuExplicit = composerMenu.kind === "plus" || composerMenu.kind === "commands";
+  const isPlusOpen = composerMenu.kind === "plus";
+
   useEffect(() => {
-    if (!modelMenuOpen && !plusOpen && !commandsOpen && !sourcesOpen) return;
+    if (!modelMenuOpen && !isComposerMenuExplicit) return;
     const close = (event: PointerEvent) => {
       if (!(event.target as Element).closest("[data-composer]")) {
         setModelMenuOpen(false);
-        setPlusOpen(false);
-        setCommandsOpen(false);
-        setSourcesOpen(false);
+        setComposerMenu((current) =>
+          current.kind === "plus" || current.kind === "commands" ? { kind: "closed" } : current
+        );
       }
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
-  }, [modelMenuOpen, plusOpen, commandsOpen, sourcesOpen]);
+  }, [modelMenuOpen, isComposerMenuExplicit]);
 
   useEffect(() => {
     if (!previewImage) return;
@@ -1878,17 +1893,14 @@ export default function ChatView({
               <button
                 type="button"
                 aria-label="Adjuntar imagen"
-                aria-expanded={plusOpen}
+                aria-expanded={isPlusOpen}
                 disabled={!isReachable}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => {
                   setModelMenuOpen(false);
-                  setCommandsOpen(false);
-                  setSourcesOpen(false);
-                  setMenuDismissed(false);
-                  setPlusOpen((open) => !open);
+                  setComposerMenu((current) => (current.kind === "plus" ? { kind: "closed" } : { kind: "plus" }));
                 }}
-                className={`btn-spring col-start-1 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""}`}
+                className={`btn-spring col-start-1 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${isPlusOpen ? "bg-hover text-ink" : ""}`}
               >
                 <svg
                   width="15"
@@ -1899,7 +1911,7 @@ export default function ChatView({
                   strokeWidth="2"
                   strokeLinecap="round"
                   aria-hidden="true"
-                  className={`transition-transform duration-150 ${plusOpen ? "rotate-45" : ""}`}
+                  className={`transition-transform duration-150 ${isPlusOpen ? "rotate-45" : ""}`}
                 >
                   <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -1920,10 +1932,7 @@ export default function ChatView({
                 aria-label={!isReachable ? disabledReason : "Mensaje para la sesión"}
                 onChange={(event) => {
                   setDraft(event.target.value);
-                  setPlusOpen(false);
-                  setCommandsOpen(false);
-                  setSourcesOpen(false);
-                  setMenuDismissed(false);
+                  setComposerMenu({ kind: "closed" });
                 }}
                 onKeyDown={(event) => {
                   if (activeMenu !== null && composerMenuItems.length > 0) {
@@ -1966,9 +1975,7 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => {
-                    setPlusOpen(false);
-                    setCommandsOpen(false);
-                    setSourcesOpen(false);
+                    setComposerMenu({ kind: "closed" });
                     setModelMenuOpen((open) => !open);
                   }}
                   className="btn-spring col-start-2 row-start-2 flex h-8 sm:h-7 max-w-44 shrink-0 items-center gap-1 justify-self-start rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"

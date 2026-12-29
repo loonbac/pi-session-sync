@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { findTranscript, readLatestThinkingLevel, readThreadEntries } from "../src/sync/thread.js";
+import { findTranscript, readLatestThinkingLevel, readThreadEntries } from "../src/shared/thread.js";
 
 describe("subagent transcript discovery and thinkingLevel", () => {
   it("finds flat gentle-agents/sessions transcripts and reads entries + latest thinkingLevel", () => {
