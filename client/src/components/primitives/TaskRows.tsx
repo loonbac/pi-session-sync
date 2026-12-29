@@ -71,9 +71,33 @@ export type TaskRow = {
   closable?: boolean;
   /** Subagent git-graph role: absent or standalone renders the plain row. */
   tree?: SubagentTreeNode;
+  /** Host label to show subtly when the session is remote or multiple hosts are active. */
+  host?: string;
   step?: number;
   details: TaskDetail[];
 };
+
+/**
+ * Whether a session deserves a visible host badge: only when its host is
+ * non-empty and either differs from the known daemon host or more than one
+ * distinct host is live among the sessions.
+ */
+export function resolveHostBadge(
+  host?: string,
+  daemonHost?: string,
+  liveHosts: ReadonlyArray<string | undefined> = []
+): string | undefined {
+  const label = host?.trim();
+  if (!label) return undefined;
+  const local = daemonHost?.trim() || undefined;
+  if (local && label !== local) return label;
+  const distinct = new Set<string>();
+  for (const candidate of liveHosts) {
+    const normalized = candidate?.trim();
+    if (normalized) distinct.add(normalized);
+  }
+  return distinct.size > 1 ? label : undefined;
+}
 
 type ChildTree = Extract<SubagentTreeNode, { kind: "child" }>;
 
@@ -243,6 +267,7 @@ export default function TaskRows({
             <span className="roam-end">
               <StatusMark row={row} row2={row2} />
               {pillFor(row)}
+              {row.host && <span className="roam-host-badge">{row.host}</span>}
               {row.amount && <span className="roam-end-text">{row.amount}</span>}
             </span>
             {row.details && row.details.length > 0 && (
