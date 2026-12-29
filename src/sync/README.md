@@ -7,7 +7,7 @@ Núcleo del daemon local: mantiene el registro de sesiones publicadas, gestiona 
 - `server.ts`, `registry.ts`, `inbox.ts`: `createSyncServer`, `createSessionRegistry`, `createSessionInbox`, `InboxDispatchError`.
 - `workspaces.ts`, `folders.ts`: `createWorkspaceStore`, `WorkspaceRecord`, `listFolders`, `isGitDirectory`.
 - `session-manager.ts`, `plugin-updater.ts`: `createSessionManager`, `createPluginUpdater`, `PluginUpdater`.
-- `quota-tracker.ts`, `subagents.ts`: `createQuotaTracker`, `liveSubagentCount`, `listSubagents`.
+- `quota-tracker.ts`, `subagents.ts`, `engram.ts`: `createQuotaTracker`, `liveSubagentCount`, `listSubagents`, `createEngramReader`, `EngramUnavailableError`.
 - `forward.ts`: `forwardMessage`, `forwardControl`, `readLivePresenceRecord`, `findLivePresenceRecord`, `ForwardError`, `ControlError`.
 - `web-push.ts`, `notify-diff.ts`: `createWebPushService`, `createPushSubscriptionStore`, `loadOrCreateVapidKeys`, `createSessionNotifier`.
 - `cloudflare-access.ts`: `createCloudflareAccessVerifier`, `CloudflareAccessVerifier`.

@@ -19,6 +19,7 @@ import { resolveSyncConfig } from "../shared/config.js";
 import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { createSessionInbox, InboxDispatchError } from "./inbox.js";
+import { EngramUnavailableError, type EngramReader } from "./engram.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
 import { SessionManagerError, type SessionManager } from "./session-manager.js";
@@ -81,6 +82,8 @@ export interface SyncServerOptions {
   quotaTracker?: QuotaTracker;
   /** Optional periodic Pi plugin updater for `/plugins/*`, SSE `event: plugins`, and `/sessions/start` guard. */
   pluginUpdater?: PluginUpdater;
+  /** Optional read-only Engram SQLite reader for `/engram/*`. */
+  engramReader?: EngramReader;
   /** Hostname label reported by this hub (`daemonHost` in `/sessions`). Defaults to `resolveSyncConfig().hostLabel`. */
   daemonHost?: string;
 }
@@ -765,6 +768,83 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     if (path === "/quota") {
       sendJson(req, res, 200, quotaBody(), { "cache-control": "no-cache" });
       return;
+    }
+
+    if (path.startsWith("/engram/")) {
+      const reply = (status: number, body: unknown) =>
+        sendJson(req, res, status, JSON.stringify(body), { "cache-control": "no-store" });
+      if (!options.engramReader) {
+        reply(503, { error: "engram_not_configured" });
+        return;
+      }
+      const sub = path.slice("/engram/".length);
+      const url = new URL(req.url ?? path, "http://127.0.0.1");
+      const projectParam = url.searchParams.has("project") ? url.searchParams.get("project") : null;
+      try {
+        if (sub === "meta") {
+          reply(200, options.engramReader.getMeta());
+          return;
+        }
+        if (sub === "stats") {
+          reply(200, options.engramReader.getStats(projectParam));
+          return;
+        }
+        if (sub === "observations") {
+          const type = url.searchParams.get("type") ?? undefined;
+          const q = url.searchParams.get("q") ?? undefined;
+          const limitRaw = url.searchParams.get("limit");
+          const limit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined;
+          reply(
+            200,
+            options.engramReader.listObservations({
+              project: projectParam,
+              type,
+              q,
+              ...(limit && Number.isFinite(limit) ? { limit } : {})
+            })
+          );
+          return;
+        }
+        if (sub.startsWith("observations/")) {
+          const idRaw = sub.slice("observations/".length);
+          if (!/^\d+$/.test(idRaw)) {
+            reply(400, { error: "invalid_observation_id" });
+            return;
+          }
+          const detail = options.engramReader.getObservation(Number(idRaw));
+          if (!detail) {
+            reply(404, { error: "not_found" });
+            return;
+          }
+          reply(200, detail);
+          return;
+        }
+        if (sub === "sessions") {
+          const limitRaw = url.searchParams.get("limit");
+          const limit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined;
+          reply(
+            200,
+            options.engramReader.listSessions({
+              project: projectParam,
+              ...(limit && Number.isFinite(limit) ? { limit } : {})
+            })
+          );
+          return;
+        }
+        if (sub === "graph") {
+          reply(200, options.engramReader.getGraph(projectParam));
+          return;
+        }
+        reply(404, { error: "not_found" });
+        return;
+      } catch (err) {
+        if (err instanceof EngramUnavailableError) {
+          reply(503, { error: err.code, message: err.message, dbPath: err.dbPath });
+          return;
+        }
+        reply(500, { error: "engram_read_failed", message: err instanceof Error ? err.message : String(err) });
+        return;
+      }
     }
 
     if (path === "/quota/refresh") {
@@ -1820,7 +1900,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status")) ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path.startsWith("/engram/"))) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
 
     if (isApiRoute) {

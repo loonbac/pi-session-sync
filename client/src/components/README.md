@@ -6,7 +6,7 @@ Componentes de UI específicos del dominio de la PWA que combinan estado local y
 ## API pública
 - Indicadores y controles: `BotIcon.tsx`, `ThemeToggle.tsx`, `NotificationToggle.tsx`, `PluginUpdateBanner.tsx`.
 - Hilo y herramientas: `CodeBlock.tsx`, `TodoTasks.tsx`, `ToolChips.tsx`, `SubagentResultCard.tsx`.
-- Paneles y workspaces: `QuotaPanel.tsx`, `WorkspacePicker.tsx`, `WorkspacesSection.tsx`.
+- Paneles y workspaces: `EngramView.tsx`, `QuotaPanel.tsx`, `WorkspacePicker.tsx`, `WorkspacesSection.tsx`.
 - Subcarpetas propias: `atoms/` (controles atómicos) y `primitives/` (primitivas de interacción y layout).
 
 ## Imports permitidos
