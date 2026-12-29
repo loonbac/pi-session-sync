@@ -2,7 +2,7 @@
 
 > **Idioma / Language:** Español (este archivo) · [English (`README.en.md`)](./README.en.md)
 
-**pi-session-sync** te permite ver y controlar tus sesiones activas de [Pi](https://github.com/earendil-works/pi-coding-agent) desde el móvil o el navegador mediante una PWA ligera.
+**pi-session-sync** está pensado para usarse con **Gentle-Pi / Gentle-Shell** (sobre [Pi](https://github.com/earendil-works/pi-coding-agent)) y te permite ver y controlar tus sesiones activas desde el móvil o el navegador mediante una PWA ligera.
 
 Una extensión de Pi publica el estado real de cada sesión hacia un daemon HTTP local (sin dependencias externas de runtime), y la interfaz web te muestra tus proyectos, hilos en vivo, aprobaciones pendientes y memorias de Engram en un solo lugar.
 

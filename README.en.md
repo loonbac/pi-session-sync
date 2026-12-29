@@ -2,7 +2,7 @@
 
 > **Language / Idioma:** English (this file) · [Español (`README.md`)](./README.md)
 
-**pi-session-sync** lets you view and control your live [Pi](https://github.com/earendil-works/pi-coding-agent) coding sessions from your phone or desktop browser through a lightweight PWA.
+**pi-session-sync** is designed to be used with **Gentle-Pi / Gentle-Shell** (on top of [Pi](https://github.com/earendil-works/pi-coding-agent)) and lets you view and control your live coding sessions from your phone or desktop browser through a lightweight PWA.
 
 A Pi extension publishes each live session's state to a local HTTP daemon (zero runtime dependencies), and the web UI brings your projects, live conversation threads, pending approvals, and Engram memories into one clean interface.
 
