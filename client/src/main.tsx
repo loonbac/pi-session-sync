@@ -82,6 +82,7 @@ interface SessionSnapshot {
   activity: SessionActivity;
   startedAt: number;
   approvals: SessionApproval[];
+  livePartial?: { text: string; updatedAtMs: number };
   models?: { provider: string; id: string; name?: string }[];
   commands?: { name: string; description?: string; source: string }[];
   source?: SessionSource;
@@ -1095,6 +1096,7 @@ function App() {
           name={sessionLabel(selected)}
           activity={selected.activity}
           approvals={selected.approvals}
+          livePartial={selected.livePartial}
           token={token}
           onBack={() => setSelectedId(null)}
           provider={selected.provider}
@@ -1398,6 +1400,7 @@ function App() {
               name={sessionLabel(selected)}
               activity={selected.activity}
               approvals={selected.approvals}
+              livePartial={selected.livePartial}
               token={token}
               onBack={() => setSelectedId(null)}
               embedded

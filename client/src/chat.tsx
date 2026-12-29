@@ -260,6 +260,7 @@ export default function ChatView({
   name,
   activity,
   approvals,
+  livePartial,
   token,
   onBack,
   embedded = false,
@@ -282,6 +283,7 @@ export default function ChatView({
   name: string;
   activity: string;
   approvals: Array<{ id?: string; kind?: string; summary: string; message?: string; questions?: ApprovalQuestion[] }>;
+  livePartial?: { text: string; updatedAtMs: number };
   token: string;
   onBack: () => void;
   embedded?: boolean;
@@ -690,12 +692,27 @@ export default function ChatView({
       ? "Sesión de solo lectura — no se puede enviar"
       : "Sesión no alcanzable — no hay socket de presencia para enviar";
 
+  const effectivePartial: ChatEntry | null = (() => {
+    const sseText = livePartial?.text?.trim() ? livePartial.text : "";
+    const pollText = partialEntry?.text?.trim() ? partialEntry.text : "";
+    if (!sseText && !pollText) return partialEntry;
+    if (sseText.length >= pollText.length && sseText) {
+      return {
+        id: `live-${sessionId}`,
+        role: "assistant",
+        text: sseText,
+        partial: true
+      };
+    }
+    return partialEntry;
+  })();
+
   const headerNote = headerState(activity, source, reachable);
   const working = workLabel(activity);
   const hasActiveTodo = todos.some((task) => task.status === "in_progress");
   const workIndicatorLabel = resolveWorkIndicatorLabel({
     activity,
-    hasPartialText: Boolean(partialEntry?.text),
+    hasPartialText: Boolean(effectivePartial?.text),
     hasActiveTodo,
     hasPendingApproval: Boolean(primaryApproval),
     isReachable: isReachable && source !== "transcript"
@@ -707,7 +724,7 @@ export default function ChatView({
 
   // Reafirma el fondo por frame mientras la respuesta llega o el turno trabaja,
   // solo si el usuario está al fondo.
-  const hasPartial = Boolean(partialEntry);
+  const hasPartial = Boolean(effectivePartial);
   const isActivelyStreaming = (working !== "" && !isStarting) || hasPartial;
   useEffect(() => {
     if (!isActivelyStreaming) return;
@@ -1278,16 +1295,16 @@ export default function ChatView({
 
   const groupedEntries = groupAssistantEntries(entries);
   const showPartial = Boolean(
-    partialEntry &&
+    effectivePartial &&
       isSessionActive(activity) &&
-      !entries.some((e) => e.text === partialEntry.text)
+      !entries.some((e) => e.text === effectivePartial.text)
   );
   const renderedEntries = (() => {
-    if (!partialEntry || !showPartial) return groupedEntries;
+    if (!effectivePartial || !showPartial) return groupedEntries;
     const last = groupedEntries[groupedEntries.length - 1];
     if (last && last.role === "assistant") {
-      const thinking = [last.thinking, partialEntry.thinking].filter(Boolean).join("\n\n");
-      const text = [last.text, partialEntry.text]
+      const thinking = [last.thinking, effectivePartial.thinking].filter(Boolean).join("\n\n");
+      const text = [last.text, effectivePartial.text]
         .filter((part) => part && part.trim().length > 0)
         .join("\n\n");
       return [
@@ -1295,7 +1312,7 @@ export default function ChatView({
         { ...last, thinking: thinking || undefined, text, partial: true }
       ];
     }
-    return [...groupedEntries, { ...partialEntry, partial: true }];
+    return [...groupedEntries, { ...effectivePartial, partial: true }];
   })();
 
   const currentModelName = (() => {
