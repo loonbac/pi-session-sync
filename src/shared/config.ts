@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 
@@ -111,6 +112,19 @@ function resolveClientBaseUrl(rawUrl: string | undefined, serverHost: string, se
   };
 }
 
+function readUrlFromFile(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.PI_SYNC_HOST?.trim() || env.PI_SYNC_PORT?.trim()) return undefined;
+  const explicitFile = env.PI_SYNC_URL_FILE?.trim();
+  const filePath = explicitFile || (env.HOME?.trim() ? join(env.HOME.trim(), ".config", "pi-sync", "url") : undefined);
+  if (!filePath) return undefined;
+  try {
+    const content = readFileSync(filePath, "utf8").trim();
+    return content || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The daemon's configuration, from the environment with safe defaults.
  *
@@ -126,7 +140,8 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     join(env.XDG_STATE_HOME?.trim() || join(homedir(), ".local", "state"), "pi-session-sync");
   const serverHost = env.PI_SYNC_HOST?.trim() || "127.0.0.1";
   const serverPort = port(env.PI_SYNC_PORT?.trim());
-  const client = resolveClientBaseUrl(env.PI_SYNC_URL, serverHost, serverPort);
+  const rawUrl = env.PI_SYNC_URL?.trim() || readUrlFromFile(env);
+  const client = resolveClientBaseUrl(rawUrl, serverHost, serverPort);
   const hostLabel = env.PI_SYNC_HOST_LABEL?.trim() || hostname();
   const inboxEnabled = env.PI_SYNC_INBOX?.trim() === "1" || client.isRemote;
   return {
