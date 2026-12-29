@@ -9,6 +9,7 @@ import WorkIndicator, { resolveWorkIndicatorLabel } from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
 import BotIcon from "./components/BotIcon";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
+import SubagentResultCard, { parseSubagentResultNote } from "./components/SubagentResultCard";
 import { buildToolCodeBlock } from "./lib/code-diff";
 import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTasks";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
@@ -1598,13 +1599,25 @@ export default function ChatView({
               </div>
             </div>
           ) : entry.role === "note" ? (
-            <div
-              key={entry.id}
-              className="anim-msg-enter min-w-0 max-w-full pr-0 text-left text-[12px] leading-[1.4] text-ink-3 sm:pr-8"
-              style={enterStyle}
-            >
-              <MarkdownText text={entry.text} small />
-            </div>
+            (() => {
+              const subagentResult = parseSubagentResultNote(entry.text);
+              if (subagentResult) {
+                return (
+                  <div key={entry.id} className="anim-msg-enter min-w-0 max-w-full pr-0 sm:pr-8" style={enterStyle}>
+                    <SubagentResultCard result={subagentResult} />
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={entry.id}
+                  className="anim-msg-enter min-w-0 max-w-full pr-0 text-left text-[12px] leading-[1.4] text-ink-3 sm:pr-8"
+                  style={enterStyle}
+                >
+                  <MarkdownText text={entry.text} small />
+                </div>
+              );
+            })()
           ) : (
             <div key={entry.id} className="anim-msg-enter flex min-w-0 max-w-full flex-col gap-1 pr-0 sm:pr-8" style={enterStyle}>
               {entry.thinking && (
