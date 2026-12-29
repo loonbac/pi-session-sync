@@ -12,19 +12,16 @@ function source(name: string): string {
   return readFileSync(path, "utf8");
 }
 
-test("EngramView renders all four engram-view tabs and reads /engram/* API endpoints", () => {
+test("EngramView provides a minimal overview -> project -> reading flow backed by /engram/*", () => {
   const view = source("components/EngramView.tsx");
   assert.match(view, /Memoria Engram/);
   assert.match(view, /\.\/engram\/meta/);
   assert.match(view, /\.\/engram\/stats/);
   assert.match(view, /\.\/engram\/observations/);
-  assert.match(view, /\.\/engram\/sessions/);
-  assert.match(view, /\.\/engram\/graph/);
-  for (const label of ["Resumen", "Memorias", "Sesiones", "Grafo"]) {
-    assert.match(view, new RegExp(label), `incluye pestaña ${label}`);
-  }
-  assert.match(view, /renderMarkdown/, "renderiza contenido markdown de la memoria");
-  assert.match(view, /Historial de versiones/, "muestra historial de versiones");
+  assert.match(view, /Proyectos/, "muestra la lista de proyectos en el resumen");
+  assert.match(view, /Recientes/, "muestra memorias recientes en el resumen");
+  assert.match(view, /renderMarkdown/, "renderiza contenido markdown para lectura sencilla");
+  assert.match(view, /Historial de versiones/, "permite consultar versiones anteriores cuando existen");
 });
 
 test("main.tsx adds Memoria Engram rail action and mounts EngramView in place of chat", () => {
