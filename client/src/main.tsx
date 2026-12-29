@@ -10,7 +10,6 @@ import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
-import SubagentsPanel, { type SubagentSummary } from "./components/SubagentsPanel";
 import QuotaPanel, {
   type ProviderQuotaState,
   type QuotaGroup,
@@ -397,11 +396,6 @@ function App() {
   liveSessionIdsRef.current = new Set(sessions.map((session) => session.sessionId));
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
-  const [subagentCount, setSubagentCount] = useState(0);
-  const [subagents, setSubagents] = useState<SubagentSummary[]>([]);
-  const [subagentsOpen, setSubagentsOpen] = useState(false);
-  const [subagentsLoading, setSubagentsLoading] = useState(false);
-  const [subagentsError, setSubagentsError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
@@ -466,7 +460,6 @@ function App() {
       saveStoredBotColors(next);
       return next;
     });
-    setSubagentCount(typeof aggregate.subagents === "number" ? aggregate.subagents : 0);
     setError("");
   }, []);
 
@@ -550,31 +543,6 @@ function App() {
       setError("sin conexión — revisa VPN y token");
     }
   }, [isAuthenticated, token, applySessions]);
-
-  const fetchSubagents = useCallback(async () => {
-    if (!isAuthenticated) return;
-    setSubagentsLoading(true);
-    try {
-      const response = await fetch("./subagents?active=true&limit=40", {
-        headers: authHeaders(token)
-      });
-      if (!response.ok) throw new Error(`http ${response.status}`);
-      const payload = (await response.json()) as { subagents?: SubagentSummary[] };
-      setSubagents(Array.isArray(payload.subagents) ? payload.subagents : []);
-      setSubagentsError("");
-    } catch {
-      setSubagentsError("no se pudieron cargar los subagentes");
-    } finally {
-      setSubagentsLoading(false);
-    }
-  }, [isAuthenticated, token]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !subagentsOpen) return;
-    void fetchSubagents();
-    const timer = setInterval(() => void fetchSubagents(), 4000);
-    return () => clearInterval(timer);
-  }, [isAuthenticated, subagentsOpen, subagentCount, fetchSubagents]);
 
   const fetchQuota = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -1143,8 +1111,6 @@ function App() {
           isSubagent={Boolean(selected.isSubagent)}
           hostBadge={selectedHostBadge}
           thinkingLevel={selected.thinkingLevel}
-          subagentsCount={subagentCount}
-          onToggleSubagents={() => setSubagentsOpen((open) => !open)}
           workspaceId={selectedWorkspace?.id}
           openSessionIds={openSessionIds}
           onResumeSession={
@@ -1153,22 +1119,6 @@ function App() {
               : undefined
           }
         />
-        {subagentsOpen && (
-          <div
-            className="anim-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
-            onClick={() => setSubagentsOpen(false)}
-          >
-            <div className="anim-panel-enter w-full max-w-md" onClick={(event) => event.stopPropagation()}>
-              <SubagentsPanel
-                subagents={subagents}
-                loading={subagentsLoading}
-                error={subagentsError}
-                onRefresh={() => void fetchSubagents()}
-                onClose={() => setSubagentsOpen(false)}
-              />
-            </div>
-          </div>
-        )}
       </main>
     );
   }
@@ -1228,28 +1178,6 @@ function App() {
                 </svg>
               </span>
               <span className="roam-name">Nuevo workspace</span>
-            </button>
-            <button
-              type="button"
-              className="roam-line has-lead"
-              aria-expanded={subagentsOpen}
-              onClick={() => setSubagentsOpen((open) => !open)}
-            >
-              <span className="roam-lead" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="4" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="4" width="7" height="7" rx="1.5" />
-                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
-                </svg>
-              </span>
-              <span className="roam-name">Subagentes</span>
-              {subagentCount > 0 && (
-                <span className="roam-end">
-                  <span className="roam-dot roam-dot-info" aria-hidden="true" />
-                  <span className="roam-end-text">{subagentCount}</span>
-                </span>
-              )}
             </button>
             <label className="roam-search">
               <span className="roam-lead" aria-hidden="true">
@@ -1401,31 +1329,7 @@ function App() {
             ) : (
               <div className="min-w-0 flex-1" />
             )}
-            <button
-              type="button"
-              aria-expanded={subagentsOpen}
-              onClick={() => setSubagentsOpen((open) => !open)}
-              className="btn-spring ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[13px] text-ink hover:bg-hover"
-            >
-              <span>Subagentes</span>
-              {subagentCount > 0 && (
-                <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-accent-tint px-1.5 text-[11px] font-medium tabular-nums text-accent-ink">
-                  {subagentCount}
-                </span>
-              )}
-            </button>
           </header>
-          {subagentsOpen && (
-            <div className="anim-panel-enter absolute right-4 top-[72px] z-40 w-[min(24rem,calc(100%-2rem))]">
-              <SubagentsPanel
-                subagents={subagents}
-                loading={subagentsLoading}
-                error={subagentsError}
-                onRefresh={() => void fetchSubagents()}
-                onClose={() => setSubagentsOpen(false)}
-              />
-            </div>
-          )}
           {!selected && <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>}
           {selected && (
             <ChatView
@@ -1467,22 +1371,6 @@ function App() {
           onClose={() => setPickerOpen(false)}
           onCreated={() => setWorkspacesRefresh((current) => current + 1)}
         />
-      )}
-      {isNarrow && subagentsOpen && (
-        <div
-          className="anim-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-3 pt-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] backdrop-blur-[1px]"
-          onClick={() => setSubagentsOpen(false)}
-        >
-          <div className="anim-panel-enter w-full max-w-md" onClick={(event) => event.stopPropagation()}>
-            <SubagentsPanel
-              subagents={subagents}
-              loading={subagentsLoading}
-              error={subagentsError}
-              onRefresh={() => void fetchSubagents()}
-              onClose={() => setSubagentsOpen(false)}
-            />
-          </div>
-        </div>
       )}
     </div>
   );

@@ -237,8 +237,6 @@ export default function ChatView({
   isSubagent = false,
   hostBadge,
   thinkingLevel,
-  subagentsCount = 0,
-  onToggleSubagents,
   workspaceId,
   openSessionIds = [],
   onResumeSession
@@ -261,8 +259,6 @@ export default function ChatView({
   isSubagent?: boolean;
   hostBadge?: string;
   thinkingLevel?: string;
-  subagentsCount?: number;
-  onToggleSubagents?: () => void;
   workspaceId?: string;
   openSessionIds?: readonly string[];
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
@@ -1379,26 +1375,6 @@ export default function ChatView({
             headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>
           )}
         </div>
-        {!embedded && onToggleSubagents && (
-          <button
-            type="button"
-            onClick={onToggleSubagents}
-            aria-label="Subagentes"
-            className="btn-spring relative flex size-10 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-hover active:bg-inset"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="7" height="7" rx="1.5" />
-              <rect x="14" y="4" width="7" height="7" rx="1.5" />
-              <rect x="3" y="14" width="7" height="7" rx="1.5" />
-              <rect x="14" y="14" width="7" height="7" rx="1.5" />
-            </svg>
-            {subagentsCount > 0 && (
-              <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-[1.3] tabular-nums text-white">
-                {subagentsCount}
-              </span>
-            )}
-          </button>
-        )}
         {!embedded && <ThemeToggle />}
       </header>
       )}
