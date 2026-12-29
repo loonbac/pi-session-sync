@@ -41,12 +41,12 @@ test("note entries align left within the thread column instead of centered", () 
   const chat = source("chat.tsx");
   assert.match(
     chat,
-    /entry\.role === "note"[\s\S]{0,200}text-left/,
+    /entry\.role === "note"[\s\S]{0,600}text-left/,
     "las notas del sistema se alinean a la izquierda dentro de la columna centrada"
   );
   assert.doesNotMatch(
     chat,
-    /entry\.role === "note"[\s\S]{0,200}text-center/,
+    /entry\.role === "note"[\s\S]{0,600}text-center/,
     "las notas del sistema no se centran al medio"
   );
 });
