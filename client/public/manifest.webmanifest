@@ -2,6 +2,7 @@
   "name": "Ressy-Agents",
   "short_name": "Ressy-Agents",
   "description": "Tus sesiones de Ressy-Agents abiertas, agrupadas por proyecto, con mensajes y aprobaciones.",
+  "id": "./",
   "start_url": "./?source=pwa",
   "scope": "./",
   "display": "standalone",
