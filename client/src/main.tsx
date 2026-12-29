@@ -49,7 +49,7 @@ import {
   syncPushSubscription,
   type SessionNotificationMemory
 } from "./lib/notifications";
-import { unlockNotificationSound } from "./lib/notification-sound";
+import { playNotificationSound, unlockNotificationSound } from "./lib/notification-sound";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject, sortGroupsByOpenTime } from "../../pwa/group.js";
@@ -793,9 +793,15 @@ function App() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const onMessage = (event: MessageEvent) => {
-      const payload = event.data as { type?: string; sessionId?: string } | null;
+      const payload = event.data as { type?: string; sessionId?: string; kind?: string } | null;
       if (payload?.type === "pi-sync-open-session" && typeof payload.sessionId === "string") {
         setSelectedId(payload.sessionId);
+      } else if (payload?.type === "pi-sync-play-sound" && readNotificationsState() === "enabled") {
+        const kind =
+          payload.kind === "approval" || payload.kind === "error" || payload.kind === "done"
+            ? payload.kind
+            : "done";
+        playNotificationSound(kind);
       }
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
