@@ -9,6 +9,7 @@
  */
 
 import { authHeaders } from "./auth-headers";
+import { playNotificationSound } from "./notification-sound";
 
 export type NotificationKind = "approval" | "done" | "error";
 
@@ -315,6 +316,7 @@ export async function unsubscribePush(token: string): Promise<void> {
 
 export async function showSessionNotification(event: SessionNotificationEvent): Promise<void> {
   if (readNotificationsState() !== "enabled") return;
+  playNotificationSound(event.kind);
   const options: NotificationOptions = {
     body: event.body,
     icon: "./icon-192.png",

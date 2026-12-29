@@ -49,6 +49,7 @@ import {
   syncPushSubscription,
   type SessionNotificationMemory
 } from "./lib/notifications";
+import { unlockNotificationSound } from "./lib/notification-sound";
 // Plain JS shared with the daemon's static shell (typed as any here); the
 // aggregate shape it consumes is covered by the server tests, not by types.
 import { groupByProject, sortGroupsByOpenTime } from "../../pwa/group.js";
@@ -781,6 +782,8 @@ function App() {
       void showSessionNotification(event);
     }
   }, [isAuthenticated, sessions]);
+
+  useEffect(() => unlockNotificationSound(), []);
 
   useEffect(() => {
     if (!isAuthenticated || readNotificationsState() !== "enabled") return;
