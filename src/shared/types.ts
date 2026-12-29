@@ -9,7 +9,7 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
-export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer" | "send";
+export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer" | "send" | "read-thread";
 
 export interface InboxSender {
   sessionId: string;
@@ -30,6 +30,8 @@ export interface ControlRequestFrame {
   text?: string;
   /** Optional peer sender attribution when delivered via cross-host /send. */
   sender?: InboxSender;
+  /** Only for read-thread: return entries newer than this timestamp. */
+  since?: string;
 }
 
 /** One slash command the session itself offers (extension/prompt/skill), as published to the PWA. */
@@ -52,6 +54,8 @@ export interface ControlResponseFrame {
   id: string;
   ok: boolean;
   error?: string;
+  /** Only for read-thread: transcript snapshot returned by the session's own host. */
+  thread?: { entries: unknown[]; todos: unknown[]; thinkingLevel?: string };
 }
 
 export interface ApprovalQuestionPayload {
