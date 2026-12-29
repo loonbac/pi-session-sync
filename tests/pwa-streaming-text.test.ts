@@ -41,3 +41,10 @@ test("the streaming animations exist in the shipped styles", () => {
     assert.ok(css.includes(name), `existe ${name}`);
   }
 });
+
+test("StreamingText applies blur-resolve reveal and ChatView consumes SSE livePartial", () => {
+  assert.match(libSrc, /blur-resolve/, "cada palabra revelada usa blur-resolve salvo movimiento reducido");
+  assert.match(chatSrc, /livePartial\?:/, "ChatView recibe livePartial directo desde SSE");
+  const mainSrc = readFileSync(join(here, "..", "client", "src", "main.tsx"), "utf8");
+  assert.match(mainSrc, /livePartial=\{selected\.livePartial\}/, "main.tsx pasa livePartial de la sesión SSE al chat");
+});
