@@ -323,9 +323,10 @@ export default function (pi: PiHost): void {
   // (gentle-pi ausente): con gentle-pi presente mandan sus tools intactas.
   void askTools;
 
-  const STREAM_DEBOUNCE_MS = 250;
+  const STREAM_DEBOUNCE_MS = 120;
   const streamQueue: unknown[] = [];
   let accumulatedLiveText = "";
+  let providerStreamSeenInTurn = false;
   let streamDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const flushLivePartial = (): void => {
@@ -807,6 +808,7 @@ export default function (pi: PiHost): void {
     }
     streamQueue.length = 0;
     accumulatedLiveText = "";
+    providerStreamSeenInTurn = false;
   });
 
   pi.on("agent_start", async (_event?: unknown, ctx?: ExtensionContextView) => {
@@ -820,6 +822,7 @@ export default function (pi: PiHost): void {
     }
     streamQueue.length = 0;
     accumulatedLiveText = "";
+    providerStreamSeenInTurn = false;
     state.setLivePartial(undefined);
     state.setActivity("thinking");
     state.update({ lastPromptAtMs: Date.now() });
@@ -834,7 +837,19 @@ export default function (pi: PiHost): void {
 
   pi.on("provider_stream_event", (event: unknown) => {
     const data = isRecord(event) && "data" in event ? event.data : event;
+    if (extractTextDelta(data)) {
+      providerStreamSeenInTurn = true;
+    }
     streamQueue.push(data);
+    processStreamQueue();
+  });
+
+  pi.on("message_update", (event: unknown) => {
+    if (providerStreamSeenInTurn) return;
+    if (!isRecord(event) || !isRecord(event.assistantMessageEvent)) return;
+    const ame = event.assistantMessageEvent;
+    if (ame.type !== "text_delta" || typeof ame.delta !== "string" || ame.delta.length === 0) return;
+    streamQueue.push(ame);
     processStreamQueue();
   });
 
@@ -921,6 +936,7 @@ export default function (pi: PiHost): void {
     }
     streamQueue.length = 0;
     accumulatedLiveText = "";
+    providerStreamSeenInTurn = false;
     state.setLivePartial(undefined);
     state.setActivity("idle");
     await publishCurrent({ force: true });
