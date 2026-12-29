@@ -218,10 +218,6 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
  * waiting for user response or errors, never typing (the work indicator
  * lives in the thread).
  */
-// Single-line textarea is ~36px (22px line-height + 14px vertical padding);
-// anything taller has wrapped to 2+ visual lines and must switch to card layout.
-const COMPOSER_SINGLE_LINE_MAX_PX = 44;
-
 export default function ChatView({
   sessionId,
   name,
@@ -279,9 +275,7 @@ export default function ChatView({
   );
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
-  const [composerWrapped, setComposerWrapped] = useState(false);
   const [pendingImage, setPendingImage] = useState<{ preview: string; mediaType: string; data: string } | null>(null);
-  const composerExpanded = draft.includes("\n") || composerWrapped || Boolean(pendingImage);
   const [sendState, setSendState] = useState<
     | { kind: "idle" }
     | { kind: "sending" }
@@ -595,29 +589,16 @@ export default function ChatView({
 
   // The composer grows with the text up to a cap instead of scrolling one
   // row: reset, measure, clamp. Past the cap it scrolls inside (max-h-28).
-  // Use layout effect so a wrapped line latches into stacked card layout
-  // before paint and never renders multiple lines inside rounded-full.
   useLayoutEffect(() => {
     const el = draftRef.current;
     if (!el) return;
-    const measure = () => {
-      if (draft.length === 0) {
-        setComposerWrapped(false);
-        el.style.height = "";
-        return;
-      }
-      el.style.height = "auto";
-      const scrollHeight = el.scrollHeight;
-      el.style.height = `${Math.min(scrollHeight, 112)}px`;
-      if (scrollHeight > COMPOSER_SINGLE_LINE_MAX_PX) {
-        setComposerWrapped(true);
-      }
-    };
-    measure();
-    if (draft.length === 0 || composerExpanded) return;
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [draft, composerExpanded]);
+    if (draft.length === 0) {
+      el.style.height = "";
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [draft]);
 
   // ?debug=1 paints the real numbers on screen: visual vs layout viewport,
   // rendered root height and focus. Safari disagreements show up here.
@@ -1834,9 +1815,7 @@ export default function ChatView({
               event.preventDefault();
               void handleImageFile(files[0] ?? null);
             }}
-            className={`relative isolate flex flex-col overflow-hidden border border-line bg-surface shadow-card transition-[border-color] duration-150 focus-within:border-line-strong ${
-              composerExpanded ? "gap-2 rounded-[18px] p-2" : "gap-1.5 rounded-[14px] p-1.5"
-            }`}
+            className="relative isolate flex flex-col gap-2 overflow-hidden rounded-[18px] border border-line bg-surface p-2 shadow-card transition-[border-color] duration-150 focus-within:border-line-strong"
           >
             {sweepKey > 0 && (
               <span
@@ -1878,11 +1857,7 @@ export default function ChatView({
               </div>
             )}
             <div
-              className={`relative z-10 grid items-center gap-x-1 gap-y-1.5 ${
-                composerExpanded
-                  ? "grid-cols-[32px_auto_minmax(0,1fr)_32px_32px] sm:grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
-                  : "grid-cols-[32px_minmax(0,1fr)_auto_32px_32px] sm:grid-cols-[28px_minmax(0,1fr)_auto_28px_28px]"
-              }`}
+              className="relative z-10 grid grid-cols-[32px_auto_minmax(0,1fr)_32px_32px] items-center gap-x-1 gap-y-1.5 sm:grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
             >
               <button
                 type="button"
@@ -1897,7 +1872,7 @@ export default function ChatView({
                   setMenuDismissed(false);
                   setPlusOpen((open) => !open);
                 }}
-                className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""} ${composerExpanded ? "col-start-1 row-start-2" : "col-start-1 row-start-1"}`}
+                className={`btn-spring col-start-1 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${plusOpen ? "bg-hover text-ink" : ""}`}
               >
                 <svg
                   width="15"
@@ -1963,7 +1938,7 @@ export default function ChatView({
                     if (isReachable) void send();
                   }
                 }}
-                className={`min-h-8 sm:min-h-7 min-w-0 w-full resize-none bg-transparent px-1.5 py-[5px] text-[16px] leading-[22px] sm:py-[4px] sm:text-[14px] sm:leading-[20px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50 ${draft.length === 0 && !composerExpanded ? "overflow-hidden whitespace-nowrap text-ellipsis" : ""} ${composerExpanded ? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"}`}
+                className="col-span-full col-start-1 row-start-1 min-h-8 sm:min-h-7 min-w-0 w-full resize-none bg-transparent px-1.5 py-[5px] text-[16px] leading-[22px] sm:py-[4px] sm:text-[14px] sm:leading-[20px] text-ink outline-none [overflow-wrap:anywhere] placeholder:text-ink-3 disabled:opacity-50"
               />
 
               {(models?.length ?? 0) > 0 && (
@@ -1980,7 +1955,7 @@ export default function ChatView({
                     setSourcesOpen(false);
                     setModelMenuOpen((open) => !open);
                   }}
-                  className={`btn-spring flex h-8 sm:h-7 max-w-44 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-2 row-start-2 justify-self-start" : "col-start-3 row-start-1"}`}
+                  className="btn-spring col-start-2 row-start-2 flex h-8 sm:h-7 max-w-44 shrink-0 items-center gap-1 justify-self-start rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <span className="truncate">{currentModelName}</span>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
@@ -1994,7 +1969,7 @@ export default function ChatView({
                   disabled={stopState === "stopping"}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => void stopSession()}
-                  className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                  className="btn-spring col-start-4 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
                 </button>
@@ -2006,7 +1981,7 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={toggleDictation}
-                  className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink"} ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`}
+                  className={`btn-spring col-start-4 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink"}`}
                 >
                   {dictating ? (
                     <span className="flex h-3.5 items-center gap-[2px]" aria-hidden="true">
@@ -2019,7 +1994,7 @@ export default function ChatView({
                   )}
                 </button>
               ) : (
-                <span className={`size-8 sm:size-7 ${composerExpanded ? "col-start-4 row-start-2" : "col-start-4 row-start-1"}`} />
+                <span className="col-start-4 row-start-2 size-8 sm:size-7" />
               )}
 
               <button
@@ -2028,7 +2003,7 @@ export default function ChatView({
                 disabled={!canSend}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
-                className={`btn-spring flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] ${composerExpanded ? "col-start-5 row-start-2" : "col-start-5 row-start-1"}`}
+                className="btn-spring col-start-5 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px]"
                 style={{
                   background: canSend ? "var(--ink)" : "var(--line-strong)",
                   color: canSend ? "var(--surface)" : "var(--ink-2)"
