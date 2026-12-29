@@ -30,6 +30,27 @@ const PATTERNS = {
 
 export type WorkVariant = keyof typeof PATTERNS;
 
+export interface WorkIndicatorContext {
+  activity: string;
+  hasPartialText: boolean;
+  hasActiveTodo: boolean;
+  hasPendingApproval: boolean;
+  isReachable: boolean;
+}
+
+/**
+ * Etiqueta visible del `WorkIndicator` en el hilo, o "" cuando no debe mostrarse.
+ */
+export function resolveWorkIndicatorLabel(context: WorkIndicatorContext): string {
+  const { activity, hasPartialText, hasActiveTodo, hasPendingApproval, isReachable } = context;
+  if (hasPendingApproval) return "";
+  if (activity === "starting" || activity === "error" || activity === "blocked") return "";
+  if (activity === "tooling" || activity === "editing") return "trabajando";
+  if (activity === "thinking") return hasPartialText ? "" : "pensando";
+  if (activity === "idle" && hasActiveTodo && isReachable) return "tarea en curso";
+  return "";
+}
+
 /**
  * Cronómetro en décimas: "12.3s" y, pasado el minuto, "1m 5.4s". Puro y
  * exportado porque es la parte con lógica real y se prueba sola.
