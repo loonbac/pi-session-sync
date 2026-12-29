@@ -9,6 +9,7 @@ import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
 import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { createQuotaTracker } from "../sync/quota-tracker.js";
 import { createPluginUpdater, type PluginUpdater } from "../sync/plugin-updater.js";
+import { createEngramReader, type EngramReader } from "../sync/engram.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
 import { existsSync, statSync } from "node:fs";
@@ -31,6 +32,8 @@ export interface SyncDaemonOptions {
   webPush?: WebPushService;
   /** Optional plugin updater override (used by tests). */
   pluginUpdater?: PluginUpdater;
+  /** Optional read-only Engram SQLite reader override (used by tests). */
+  engramReader?: EngramReader;
 }
 
 /**
@@ -110,6 +113,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
             for (const id of ids) registry.retire(id);
           }
         });
+      const engramReader = options.engramReader ?? createEngramReader();
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
@@ -118,6 +122,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         webPush,
         quotaTracker,
         pluginUpdater,
+        engramReader,
         // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
         // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,
         // así que cada hijo hereda la publicación de vuelta a este daemon.
@@ -143,6 +148,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           closed = true;
           quotaTracker.dispose();
           pluginUpdater.dispose();
+          engramReader.dispose();
           // S2: al apagarse el daemon se cierran todos los hijos gestionados.
           const childrenStopped = sessionManager.stopAll().catch(() => undefined);
           return Promise.all([
