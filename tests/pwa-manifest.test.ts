@@ -4,7 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const pwaDir = join(dirname(fileURLToPath(import.meta.url)), "..", "pwa");
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const pwaDir = join(repoRoot, "pwa");
 
 function readManifest() {
   const path = join(pwaDir, "manifest.webmanifest");
@@ -37,4 +38,15 @@ test("the shell links the manifest and the iOS touch icon", () => {
   const shell = readFileSync(join(pwaDir, "index.html"), "utf8");
   assert.match(shell, /rel="manifest"/, "la shell enlaza el manifiesto");
   assert.match(shell, /apple-touch-icon/, "iOS instala desde el touch icon");
+});
+
+test("the manifest link sends credentials for Cloudflare Access and declares a stable id", () => {
+  const html = readFileSync(join(repoRoot, "client", "index.html"), "utf8");
+  assert.match(
+    html,
+    /<link\s+rel="manifest"\s+href="\.\/manifest\.webmanifest"\s+crossorigin="use-credentials"\s*\/>/,
+    "el link del manifiesto debe enviar cookies (crossorigin=\"use-credentials\") para que Cloudflare Access no redirija al login"
+  );
+  const manifest = JSON.parse(readFileSync(join(repoRoot, "client", "public", "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.id, "./", "el manifiesto declara un id estable para la instalación en escritorio");
 });
