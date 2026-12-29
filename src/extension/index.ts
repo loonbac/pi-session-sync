@@ -1,5 +1,7 @@
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { homedir } from "node:os";
 import { resolveSyncConfig } from "../shared/config.js";
+import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../sync/thread.js";
 import {
   collectSessionCommands,
   collectSessionModels,
@@ -761,6 +763,24 @@ export default function (pi: PiHost): void {
         baseUrl: syncBaseUrl(),
         authHeaders: syncAuthHeaders,
         onCommand: async (frame) => {
+          if (frame.command === "read-thread") {
+            const sessionsDir =
+              process.env.PI_SYNC_SESSIONS_DIR?.trim() || join(homedir(), ".pi", "agent", "sessions");
+            const entries = readThreadEntries(sessionsDir, sessionId, frame.since);
+            const todos = readTodoState(sessionsDir, sessionId);
+            const thinkingLevel = readLatestThinkingLevel(sessionsDir, sessionId);
+            return {
+              version: 1,
+              kind: "control-result",
+              id: frame.id,
+              ok: true,
+              thread: {
+                entries: entries ?? [],
+                todos,
+                ...(thinkingLevel ? { thinkingLevel } : {})
+              }
+            };
+          }
           const outcome = await handleControlCommand(frame.command, frame.model, frame.image, frame.text);
           if (outcome === true) {
             return { version: 1, kind: "control-result", id: frame.id, ok: true };

@@ -423,12 +423,12 @@ function sendJson(
   sendBody(req, res, status, "application/json", body, headers);
 }
 
-function readBody(req: http.IncomingMessage): Promise<string> {
+function readBody(req: http.IncomingMessage, maxBytes = 1_048_576): Promise<string> {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
       body += chunk;
-      if (body.length > 1_048_576) {
+      if (body.length > maxBytes) {
         req.destroy();
         reject(new Error("body too large"));
       }
@@ -660,7 +660,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     }
 
     if (path === "/inbox/ack") {
-      readBody(req).then(
+      readBody(req, 4 * 1024 * 1024).then(
         (text) => {
           let value: unknown;
           try {
@@ -680,12 +680,24 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(400).end("Bad Request");
             return;
           }
+          const rawThread = isRecord(value.thread) ? value.thread : null;
+          const thread =
+            rawThread && Array.isArray(rawThread.entries) && Array.isArray(rawThread.todos)
+              ? {
+                  entries: rawThread.entries,
+                  todos: rawThread.todos,
+                  ...(typeof rawThread.thinkingLevel === "string" && rawThread.thinkingLevel.length > 0
+                    ? { thinkingLevel: rawThread.thinkingLevel }
+                    : {})
+                }
+              : undefined;
           const frame: ControlResponseFrame = {
             version: 1,
             kind: "control-result",
             id: value.id,
             ok: value.ok,
-            ...(typeof value.error === "string" ? { error: value.error } : {})
+            ...(typeof value.error === "string" ? { error: value.error } : {}),
+            ...(thread ? { thread } : {})
           };
           sessionInbox.ack(frame);
           res.writeHead(204).end();
@@ -1248,6 +1260,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
+    const isRemoteSession = (targetId: string): boolean => {
+      const host = registry.hostOf(targetId);
+      return Boolean(host && host !== daemonHost);
+    };
+
     if (path === "/thread") {
       const query = new URL(req.url ?? "/", "http://localhost").searchParams;
       const sessionId = query.get("sessionId") ?? "";
@@ -1257,6 +1274,64 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       }
       const sessionsDir = options.sessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
       const sinceParam = query.get("since") ?? undefined;
+      if (isRemoteSession(sessionId)) {
+        const appendLivePartial = (entries: unknown[]): void => {
+          const partial = registry.getLivePartial?.(sessionId);
+          if (!partial || !partial.text) return;
+          const session = registry.aggregate().sessions.find((s) => s.sessionId === sessionId);
+          const isExplicitlyIdle = session && (session.activity === "idle" || session.activity === "error");
+          const lastEntry = entries.length > 0
+            ? (entries[entries.length - 1] as { role?: unknown; text?: unknown })
+            : null;
+          const alreadyCommitted = lastEntry && lastEntry.role === "assistant" && lastEntry.text === partial.text;
+          const hasLaterComplete = entries.some((entry) => {
+            const timestamp = isRecord(entry) && typeof entry.timestamp === "string" ? entry.timestamp : "";
+            const entryTime = Date.parse(timestamp);
+            return Number.isFinite(entryTime) && entryTime >= partial.updatedAtMs;
+          });
+          if (!isExplicitlyIdle && !alreadyCommitted && !hasLaterComplete) {
+            entries.push({ id: `live-${sessionId}`, role: "assistant", text: partial.text, partial: true });
+          }
+        };
+        const respondDegraded = (): void => {
+          const entries: unknown[] = [];
+          appendLivePartial(entries);
+          sendJson(req, res, 200, JSON.stringify({ entries, todos: [] }), { "cache-control": "no-cache" });
+        };
+        if (!sessionInbox.has(sessionId)) {
+          respondDegraded();
+          return;
+        }
+        const frame: ControlRequestFrame = {
+          version: 1,
+          kind: "control",
+          id: randomUUID(),
+          command: "read-thread",
+          ...(sinceParam !== undefined ? { since: sinceParam } : {})
+        };
+        void sessionInbox.dispatch(sessionId, frame, 5_000).then(
+          (response) => {
+            if (res.writableEnded || res.destroyed) return;
+            const thread = response.thread;
+            const entries: unknown[] = thread && Array.isArray(thread.entries) ? [...thread.entries] : [];
+            const todos = thread && Array.isArray(thread.todos) ? thread.todos : [];
+            const thinkingLevel = thread && typeof thread.thinkingLevel === "string" ? thread.thinkingLevel : undefined;
+            appendLivePartial(entries);
+            sendJson(
+              req,
+              res,
+              200,
+              JSON.stringify({ entries, todos, ...(thinkingLevel ? { thinkingLevel } : {}) }),
+              { "cache-control": "no-cache" }
+            );
+          },
+          () => {
+            if (res.writableEnded || res.destroyed) return;
+            respondDegraded();
+          }
+        );
+        return;
+      }
       // Pi no escribe el .jsonl hasta el primer mensaje: una sesión viva o
       // gestionada sin transcript todavía es un hilo vacío, nunca un 404.
       const isKnownLive =
@@ -1354,11 +1429,6 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       );
       return;
     }
-
-    const isRemoteSession = (targetId: string): boolean => {
-      const host = registry.hostOf(targetId);
-      return Boolean(host && host !== daemonHost);
-    };
 
     const respondControlError = (error: unknown): void => {
       if (error instanceof InboxDispatchError) {

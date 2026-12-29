@@ -30,11 +30,13 @@ function makePublish(over: Partial<SessionPublish> = {}): SessionPublish {
 
 async function startTestServer(daemonHost = "vps-hostbrr") {
   const presenceDir = mkdtempSync(join(tmpdir(), "pi-sync-inbox-test-"));
+  const sessionsDir = mkdtempSync(join(tmpdir(), "pi-sync-inbox-sessions-"));
   const registry = createSessionRegistry();
   const server = createSyncServer({
     registry,
     token: TOKEN,
     presenceDir,
+    sessionsDir,
     daemonHost
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -46,6 +48,7 @@ async function startTestServer(daemonHost = "vps-hostbrr") {
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(presenceDir, { recursive: true, force: true });
+      rmSync(sessionsDir, { recursive: true, force: true });
     }
   };
 }
@@ -263,6 +266,128 @@ test("POST /send rejects unregistered session even if an inbox stream is attache
     assert.equal(send.status, 404);
     assert.equal(received.length, 0);
   } finally { client.stop(); await srv.close(); }
+});
+
+test("GET /thread for a remote session proxies read-thread over /inbox", async () => {
+  const srv = await startTestServer("vps-hostbrr");
+  let client: ReturnType<typeof startInboxClient> | null = null;
+  try {
+    await fetch(`${srv.baseUrl}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(makePublish({ sessionId: "remote-thread-live", host: "nixos-pc" }))
+    });
+    client = startInboxClient({
+      sessionId: "remote-thread-live",
+      baseUrl: srv.baseUrl,
+      authHeaders: async () => ({ Authorization: `Bearer ${TOKEN}` }),
+      reconnectMs: 50,
+      onCommand: async (frame) => {
+        assert.equal(frame.command, "read-thread");
+        return {
+          version: 1,
+          kind: "control-result",
+          id: frame.id,
+          ok: true,
+          thread: {
+            entries: [
+              { id: "u1", timestamp: "2025-01-01T00:00:01Z", role: "user", text: "hola" },
+              { id: "a1", timestamp: "2025-01-01T00:00:02Z", role: "assistant", text: "respuesta" }
+            ],
+            todos: [{ id: 1, title: "hacer algo", status: "pending" }],
+            thinkingLevel: "high"
+          }
+        };
+      }
+    });
+    while (client.getState() !== "connected") await new Promise((r) => setTimeout(r, 15));
+
+    const res = await fetch(`${srv.baseUrl}/thread?sessionId=remote-thread-live`, {
+      headers: { authorization: `Bearer ${TOKEN}` }
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "no-cache");
+    const body = (await res.json()) as {
+      entries: { id: string; text: string }[];
+      todos: { id: number; title: string; status: string }[];
+      thinkingLevel?: string;
+    };
+    assert.deepEqual(body.entries.map((e) => e.text), ["hola", "respuesta"]);
+    assert.deepEqual(body.todos, [{ id: 1, title: "hacer algo", status: "pending" }]);
+    assert.equal(body.thinkingLevel, "high");
+  } finally {
+    client?.stop();
+    await srv.close();
+  }
+});
+
+test("GET /thread forwards since= to a remote session and returns filtered entries", async () => {
+  const srv = await startTestServer("vps-hostbrr");
+  let client: ReturnType<typeof startInboxClient> | null = null;
+  const seenSince: Array<string | undefined> = [];
+  try {
+    await fetch(`${srv.baseUrl}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(makePublish({ sessionId: "remote-thread-since", host: "nixos-pc" }))
+    });
+    const allEntries = [
+      { id: "u1", timestamp: "2025-01-01T00:00:01Z", role: "user", text: "viejo" },
+      { id: "a1", timestamp: "2025-01-01T00:00:03Z", role: "assistant", text: "nuevo" }
+    ];
+    client = startInboxClient({
+      sessionId: "remote-thread-since",
+      baseUrl: srv.baseUrl,
+      authHeaders: async () => ({ Authorization: `Bearer ${TOKEN}` }),
+      reconnectMs: 50,
+      onCommand: async (frame) => {
+        seenSince.push(frame.since);
+        const entries = frame.since
+          ? allEntries.filter((entry) => entry.timestamp > frame.since!)
+          : allEntries;
+        return {
+          version: 1,
+          kind: "control-result",
+          id: frame.id,
+          ok: true,
+          thread: { entries, todos: [] }
+        };
+      }
+    });
+    while (client.getState() !== "connected") await new Promise((r) => setTimeout(r, 15));
+
+    const res = await fetch(
+      `${srv.baseUrl}/thread?sessionId=remote-thread-since&since=${encodeURIComponent("2025-01-01T00:00:02Z")}`,
+      { headers: { authorization: `Bearer ${TOKEN}` } }
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { entries: { text: string }[] };
+    assert.deepEqual(seenSince, ["2025-01-01T00:00:02Z"]);
+    assert.deepEqual(body.entries.map((entry) => entry.text), ["nuevo"]);
+  } finally {
+    client?.stop();
+    await srv.close();
+  }
+});
+
+test("GET /thread for an offline remote session degrades to an empty thread", async () => {
+  const srv = await startTestServer("vps-hostbrr");
+  try {
+    await fetch(`${srv.baseUrl}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(makePublish({ sessionId: "remote-thread-offline", host: "nixos-pc" }))
+    });
+    const res = await fetch(`${srv.baseUrl}/thread?sessionId=remote-thread-offline`, {
+      headers: { authorization: `Bearer ${TOKEN}` }
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { entries: unknown[]; todos: unknown[] };
+    assert.deepEqual(body.entries, []);
+    assert.deepEqual(body.todos, []);
+  } finally {
+    await srv.close();
+  }
 });
 
 test("inbox delivers large payload (>64 KiB) without tearing down stream on backpressure", async () => {
