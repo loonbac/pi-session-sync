@@ -108,28 +108,13 @@ test("mobile chat prevents horizontal scrolling and uses full screen width", () 
   assert.match(scroll, /overflow-x:\s*clip;/, "html y body recortan el desborde horizontal");
 });
 
-test("the composer expands from wrapped height before paint instead of draft.length > 80", () => {
+test("the composer always uses the stacked card layout (prompt on top, controls below) on desktop and mobile", () => {
   const chat = source("chat.tsx");
-  assert.doesNotMatch(chat, /draft\.length\s*>\s*80/, "no usa umbral fijo de 80 caracteres que deja texto envuelto en píldora");
-  assert.match(
-    chat,
-    /const composerExpanded = draft\.includes\("\\n"\) \|\| composerWrapped \|\| Boolean\(pendingImage\);/,
-    "un solo estado derivado gobierna borde, grid y controles del composer"
-  );
-  assert.match(
-    chat,
-    /useLayoutEffect\(\(\) => \{[\s\S]*scrollHeight > COMPOSER_SINGLE_LINE_MAX_PX[\s\S]*setComposerWrapped\(true\)/,
-    "expande por scrollHeight real antes del pintado"
-  );
-  assert.match(chat, /if \(draft\.length === 0\) \{\s*setComposerWrapped\(false\);/, "vuelve a píldora solo al vaciar el borrador");
-  assert.match(chat, /grid items-center gap-x-1 gap-y-1\.5/, "los controles de la barra quedan centrados verticalmente");
-  assert.match(
-    chat,
-    /draft\.length === 0 && !composerExpanded \? "overflow-hidden whitespace-nowrap text-ellipsis" : ""/,
-    "el placeholder vacío no se envuelve en dos líneas ni estira la píldora"
-  );
-  assert.match(chat, /composerExpanded \? "gap-2 rounded-\[18px\] p-2" : "gap-1\.5 rounded-\[14px\] p-1\.5"/, "el radio cambia junto con el layout apilado");
-  assert.match(chat, /composerExpanded \? "col-span-full col-start-1 row-start-1" : "col-start-2 row-start-1"/, "el textarea pasa a fila completa al expandirse");
+  assert.doesNotMatch(chat, /composerExpanded|composerWrapped/, "el composer no alterna a píldora de una fila");
+  assert.match(chat, /rounded-\[18px\]/, "mantiene la tarjeta redondeada del promptbar");
+  assert.match(chat, /col-span-full col-start-1 row-start-1/, "el textarea ocupa siempre toda la fila superior");
+  assert.match(chat, /col-start-1 row-start-2/, "el botón + va siempre en la fila inferior");
+  assert.match(chat, /col-start-5 row-start-2/, "el botón enviar va siempre en la fila inferior");
 });
 
 test("inputs are 16px so iOS never focus-zooms and breaks the layout", () => {
@@ -187,6 +172,7 @@ test("the messages ride up with the composer, never hidden behind it", () => {
   assert.match(chat, /msgsRef/, "el puerto tiene su propio ref");
   assert.match(chat, /scrollTo\(\{\s*top:\s*msgsRef/, "nuevas entradas bajan el puerto");
   assert.match(chat, /isKeyboardVisible[\s\S]{0,300}scrollTop\s*=/, "al abrir el teclado baja al final exacto");
+  assert.match(chat, /\[isKeyboardVisible,\s*keyboardHeight\]/, "al cerrar el teclado reajusta y repinta el scrollTop en iOS Safari");
   assert.ok(!chat.includes("ref={bottom}"), "sin espaciador que deje el padding fuera");
   assert.match(chat, /observer\.observe\(el\)/, "observa cambios de altura del propio puerto (p. ej. al abrir/cerrar Tareas en móvil)");
 });
@@ -301,7 +287,7 @@ test("PromptBar parses trailing @ and / tokens and replaces them cleanly", () =>
 
 test("PromptBar uses tactile square controls, gliding menus, keyboard nav, and rainbow sweep", () => {
   const chat = source("chat.tsx");
-  assert.match(chat, /rounded-\[14px\] p-1\.5/, "usa el marco compacto rounded-[14px] p-1.5");
+  assert.match(chat, /rounded-\[18px\].*p-2/, "usa el marco apilado rounded-[18px] p-2");
   assert.match(chat, /rounded-\[8px\]/, "usa botones táctiles cuadrados rounded-[8px]");
   assert.match(chat, /parsePromptToken\(draft\)/, "abre menús @ y / al escribir en el textarea");
   assert.match(chat, /event\.key === "ArrowDown"/, "navega el menú con flechas");
