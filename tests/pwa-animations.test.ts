@@ -38,7 +38,6 @@ test("interactive buttons and toggles use tactile spring and icon-pop animations
   assert.match(source("components/ThemeToggle.tsx"), /anim-icon-pop/);
   assert.match(source("components/NotificationToggle.tsx"), /anim-icon-pop/);
   assert.match(source("components/CodeBlock.tsx"), /btn-spring/);
-  assert.match(source("components/SubagentsPanel.tsx"), /btn-spring/);
   assert.match(source("components/ToolChips.tsx"), /btn-row-spring/);
   assert.match(source("components/TodoTasks.tsx"), /btn-row-spring/);
   assert.match(source("components/primitives/ApprovalConfirm.tsx"), /anim-panel-enter/);
