@@ -60,6 +60,10 @@ interface ExtensionContextView {
       placeholder?: string,
       options?: { timeout?: number; signal?: AbortSignal }
     ) => Promise<string | undefined>;
+    custom?: <T>(
+      factory: (tui: unknown, theme: unknown, keybindings: unknown, done: (result: T) => void) => unknown,
+      options?: { blocked?: { kind?: string; message?: string }; [key: string]: unknown }
+    ) => Promise<T>;
   };
 }
 
@@ -245,9 +249,14 @@ export default function (pi: PiHost): void {
     title: string;
     resolve: (value: string | undefined) => void;
   } | null = null;
+  let pendingCustom: {
+    id: string;
+    resolve: (result: unknown) => void;
+  } | null = null;
   let confirmCount = 0;
   let selectCount = 0;
   let inputCount = 0;
+  let customCount = 0;
   let confirmBridgeTimer: ReturnType<typeof setInterval> | null = null;
   const patchedUi = new WeakSet<object>();
 
@@ -292,10 +301,119 @@ export default function (pi: PiHost): void {
     return undefined;
   };
 
+  const hasRemoteChannel = (): boolean => controlServer !== null || inboxClient !== null;
+
   const resolveInputAnswer = (text: string, title: string): string => {
     const trimmed = text.trim();
     const prefix = `${title}:`;
     return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length).trim() : trimmed;
+  };
+
+  const resolveChoiceCustomResult = (
+    text: string,
+    question: string,
+    options: ReadonlyArray<{ label: string; value: string }>,
+    allowCustomResponse: boolean
+  ): { value: string; label: string; index: number } | { customResponse: string } | null => {
+    const cleaned = resolveInputAnswer(text, question);
+    if (!cleaned) return null;
+    const exactLabelIdx = options.findIndex((opt) => opt.label === cleaned);
+    if (exactLabelIdx !== -1) {
+      const opt = options[exactLabelIdx];
+      return { value: opt.value, label: opt.label, index: exactLabelIdx + 1 };
+    }
+    const exactValueIdx = options.findIndex((opt) => opt.value === cleaned);
+    if (exactValueIdx !== -1) {
+      const opt = options[exactValueIdx];
+      return { value: opt.value, label: opt.label, index: exactValueIdx + 1 };
+    }
+    const lower = cleaned.toLowerCase();
+    const ciLabelIdx = options.findIndex((opt) => opt.label.toLowerCase() === lower);
+    if (ciLabelIdx !== -1) {
+      const opt = options[ciLabelIdx];
+      return { value: opt.value, label: opt.label, index: ciLabelIdx + 1 };
+    }
+    if (/^\d+$/.test(cleaned)) {
+      const idx = Number.parseInt(cleaned, 10) - 1;
+      if (idx >= 0 && idx < options.length) {
+        const opt = options[idx];
+        return { value: opt.value, label: opt.label, index: idx + 1 };
+      }
+    }
+    if (!allowCustomResponse) return null;
+    return { customResponse: cleaned };
+  };
+
+  const resolveQuestionCustomResult = (
+    text: string,
+    items: ReadonlyArray<{
+      question: string;
+      multiSelect: boolean;
+      options: ReadonlyArray<{ label: string; preview?: string }>;
+    }>
+  ): {
+    cancelled: false;
+    answers: Array<{
+      questionIndex: number;
+      question: string;
+      kind: "option" | "custom" | "multi";
+      answer: string | null;
+      selected?: string[];
+      preview?: string;
+    }>;
+  } => {
+    const lines = text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const answers = items.map((item, questionIndex) => {
+      const prefix = `${item.question}:`;
+      const prefixed = lines.find((line) => line.startsWith(prefix));
+      const rawValue =
+        prefixed !== undefined
+          ? prefixed.slice(prefix.length).trim()
+          : items.length === 1
+            ? resolveInputAnswer(text, item.question)
+            : (lines[questionIndex] ?? "");
+      if (item.multiSelect) {
+        const parts = rawValue
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+        const selected = parts.map((part) => {
+          const matched = item.options.find(
+            (opt) => opt.label === part || opt.label.toLowerCase() === part.toLowerCase()
+          );
+          return matched ? matched.label : part;
+        });
+        return {
+          questionIndex,
+          question: item.question,
+          kind: "multi" as const,
+          answer: selected.join(", "),
+          selected
+        };
+      }
+      const matched = item.options.find(
+        (opt) => opt.label === rawValue || opt.label.toLowerCase() === rawValue.toLowerCase()
+      );
+      if (matched) {
+        return {
+          questionIndex,
+          question: item.question,
+          kind: "option" as const,
+          answer: matched.label,
+          ...(matched.preview ? { preview: matched.preview } : {})
+        };
+      }
+      return {
+        questionIndex,
+        question: item.question,
+        kind: "custom" as const,
+        answer: rawValue
+      };
+    });
+    return { cancelled: false, answers };
   };
 
   // T7 wrapper: mismas definiciones ask_* que gentle-pi. En el registro de
@@ -314,7 +432,7 @@ export default function (pi: PiHost): void {
             );
           } catch {}
         },
-        hasPhoneChannel: () => controlServer !== null,
+        hasPhoneChannel: hasRemoteChannel,
         waitForPhoneAnswer: () =>
           new Promise<string>((resolve) => {
             pendingPhoneAnswer = resolve;
@@ -429,7 +547,8 @@ export default function (pi: PiHost): void {
     if (
       typeof ui.confirm !== "function" &&
       typeof ui.select !== "function" &&
-      typeof ui.input !== "function"
+      typeof ui.input !== "function" &&
+      typeof ui.custom !== "function"
     ) {
       return;
     }
@@ -438,7 +557,7 @@ export default function (pi: PiHost): void {
     if (typeof ui.confirm === "function") {
       const originalConfirm = ui.confirm.bind(ui);
       ui.confirm = async (title, message, options) => {
-        if (!controlServer) return originalConfirm(title, message, options);
+        if (!hasRemoteChannel()) return originalConfirm(title, message, options);
         const id = `confirm:${++confirmCount}`;
         const current = state.view().approvals.filter((approval) => approval.kind !== "confirm");
         current.push({
@@ -475,7 +594,7 @@ export default function (pi: PiHost): void {
     if (typeof ui.select === "function") {
       const originalSelect = ui.select.bind(ui);
       ui.select = async (title, options, dialogOptions) => {
-        if (!controlServer || pendingPhoneAnswer) return originalSelect(title, options, dialogOptions);
+        if (!hasRemoteChannel() || pendingPhoneAnswer) return originalSelect(title, options, dialogOptions);
         const id = `select:${++selectCount}`;
         const { summary, message } = splitPromptTitle(title);
         const current = state.view().approvals.filter((approval) => approval.kind !== "select");
@@ -532,7 +651,7 @@ export default function (pi: PiHost): void {
     if (typeof ui.input === "function") {
       const originalInput = ui.input.bind(ui);
       ui.input = async (title, placeholder, dialogOptions) => {
-        if (!controlServer || pendingPhoneAnswer) return originalInput(title, placeholder, dialogOptions);
+        if (!hasRemoteChannel() || pendingPhoneAnswer) return originalInput(title, placeholder, dialogOptions);
         const id = `input:${++inputCount}`;
         const { summary } = splitPromptTitle(title);
         const current = state.view().approvals.filter((approval) => approval.kind !== "input");
@@ -585,6 +704,34 @@ export default function (pi: PiHost): void {
         return answer;
       };
     }
+
+    if (typeof ui.custom === "function") {
+      const originalCustom = ui.custom.bind(ui);
+      ui.custom = async <T,>(
+        factory: (tui: unknown, theme: unknown, keybindings: unknown, done: (result: T) => void) => unknown,
+        customOptions?: { blocked?: { kind?: string; message?: string }; [key: string]: unknown }
+      ): Promise<T> => {
+        const isQuestionPrompt =
+          customOptions?.blocked?.kind === "question" || pendingToolQuestion !== null;
+        if (!hasRemoteChannel() || !isQuestionPrompt) {
+          return originalCustom<T>(factory, customOptions);
+        }
+        const id = `custom:${++customCount}`;
+        return originalCustom<T>((tui, theme, keybindings, done) => {
+          let settled = false;
+          const finish = (result: unknown) => {
+            if (settled) return;
+            settled = true;
+            if (pendingCustom?.id === id) pendingCustom = null;
+            done(result as T);
+          };
+          pendingCustom = { id, resolve: finish };
+          return factory(tui, theme, keybindings, finish as (result: T) => void);
+        }, customOptions).finally(() => {
+          if (pendingCustom?.id === id) pendingCustom = null;
+        });
+      };
+    }
   };
 
   pi.on("session_start", async (_event: unknown, ctx: ExtensionContextView) => {
@@ -635,6 +782,11 @@ export default function (pi: PiHost): void {
         if (pendingInput) {
           const pending = pendingInput;
           pendingInput = null;
+          pending.resolve(undefined);
+        }
+        if (pendingCustom) {
+          const pending = pendingCustom;
+          pendingCustom = null;
           pending.resolve(undefined);
         }
         if (pendingPhoneAnswer) {
@@ -718,6 +870,28 @@ export default function (pi: PiHost): void {
           pendingInput = null;
           pending.resolve(value);
           return true;
+        }
+        if (pendingCustom && pendingToolQuestion) {
+          if (pendingToolQuestion.toolName === "ask_user_choice" && pendingToolQuestion.choiceOptions) {
+            const resolved = resolveChoiceCustomResult(
+              text,
+              pendingToolQuestion.summary,
+              pendingToolQuestion.choiceOptions,
+              pendingToolQuestion.allowCustomResponse !== false
+            );
+            if (!resolved) return { ok: false, error: "invalid_choice_answer" };
+            const pending = pendingCustom;
+            pendingCustom = null;
+            pending.resolve(resolved);
+            return true;
+          }
+          if (pendingToolQuestion.toolName === "ask_user_question" && pendingToolQuestion.questionItems) {
+            const resolved = resolveQuestionCustomResult(text, pendingToolQuestion.questionItems);
+            const pending = pendingCustom;
+            pendingCustom = null;
+            pending.resolve(resolved);
+            return true;
+          }
         }
         if (typeof pi.events?.emit !== "function") {
           return { ok: false, error: "no_events_bus" };
@@ -911,6 +1085,13 @@ export default function (pi: PiHost): void {
     toolName: string;
     questions: ApprovalQuestionPayload[];
     summary: string;
+    choiceOptions?: Array<{ label: string; value: string }>;
+    allowCustomResponse?: boolean;
+    questionItems?: Array<{
+      question: string;
+      multiSelect: boolean;
+      options: Array<{ label: string; preview?: string }>;
+    }>;
   } | null = null;
 
   pi.on("provider_stream_event", (event: unknown) => {
@@ -951,36 +1132,67 @@ export default function (pi: PiHost): void {
 
     const args = ev?.args as Record<string, unknown> | undefined;
     if (toolName === "ask_user_choice" && args && typeof args.question === "string") {
-      const options = Array.isArray(args.options)
+      const choiceOptions = Array.isArray(args.options)
         ? (args.options as Array<Record<string, unknown>>)
-            .map((opt) => (typeof opt?.label === "string" ? opt.label : typeof opt?.description === "string" ? opt.description : String(opt?.value ?? "")))
-            .filter(Boolean)
+            .map((opt, idx) => {
+              const label =
+                typeof opt?.label === "string"
+                  ? opt.label
+                  : typeof opt?.description === "string"
+                    ? opt.description
+                    : String(opt?.value ?? "");
+              const value = typeof opt?.value === "string" ? opt.value : `choice-${idx + 1}`;
+              return label ? { label, value } : null;
+            })
+            .filter((entry): entry is { label: string; value: string } => entry !== null)
         : [];
       pendingToolQuestion = {
         toolName,
-        questions: [{ q: args.question, type: "radio", options }],
-        summary: args.question
+        questions: [{ q: args.question, type: "radio", options: choiceOptions.map((o) => o.label) }],
+        summary: args.question,
+        choiceOptions,
+        allowCustomResponse: args.allowCustomResponse !== false
       };
     } else if (toolName === "ask_user_question" && args && Array.isArray(args.questions)) {
       const questions: ApprovalQuestionPayload[] = [];
+      const questionItems: Array<{
+        question: string;
+        multiSelect: boolean;
+        options: Array<{ label: string; preview?: string }>;
+      }> = [];
       for (const q of args.questions as Array<Record<string, unknown>>) {
         if (!q || typeof q.question !== "string") continue;
-        const opts = Array.isArray(q.options)
+        const rawOpts = Array.isArray(q.options)
           ? (q.options as Array<Record<string, unknown>>)
-              .map((opt) => (typeof opt?.label === "string" ? opt.label : typeof opt?.description === "string" ? opt.description : ""))
-              .filter(Boolean)
+              .map((opt) => {
+                const label =
+                  typeof opt?.label === "string"
+                    ? opt.label
+                    : typeof opt?.description === "string"
+                      ? opt.description
+                      : "";
+                const preview = typeof opt?.preview === "string" ? opt.preview : undefined;
+                return label ? { label, ...(preview ? { preview } : {}) } : null;
+              })
+              .filter((entry): entry is { label: string; preview?: string } => entry !== null)
           : [];
         questions.push({
           q: q.question,
           type: q.multiSelect ? "check" : "radio",
-          options: opts
+          options: rawOpts.map((o) => o.label)
+        });
+        questionItems.push({
+          question: q.question,
+          multiSelect: Boolean(q.multiSelect),
+          options: rawOpts
         });
       }
       if (questions.length > 0) {
         pendingToolQuestion = {
           toolName,
           questions,
-          summary: questions[0].q
+          summary: questions[0].q,
+          questionItems
         };
       }
     }
