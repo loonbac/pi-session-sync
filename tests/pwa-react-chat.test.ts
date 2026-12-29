@@ -22,9 +22,33 @@ test("the chat view renders bubbles per role, not a session card", () => {
 
 test("thinking shows only when present, collapsed by default", () => {
   const chat = source("chat.tsx");
+  const thinking = source("components/primitives/ThinkingState.tsx");
   assert.match(chat, /thinking/, "el thinking se muestra");
   assert.match(chat, /ThinkingState/, "usa el componente ThinkingState para el rastro de pensamiento");
   assert.match(chat, /ThinkingState[\s\S]*?entry\.text\s*&&\s*entry\.text\.trim\(\)\.length\s*>\s*0/, "no genera un globo de texto vacío tras pensar si no hay texto");
+  assert.doesNotMatch(thinking, /minHeight:\s*working\s*\|\|\s*expanded\s*\?\s*176/, "ThinkingState no reserva 176px vacíos debajo de pensamientos cortos");
+});
+
+test("expanded tool output wraps cleanly and never truncates lines with ellipsis", () => {
+  const chat = source("chat.tsx");
+  const chips = source("components/ToolChips.tsx");
+  assert.doesNotMatch(chat, /line\.length > 200/, "toolToStep no recorta las líneas de salida a 200 caracteres");
+  assert.doesNotMatch(chips, /visibleDetail\.map\([\s\S]*?truncate/, "ToolChips no trunca con puntos suspensivos las líneas expandidas");
+  assert.match(chips, /whitespace-pre-wrap/, "ToolChips envuelve el texto completo de la salida");
+});
+
+test("note entries align left within the thread column instead of centered", () => {
+  const chat = source("chat.tsx");
+  assert.match(
+    chat,
+    /entry\.role === "note"[\s\S]{0,200}text-left/,
+    "las notas del sistema se alinean a la izquierda dentro de la columna centrada"
+  );
+  assert.doesNotMatch(
+    chat,
+    /entry\.role === "note"[\s\S]{0,200}text-center/,
+    "las notas del sistema no se centran al medio"
+  );
 });
 
 test("pending approvals stay visible inside the thread", () => {

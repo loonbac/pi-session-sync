@@ -223,9 +223,8 @@ function toolToStep(tool: { id: string; name: string; arguments: Record<string, 
     ? output
         .split("\n")
         .filter((line) => line.trim().length > 0)
-        .slice(0, 16)
         .map((line) => ({
-          text: line.length > 200 ? `${line.slice(0, 200)}…` : line,
+          text: line,
           ...(line.startsWith("+") ? { tone: "add" as const } : line.startsWith("-") ? { tone: "del" as const } : {})
         }))
     : tool.isError
@@ -1601,7 +1600,7 @@ export default function ChatView({
           ) : entry.role === "note" ? (
             <div
               key={entry.id}
-              className="anim-msg-enter min-w-0 max-w-full px-6 text-center text-[12px] leading-[1.4] text-ink-3"
+              className="anim-msg-enter min-w-0 max-w-full pr-0 text-left text-[12px] leading-[1.4] text-ink-3 sm:pr-8"
               style={enterStyle}
             >
               <MarkdownText text={entry.text} small />
