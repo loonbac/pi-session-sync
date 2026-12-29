@@ -172,6 +172,7 @@ test("the messages ride up with the composer, never hidden behind it", () => {
   assert.match(chat, /msgsRef/, "el puerto tiene su propio ref");
   assert.match(chat, /scrollTo\(\{\s*top:\s*msgsRef/, "nuevas entradas bajan el puerto");
   assert.match(chat, /isKeyboardVisible[\s\S]{0,300}scrollTop\s*=/, "al abrir el teclado baja al final exacto");
+  assert.match(chat, /\[isKeyboardVisible,\s*keyboardHeight\]/, "al cerrar el teclado reajusta y repinta el scrollTop en iOS Safari");
   assert.ok(!chat.includes("ref={bottom}"), "sin espaciador que deje el padding fuera");
   assert.match(chat, /observer\.observe\(el\)/, "observa cambios de altura del propio puerto (p. ej. al abrir/cerrar Tareas en móvil)");
 });

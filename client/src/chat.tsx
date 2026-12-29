@@ -581,11 +581,24 @@ export default function ChatView({
 
   // The padded end must be consumed by scrolling the port itself: scrolling
   // a spacer that precedes the padding leaves it below the fold forever.
+  // When the keyboard closes (keyboardHeight returns to 0), clamp and nudge
+  // scrollTop so iOS Safari repaints instead of leaving a keyboard-tall blank gap.
   useEffect(() => {
+    const el = msgsRef.current;
+    if (!el) return;
     if (isKeyboardVisible && msgsRef.current) {
       msgsRef.current.scrollTop = msgsRef.current.scrollHeight;
+      return;
     }
-  }, [isKeyboardVisible]);
+    const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (pinnedRef.current || el.scrollTop > maxScrollTop) {
+      el.scrollTop = Math.max(0, maxScrollTop - 1);
+      const frameId = requestAnimationFrame(() => {
+        el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+      });
+      return () => cancelAnimationFrame(frameId);
+    }
+  }, [isKeyboardVisible, keyboardHeight]);
 
   // The composer grows with the text up to a cap instead of scrolling one
   // row: reset, measure, clamp. Past the cap it scrolls inside (max-h-28).
