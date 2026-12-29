@@ -5,7 +5,7 @@ import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
 import { pruneEchoes, type LocalEcho } from "./lib/echo";
 import StreamingText, { MessageActions, textToTokens } from "./lib/streaming-text";
-import WorkIndicator from "./lib/work-indicator";
+import WorkIndicator, { resolveWorkIndicatorLabel } from "./lib/work-indicator";
 import ThemeToggle from "./components/ThemeToggle";
 import BotIcon from "./components/BotIcon";
 import ToolChips, { type ToolStep } from "./components/ToolChips";
@@ -692,18 +692,25 @@ export default function ChatView({
 
   const headerNote = headerState(activity, source, reachable);
   const working = workLabel(activity);
-  // Mientras ya hay texto del asistente saliendo, el indicador estorba: el
-  // revelado palabra por palabra ya está diciendo que trabaja.
-  const isWorking = working !== "" && !partialEntry?.text && !isStarting;
+  const hasActiveTodo = todos.some((task) => task.status === "in_progress");
+  const workIndicatorLabel = resolveWorkIndicatorLabel({
+    activity,
+    hasPartialText: Boolean(partialEntry?.text),
+    hasActiveTodo,
+    hasPendingApproval: Boolean(primaryApproval),
+    isReachable: isReachable && source !== "transcript"
+  });
+  const isWorking = workIndicatorLabel !== "";
   // Se puede detener mientras la sesión reporta trabajo, aunque ya esté
   // saliendo texto: por eso mira la actividad viva y no `isWorking`.
   const canStop = working !== "" && isReachable && !isStarting;
 
-  // Reafirma el fondo por frame mientras la respuesta llega o el indicador
-  // trabaja, solo si el usuario está al fondo.
+  // Reafirma el fondo por frame mientras la respuesta llega o el turno trabaja,
+  // solo si el usuario está al fondo.
   const hasPartial = Boolean(partialEntry);
+  const isActivelyStreaming = (working !== "" && !isStarting) || hasPartial;
   useEffect(() => {
-    if (!isWorking && !hasPartial) return;
+    if (!isActivelyStreaming) return;
     const el = msgsRef.current;
     let frameId: number;
     const loop = () => {
@@ -716,7 +723,7 @@ export default function ChatView({
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [isWorking, hasPartial]);
+  }, [isActivelyStreaming]);
 
   const stopDictation = useCallback(() => {
     const recognition = recognitionRef.current;
@@ -1623,7 +1630,7 @@ export default function ChatView({
           </div>
         ))}
         {isWorking && !(isStarting && renderedEntries.length === 0 && echoes.length === 0) && (
-          <WorkIndicator label={working} />
+          <WorkIndicator label={workIndicatorLabel} />
         )}
         </div>
       </div>
