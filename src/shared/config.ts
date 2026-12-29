@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 
 export type CloudflareAccessConfig =
@@ -9,6 +9,12 @@ export type CloudflareAccessConfig =
 export interface SyncConfig {
   serverHost: string;
   serverPort: number;
+  /** Base URL used by the Pi extension to reach the sync hub (PI_SYNC_URL or http://serverHost:serverPort). */
+  clientBaseUrl: string;
+  /** Human-readable host name published by this machine (PI_SYNC_HOST_LABEL or os.hostname()). */
+  hostLabel: string;
+  /** True when the extension should open an outbound SSE /inbox stream to the hub. */
+  inboxEnabled: boolean;
   /** Device token callers must present; empty means the daemon must not serve. */
   deviceToken: string;
   hasToken: boolean;
@@ -79,6 +85,32 @@ function positiveMs(value: string | undefined, fallback: number): number {
   return Math.floor(parsed);
 }
 
+function resolveClientBaseUrl(rawUrl: string | undefined, serverHost: string, serverPort: number): {
+  baseUrl: string;
+  isRemote: boolean;
+} {
+  const trimmed = rawUrl?.trim();
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        const host = parsed.hostname.toLowerCase();
+        const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+        return {
+          baseUrl: trimmed.replace(/\/+$/, ""),
+          isRemote: !isLoopback
+        };
+      }
+    } catch {
+      // Malformed PI_SYNC_URL falls back to host:port.
+    }
+  }
+  return {
+    baseUrl: `http://${serverHost}:${serverPort}`,
+    isRemote: false
+  };
+}
+
 /**
  * The daemon's configuration, from the environment with safe defaults.
  *
@@ -92,9 +124,17 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
   const stateDir =
     env.PI_SYNC_STATE_DIR?.trim() ||
     join(env.XDG_STATE_HOME?.trim() || join(homedir(), ".local", "state"), "pi-session-sync");
+  const serverHost = env.PI_SYNC_HOST?.trim() || "127.0.0.1";
+  const serverPort = port(env.PI_SYNC_PORT?.trim());
+  const client = resolveClientBaseUrl(env.PI_SYNC_URL, serverHost, serverPort);
+  const hostLabel = env.PI_SYNC_HOST_LABEL?.trim() || hostname();
+  const inboxEnabled = env.PI_SYNC_INBOX?.trim() === "1" || client.isRemote;
   return {
-    serverHost: env.PI_SYNC_HOST?.trim() || "127.0.0.1",
-    serverPort: port(env.PI_SYNC_PORT?.trim()),
+    serverHost,
+    serverPort,
+    clientBaseUrl: client.baseUrl,
+    hostLabel,
+    inboxEnabled,
     deviceToken,
     hasToken: deviceToken.length > 0,
     cloudflareAccess: resolveCloudflareAccess(env.PI_SYNC_CF_ACCESS_TEAM, env.PI_SYNC_CF_ACCESS_AUD),

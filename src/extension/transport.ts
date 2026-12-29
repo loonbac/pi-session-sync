@@ -6,9 +6,8 @@ import type { SessionPublish } from "../shared/types.js";
 
 const PUBLISH_TIMEOUT_MS = 2_000;
 
-function baseUrl(): string {
-  const config = resolveSyncConfig();
-  return `http://${config.serverHost}:${config.serverPort}`;
+export function syncBaseUrl(): string {
+  return resolveSyncConfig().clientBaseUrl;
 }
 
 /**
@@ -20,7 +19,7 @@ function tokenFilePath(): string {
   return process.env.PI_SYNC_TOKEN_FILE?.trim() || join(homedir(), ".config", "pi-sync", "token");
 }
 
-async function authHeaders(): Promise<Record<string, string>> {
+export async function syncAuthHeaders(): Promise<Record<string, string>> {
   const config = resolveSyncConfig();
   if (config.hasToken) return { Authorization: `Bearer ${config.deviceToken}` };
   try {
@@ -33,10 +32,45 @@ async function authHeaders(): Promise<Record<string, string>> {
   return {};
 }
 
-async function post(path: string, body: unknown): Promise<void> {
-  const response = await fetch(`${baseUrl()}${path}`, {
+export async function getJson<T>(path: string, timeoutMs = PUBLISH_TIMEOUT_MS): Promise<T> {
+  const response = await fetch(`${syncBaseUrl()}${path}`, {
+    method: "GET",
+    headers: { ...(await syncAuthHeaders()) },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) {
+    throw new Error(`Sync GET ${path} failed: ${response.status} ${response.statusText}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function postJson<T = unknown>(
+  path: string,
+  body: unknown,
+  timeoutMs = PUBLISH_TIMEOUT_MS
+): Promise<{ status: number; data: T | null }> {
+  const response = await fetch(`${syncBaseUrl()}${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(await authHeaders()) },
+    headers: { "content-type": "application/json", ...(await syncAuthHeaders()) },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const text = await response.text();
+  let data: T | null = null;
+  if (text.trim().length > 0) {
+    try {
+      data = JSON.parse(text) as T;
+    } catch {
+      data = null;
+    }
+  }
+  return { status: response.status, data };
+}
+
+async function post(path: string, body: unknown): Promise<void> {
+  const response = await fetch(`${syncBaseUrl()}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(await syncAuthHeaders()) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS)
   });

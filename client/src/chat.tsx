@@ -235,6 +235,7 @@ export default function ChatView({
   source,
   reachable,
   isSubagent = false,
+  hostBadge,
   thinkingLevel,
   subagentsCount = 0,
   onToggleSubagents,
@@ -258,6 +259,7 @@ export default function ChatView({
   source?: "published" | "attached" | "transcript";
   reachable?: boolean;
   isSubagent?: boolean;
+  hostBadge?: string;
   thinkingLevel?: string;
   subagentsCount?: number;
   onToggleSubagents?: () => void;
@@ -1342,6 +1344,7 @@ export default function ChatView({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-[16px] font-medium text-ink">{name || sessionId}</h2>
             {isSubagent && <span className="roam-subagent-badge">Subagente</span>}
+            {hostBadge && <span className="roam-host-badge">{hostBadge}</span>}
           </div>
           {isSubagent ? (
             <p className="truncate text-[12.5px] text-ink-3">

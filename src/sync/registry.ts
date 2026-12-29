@@ -16,6 +16,8 @@ export interface SessionRegistry {
   controlEndpoint(sessionId: string): string | null;
   /** The session's working directory while live, or null when unknown. */
   cwdOf(sessionId: string): string | null;
+  /** The host where this session is running while live, or null when unknown. */
+  hostOf(sessionId: string): string | null;
   /** Drop expired sessions and their live partials. */
   prune(): void;
   retire(sessionId: string): void;
@@ -83,6 +85,9 @@ export function createSessionRegistry(options: SessionRegistryOptions = {}): Ses
     },
     cwdOf(sessionId: string): string | null {
       return getLiveSession(sessionId)?.cwd ?? null;
+    },
+    hostOf(sessionId: string): string | null {
+      return getLiveSession(sessionId)?.host ?? null;
     },
     prune,
     retire(sessionId: string): void {
