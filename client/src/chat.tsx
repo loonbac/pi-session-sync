@@ -581,20 +581,41 @@ export default function ChatView({
     };
   }, []);
 
-  // Expanding a Pensamiento (or any other row) changes the content height
-  // without changing the entries array: keep the view pinned to the bottom
-  // while the reader was already at the bottom.
+  // Expanding a Pensamiento, or opening/closing the mobile Tareas drawer,
+  // changes either the content height or the scroll port's own clientHeight:
+  // keep the view pinned while at the bottom, and clamp + nudge scrollTop
+  // when the port grows taller so iOS Safari repaints instead of leaving a
+  // blank gap below the last message.
   useEffect(() => {
     const el = msgsRef.current;
     const content = contentRef.current;
     if (!el || !content || typeof ResizeObserver === "undefined") return;
+    let prevClientHeight = el.clientHeight;
+    let frameId: number | null = null;
     const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) {
-        el.scrollTop = el.scrollHeight;
+      const nextClientHeight = el.clientHeight;
+      const grew = nextClientHeight > prevClientHeight;
+      prevClientHeight = nextClientHeight;
+      const maxScrollTop = Math.max(0, el.scrollHeight - nextClientHeight);
+      if (pinnedRef.current || el.scrollTop > maxScrollTop) {
+        if (grew && maxScrollTop > 0) {
+          el.scrollTop = Math.max(0, maxScrollTop - 1);
+          if (frameId !== null) cancelAnimationFrame(frameId);
+          frameId = requestAnimationFrame(() => {
+            frameId = null;
+            el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+          });
+        } else {
+          el.scrollTop = maxScrollTop;
+        }
       }
     });
     observer.observe(content);
-    return () => observer.disconnect();
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (frameId !== null) cancelAnimationFrame(frameId);
+    };
   }, []);
 
   // The padded end must be consumed by scrolling the port itself: scrolling
