@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -78,6 +78,25 @@ test("resolveSyncConfig supports PI_SYNC_URL, PI_SYNC_HOST_LABEL, and inboxEnabl
     PI_SYNC_INBOX: "1"
   });
   assert.equal(forcedInbox.inboxEnabled, true);
+
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-url-file-"));
+  try {
+    const urlFile = join(dir, "url");
+    writeFileSync(urlFile, "http://100.64.0.10:42771/\n", "utf8");
+    const fromFile = resolveSyncConfig({ PI_SYNC_TOKEN: "t", PI_SYNC_URL_FILE: urlFile });
+    assert.equal(fromFile.clientBaseUrl, "http://100.64.0.10:42771");
+    assert.equal(fromFile.inboxEnabled, true);
+
+    const overriddenByHost = resolveSyncConfig({
+      PI_SYNC_TOKEN: "t",
+      PI_SYNC_HOST: "127.0.0.1",
+      PI_SYNC_URL_FILE: urlFile
+    });
+    assert.equal(overriddenByHost.clientBaseUrl, "http://127.0.0.1:42771");
+    assert.equal(overriddenByHost.inboxEnabled, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("POST /publish preserves host and GET /sessions exposes host and daemonHost", async () => {
