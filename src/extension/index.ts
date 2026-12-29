@@ -7,10 +7,11 @@ import {
   type CommandLikeView,
   type ModelLikeView
 } from "./state.js";
-import { publishSession, retireSession } from "./transport.js";
+import { publishSession, retireSession, syncAuthHeaders, syncBaseUrl } from "./transport.js";
 import { startControlServer, type ControlServer } from "./control-server.js";
+import { startInboxClient, type InboxClient } from "./inbox-client.js";
 import { createAskTools, type AskToolDefinition } from "./ask-wrapper.js";
-import type { ApprovalQuestionPayload, SessionApproval } from "../shared/types.js";
+import type { ApprovalQuestionPayload, ControlCommand, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
 const BLOCKED_CHANNELS: Record<string, SessionApproval["kind"]> = {
@@ -226,6 +227,7 @@ export default function (pi: PiHost): void {
   let agentActive = false;
   let activeTools = 0;
   let controlServer: ControlServer | null = null;
+  let inboxClient: InboxClient | null = null;
   let latestCtx: ExtensionContextView | null = null;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
   let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
@@ -605,143 +607,172 @@ export default function (pi: PiHost): void {
       controlServer.stop();
       controlServer = null;
     }
+    if (inboxClient) {
+      inboxClient.stop();
+      inboxClient = null;
+    }
+
+    const handleControlCommand = async (
+      command: ControlCommand,
+      model?: { provider: string; id: string },
+      image?: { mediaType: string; data: string; text?: string },
+      text?: string
+    ): Promise<boolean | { ok: false; error: string }> => {
+      if (command === "abort") {
+        if (pendingConfirm) {
+          const pending = pendingConfirm;
+          pendingConfirm = null;
+          pending.resolve(false);
+        }
+        if (pendingSelect) {
+          const pending = pendingSelect;
+          pendingSelect = null;
+          pending.resolve(undefined);
+        }
+        if (pendingInput) {
+          const pending = pendingInput;
+          pendingInput = null;
+          pending.resolve(undefined);
+        }
+        if (pendingPhoneAnswer) {
+          const resolve = pendingPhoneAnswer;
+          pendingPhoneAnswer = null;
+          resolve("");
+        }
+        if (typeof latestCtx?.abort === "function") {
+          await latestCtx.abort();
+          return true;
+        }
+        return { ok: false, error: "no_abort_handler" };
+      }
+      if (command === "set-model") {
+        if (!model) return { ok: false, error: "invalid_frame" };
+        const ctx = latestCtx;
+        const resolved =
+          ctx?.scopedModels?.find(
+            (entry) => entry.model.provider === model.provider && entry.model.id === model.id
+          )?.model ??
+          ctx?.modelRegistry?.find?.(model.provider, model.id) ??
+          ctx?.modelRegistry?.getAll?.().find(
+            (candidate) => candidate.provider === model.provider && candidate.id === model.id
+          );
+        if (!resolved) return { ok: false, error: "model_not_found" };
+        if (typeof pi.setModel !== "function") {
+          return { ok: false, error: "no_setmodel_handler" };
+        }
+        const applied = await pi.setModel(resolved);
+        if (!applied) return { ok: false, error: "model_unavailable" };
+        state.update({ provider: model.provider, model: model.id });
+        void publishCurrent({ force: true });
+        return true;
+      }
+      if (command === "send-image") {
+        if (!image) return { ok: false, error: "invalid_frame" };
+        if (typeof pi.sendUserMessage !== "function") {
+          return { ok: false, error: "no_send_handler" };
+        }
+        const caption =
+          typeof image.text === "string" && image.text.trim().length > 0
+            ? image.text
+            : "Imagen adjunta desde el teléfono";
+        await pi.sendUserMessage(
+          [
+            { type: "text", text: caption },
+            { type: "image", data: image.data, mimeType: image.mediaType }
+          ],
+          { deliverAs: "followUp" }
+        );
+        return true;
+      }
+      if (command === "send") {
+        if (!text) return { ok: false, error: "invalid_frame" };
+        if (typeof pi.sendUserMessage !== "function") {
+          return { ok: false, error: "no_send_handler" };
+        }
+        await pi.sendUserMessage([{ type: "text", text }], { deliverAs: "followUp" });
+        return true;
+      }
+      if (command === "answer") {
+        if (!text) return { ok: false, error: "invalid_frame" };
+        if (pendingConfirm) {
+          const normalized = text.trim().toLowerCase();
+          const granted = ["yes", "y", "si", "sí", "allow", "approve", "aprobar", "permitir"].includes(normalized);
+          const pending = pendingConfirm;
+          pendingConfirm = null;
+          pending.resolve(granted);
+          return true;
+        }
+        if (pendingSelect) {
+          const chosen = resolveSelectAnswer(text, pendingSelect.title, pendingSelect.options);
+          const pending = pendingSelect;
+          pendingSelect = null;
+          pending.resolve(chosen);
+          return true;
+        }
+        if (pendingInput) {
+          const value = resolveInputAnswer(text, pendingInput.title);
+          const pending = pendingInput;
+          pendingInput = null;
+          pending.resolve(value);
+          return true;
+        }
+        if (typeof pi.events?.emit !== "function") {
+          return { ok: false, error: "no_events_bus" };
+        }
+        pi.events.emit("gentle-pi:external-answer", { text });
+        if (pendingPhoneAnswer) {
+          const resolve = pendingPhoneAnswer;
+          pendingPhoneAnswer = null;
+          resolve(text);
+        }
+        return true;
+      }
+      if (command === "compact") {
+        if (typeof latestCtx?.compact !== "function") {
+          return { ok: false, error: "no_compact_handler" };
+        }
+        latestCtx.compact();
+        return true;
+      }
+      if (command === "reload") {
+        if (typeof latestCtx?.reload !== "function") {
+          return { ok: false, error: "no_reload_handler" };
+        }
+        await latestCtx.reload();
+        return true;
+      }
+      return { ok: false, error: "invalid_frame" };
+    };
+
     try {
       controlServer = await startControlServer({
         sessionId,
-        onCommand: async (command, model, image, text) => {
-          if (command === "abort") {
-            if (pendingConfirm) {
-              const pending = pendingConfirm;
-              pendingConfirm = null;
-              pending.resolve(false);
-            }
-            if (pendingSelect) {
-              const pending = pendingSelect;
-              pendingSelect = null;
-              pending.resolve(undefined);
-            }
-            if (pendingInput) {
-              const pending = pendingInput;
-              pendingInput = null;
-              pending.resolve(undefined);
-            }
-            if (pendingPhoneAnswer) {
-              const resolve = pendingPhoneAnswer;
-              pendingPhoneAnswer = null;
-              resolve("");
-            }
-            if (typeof latestCtx?.abort === "function") {
-              await latestCtx.abort();
-              return true;
-            }
-            return { ok: false, error: "no_abort_handler" };
-          }
-          if (command === "set-model") {
-            if (!model) return { ok: false, error: "invalid_frame" };
-            const ctx = latestCtx;
-            const resolved =
-              ctx?.scopedModels?.find(
-                (entry) => entry.model.provider === model.provider && entry.model.id === model.id
-              )?.model ??
-              ctx?.modelRegistry?.find?.(model.provider, model.id) ??
-              ctx?.modelRegistry?.getAll?.().find(
-                (candidate) => candidate.provider === model.provider && candidate.id === model.id
-              );
-            if (!resolved) return { ok: false, error: "model_not_found" };
-            if (typeof pi.setModel !== "function") {
-              return { ok: false, error: "no_setmodel_handler" };
-            }
-            const applied = await pi.setModel(resolved);
-            if (!applied) return { ok: false, error: "model_unavailable" };
-            state.update({ provider: model.provider, model: model.id });
-            void publishCurrent({ force: true });
-            return true;
-          }
-          if (command === "send-image") {
-            if (!image) return { ok: false, error: "invalid_frame" };
-            if (typeof pi.sendUserMessage !== "function") {
-              return { ok: false, error: "no_send_handler" };
-            }
-            const text =
-              typeof image.text === "string" && image.text.trim().length > 0
-                ? image.text
-                : "Imagen adjunta desde el teléfono";
-            await pi.sendUserMessage(
-              [
-                { type: "text", text },
-                { type: "image", data: image.data, mimeType: image.mediaType }
-              ],
-              { deliverAs: "followUp" }
-            );
-            return true;
-          }
-          if (command === "send") {
-            if (!text) return { ok: false, error: "invalid_frame" };
-            if (typeof pi.sendUserMessage !== "function") {
-              return { ok: false, error: "no_send_handler" };
-            }
-            // El texto que la PWA manda por el daemon llega como un turno del
-            // usuario, en cola (followUp): no interrumpe un turno en curso.
-            await pi.sendUserMessage([{ type: "text", text }], { deliverAs: "followUp" });
-            return true;
-          }
-          if (command === "answer") {
-            if (!text) return { ok: false, error: "invalid_frame" };
-            if (pendingConfirm) {
-              const normalized = text.trim().toLowerCase();
-              const granted = ["yes", "y", "si", "sí", "allow", "approve", "aprobar", "permitir"].includes(normalized);
-              const pending = pendingConfirm;
-              pendingConfirm = null;
-              pending.resolve(granted);
-              return true;
-            }
-            if (pendingSelect) {
-              const chosen = resolveSelectAnswer(text, pendingSelect.title, pendingSelect.options);
-              const pending = pendingSelect;
-              pendingSelect = null;
-              pending.resolve(chosen);
-              return true;
-            }
-            if (pendingInput) {
-              const value = resolveInputAnswer(text, pendingInput.title);
-              const pending = pendingInput;
-              pendingInput = null;
-              pending.resolve(value);
-              return true;
-            }
-            if (typeof pi.events?.emit !== "function") {
-              return { ok: false, error: "no_events_bus" };
-            }
-            // La sesión destinataria es esta misma: quien escuche en el bus
-            // (la tool bloqueada de gentle-pi, cuando exponga el hook de
-            // respuesta externa) resuelve su prompt pendiente con este texto.
-            pi.events.emit("gentle-pi:external-answer", { text });
-            if (pendingPhoneAnswer) {
-              const resolve = pendingPhoneAnswer;
-              pendingPhoneAnswer = null;
-              resolve(text);
-            }
-            return true;
-          }
-          if (command === "compact") {
-            if (typeof latestCtx?.compact !== "function") {
-              return { ok: false, error: "no_compact_handler" };
-            }
-            latestCtx.compact();
-            return true;
-          }
-          if (command === "reload") {
-            if (typeof latestCtx?.reload !== "function") {
-              return { ok: false, error: "no_reload_handler" };
-            }
-            await latestCtx.reload();
-            return true;
-          }
-          return { ok: false, error: "invalid_frame" };
-        }
+        onCommand: handleControlCommand
       });
     } catch {
       // Control server failure must never crash Pi
+    }
+
+    const syncConfig = resolveSyncConfig();
+    if (syncConfig.inboxEnabled) {
+      inboxClient = startInboxClient({
+        sessionId,
+        baseUrl: syncBaseUrl(),
+        authHeaders: syncAuthHeaders,
+        onCommand: async (frame) => {
+          const outcome = await handleControlCommand(frame.command, frame.model, frame.image, frame.text);
+          if (outcome === true) {
+            return { version: 1, kind: "control-result", id: frame.id, ok: true };
+          }
+          return {
+            version: 1,
+            kind: "control-result",
+            id: frame.id,
+            ok: false,
+            error: typeof outcome === "object" ? outcome.error : "rejected"
+          };
+        }
+      });
     }
 
     const sessionModels = collectSessionModels(ctx);
@@ -778,6 +809,7 @@ export default function (pi: PiHost): void {
       startedAt: Math.floor(Date.now() / 1000),
       lastPromptAtMs: Date.now(),
       approvals: [],
+      host: syncConfig.hostLabel,
       ...(sessionModels ? { models: sessionModels } : {}),
       ...(sessionCommands ? { commands: sessionCommands } : {}),
       ...(askWrapper !== undefined ? { askWrapper } : {}),
@@ -957,6 +989,10 @@ export default function (pi: PiHost): void {
     if (controlServer) {
       controlServer.stop();
       controlServer = null;
+    }
+    if (inboxClient) {
+      inboxClient.stop();
+      inboxClient = null;
     }
     if (!sessionId) return;
     try {

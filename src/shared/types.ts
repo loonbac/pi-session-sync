@@ -11,6 +11,12 @@ export type SessionSource = "published" | "attached" | "transcript";
 
 export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer" | "send";
 
+export interface InboxSender {
+  sessionId: string;
+  name?: string;
+  host?: string;
+}
+
 export interface ControlRequestFrame {
   version: 1;
   kind: "control";
@@ -20,8 +26,10 @@ export interface ControlRequestFrame {
   model?: { provider: string; id: string };
   /** Only for send-image: base64 image plus an optional caption. */
   image?: { mediaType: string; data: string; text?: string };
-  /** Only for answer: the phone's response to the session's pending prompt. */
+  /** Only for answer/send: the text payload to deliver to the session. */
   text?: string;
+  /** Optional peer sender attribution when delivered via cross-host /send. */
+  sender?: InboxSender;
 }
 
 /** One slash command the session itself offers (extension/prompt/skill), as published to the PWA. */
@@ -102,6 +110,8 @@ export interface SessionPublish {
   parentSessionId?: string;
   /** Latest thinking/effort level (e.g. "low", "medium", "high", "max"). */
   thinkingLevel?: string;
+  /** Hostname where this Pi session is running (e.g. "vps-hostbrr", "nixos-pc"). */
+  host?: string;
 }
 
 export interface SessionSnapshot extends SessionPublish {
@@ -145,6 +155,8 @@ export interface SessionAggregate {
   sessions: SessionSnapshot[];
   /** Live subagents across this machine, counted from their task records. */
   subagents: number;
+  /** Hostname of the sync hub serving this aggregate. */
+  daemonHost?: string;
 }
 
 export interface PushSubscriptionKeys {

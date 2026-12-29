@@ -1,13 +1,24 @@
 import http from "node:http";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "./thread.js";
-import type { PluginUpdateState, QuotaSnapshot, SessionPublish, SubagentSummary } from "../shared/types.js";
+import type {
+  ControlCommand,
+  ControlRequestFrame,
+  ControlResponseFrame,
+  InboxSender,
+  PluginUpdateState,
+  QuotaSnapshot,
+  SessionPublish,
+  SubagentSummary
+} from "../shared/types.js";
+import { resolveSyncConfig } from "../shared/config.js";
 import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
+import { createSessionInbox, InboxDispatchError } from "./inbox.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
 import { SessionManagerError, type SessionManager } from "./session-manager.js";
@@ -70,6 +81,8 @@ export interface SyncServerOptions {
   quotaTracker?: QuotaTracker;
   /** Optional periodic Pi plugin updater for `/plugins/*`, SSE `event: plugins`, and `/sessions/start` guard. */
   pluginUpdater?: PluginUpdater;
+  /** Hostname label reported by this hub (`daemonHost` in `/sessions`). Defaults to `resolveSyncConfig().hostLabel`. */
+  daemonHost?: string;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -233,6 +246,9 @@ function parsePublish(value: unknown): SessionPublish | null {
   }
   if (typeof value.thinkingLevel === "string" && value.thinkingLevel.trim().length > 0 && value.thinkingLevel.length <= 32) {
     clean.thinkingLevel = value.thinkingLevel.trim();
+  }
+  if (typeof value.host === "string" && value.host.trim().length > 0 && value.host.trim().length <= 128) {
+    clean.host = value.host.trim();
   }
   if (control) clean.control = control;
   if (livePartial !== undefined) {
@@ -444,6 +460,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const effectiveSessionsDir =
     options.sessionsDir ?? (process.env.PI_SYNC_SESSIONS_DIR?.trim() || defaultSessionsDir);
   const fsRoot = options.fsRoot ?? homedir();
+  const daemonHost = options.daemonHost?.trim() || resolveSyncConfig().hostLabel;
+  let scheduleBroadcastRef: (() => void) | null = null;
+  const sessionInbox = createSessionInbox({
+    onChange: () => scheduleBroadcastRef?.()
+  });
 
   // SSE clients: the aggregate is computed once per change and pushed to every
   // open stream, so the PWA no longer polls /sessions every 5 seconds.
@@ -516,6 +537,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const managedIds = new Set(options.sessionManager?.list().map((item) => item.sessionId) ?? []);
     const rawSessions = registry.aggregate().sessions.map((session) => ({
       ...session,
+      ...(sessionInbox.has(session.sessionId) ? { reachable: true } : {}),
       managed: session.isSubagent ? false : managedIds.has(session.sessionId)
     }));
     const liveParents = rawSessions.filter((s) => !s.isSubagent);
@@ -555,7 +577,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         ...(thinkingLevel ? { thinkingLevel } : {})
       };
     });
-    return JSON.stringify({ sessions, subagents: subagentCount() });
+    return JSON.stringify({ sessions, subagents: subagentCount(), daemonHost });
   };
 
   const broadcastSessions = (force = false): void => {
@@ -586,6 +608,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       broadcastSessions(true);
     });
   };
+  scheduleBroadcastRef = scheduleBroadcast;
 
   const ensureBroadcastTimer = (): void => {
     if (broadcastTimer) return;
@@ -621,6 +644,59 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     res: http.ServerResponse,
     path: string
   ): void => {
+    if (path === "/inbox") {
+      if (req.method !== "GET") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
+      const parsedInboxUrl = new URL(req.url ?? "/inbox", "http://127.0.0.1");
+      const targetSessionId = parsedInboxUrl.searchParams.get("sessionId")?.trim() ?? "";
+      if (!SESSION_ID_PATTERN.test(targetSessionId)) {
+        res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_session_id" }));
+        return;
+      }
+      sessionInbox.attach(targetSessionId, req, res);
+      return;
+    }
+
+    if (path === "/inbox/ack") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (
+            !isRecord(value) ||
+            value.version !== 1 ||
+            value.kind !== "control-result" ||
+            typeof value.id !== "string" ||
+            value.id.length === 0 ||
+            typeof value.ok !== "boolean"
+          ) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const frame: ControlResponseFrame = {
+            version: 1,
+            kind: "control-result",
+            id: value.id,
+            ok: value.ok,
+            ...(typeof value.error === "string" ? { error: value.error } : {})
+          };
+          sessionInbox.ack(frame);
+          res.writeHead(204).end();
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+        }
+      );
+      return;
+    }
+
     if (path === "/events") {
       if (req.method !== "GET") {
         res.writeHead(405).end("Method Not Allowed");
@@ -1279,6 +1355,65 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
+    const isRemoteSession = (targetId: string): boolean => {
+      const host = registry.hostOf(targetId);
+      return Boolean(host && host !== daemonHost);
+    };
+
+    const respondControlError = (error: unknown): void => {
+      if (error instanceof InboxDispatchError) {
+        const status =
+          error.code === "timeout" ? 504
+          : error.code === "not_connected" ? 503
+          : 502;
+        const code = error.code === "not_connected" ? "session_offline" : error.code;
+        res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+        return;
+      }
+      const code = error instanceof ControlError ? error.code : "io_error";
+      const status =
+        code === "timeout" ? 504
+        : code === "no_socket" ? 503
+        : 502;
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
+    };
+
+    const dispatchControl = async (
+      targetId: string,
+      command: ControlCommand,
+      extras: {
+        model?: { provider: string; id: string };
+        image?: { mediaType: string; data: string; text?: string };
+        text?: string;
+        sender?: InboxSender;
+      } = {}
+    ): Promise<{ id: string }> => {
+      const remote = isRemoteSession(targetId);
+      const endpoint = registry.controlEndpoint(targetId);
+      if (sessionInbox.has(targetId) && (remote || !endpoint)) {
+        const frame: ControlRequestFrame = {
+          version: 1,
+          kind: "control",
+          id: randomUUID(),
+          command,
+          ...(extras.model ? { model: extras.model } : {}),
+          ...(extras.image ? { image: extras.image } : {}),
+          ...(extras.text !== undefined ? { text: extras.text } : {}),
+          ...(extras.sender ? { sender: extras.sender } : {})
+        };
+        await sessionInbox.dispatch(targetId, frame);
+        return { id: frame.id };
+      }
+      if (remote) {
+        throw new InboxDispatchError("not_connected", "session_offline");
+      }
+      if (!endpoint) {
+        throw new ControlError("no_socket", "no-control-channel");
+      }
+      const result = await forwardControl(endpoint, command, extras);
+      return { id: result.id };
+    };
+
     if (path === "/send") {
       readBody(req).then(
         (text) => {
@@ -1293,16 +1428,35 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(400).end("Bad Request");
             return;
           }
-          // The daemon delivers as itself: the receiving session sees
-          // senderSessionId "pi-sync-daemon" and answers accept/reject the
-          // same way it answers another session. Its consent gate lives in
-          // the sender's tool, not on the wire, so this endpoint IS the gate:
-          // no token, no delivery.
-          // S2: sin registro de presencia, la sesión gestionada por este
-          // daemon sigue alcanzable por su propio socket de control — el
-          // texto viaja como el comando `send` de la extensión.
           const target = value.sessionId;
           const message = value.message;
+          const sender: InboxSender | undefined =
+            typeof value.senderSessionId === "string" && value.senderSessionId.trim().length > 0
+              ? {
+                  sessionId: value.senderSessionId.trim(),
+                  ...(typeof value.senderName === "string" && value.senderName.trim().length > 0
+                    ? { name: value.senderName.trim() }
+                    : {}),
+                  ...(typeof value.senderHost === "string" && value.senderHost.trim().length > 0
+                    ? { host: value.senderHost.trim() }
+                    : {})
+                }
+              : undefined;
+
+          if (isRemoteSession(target)) {
+            if (message.trim().length === 0) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "empty" }));
+              return;
+            }
+            dispatchControl(target, "send", { text: message, ...(sender ? { sender } : {}) }).then(
+              (result) => {
+                res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
+              },
+              respondControlError
+            );
+            return;
+          }
+
           forwardMessage({
             ...(effectivePresenceDir !== undefined ? { presenceDir: effectivePresenceDir } : {}),
             sessionId: target,
@@ -1314,24 +1468,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             (error: unknown) => {
               const code = error instanceof ForwardError ? error.code : "io_error";
               const endpoint = registry.controlEndpoint(target);
-              // Only retry via control.endpoint for strictly pre-connect
+              // Only retry via control.endpoint/inbox for strictly pre-connect
               // failures (zero bytes sent to presence). Post-connect errors
               // (ack_timeout, invalid_ack, io_error) may already have delivered
               // the message and must not duplicate-send.
               const canFallbackToControl = code === "not_found" || code === "connect_timeout";
-              if (canFallbackToControl && endpoint) {
-                forwardControl(endpoint, "send", { text: message }).then(
+              if (canFallbackToControl && (endpoint || sessionInbox.has(target))) {
+                dispatchControl(target, "send", { text: message, ...(sender ? { sender } : {}) }).then(
                   (result) => {
                     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
                   },
-                  (controlError: unknown) => {
-                    const controlCode = controlError instanceof ControlError ? controlError.code : "io_error";
-                    const status =
-                      controlCode === "timeout" ? 504
-                      : controlCode === "no_socket" ? 503
-                      : 502;
-                    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: controlCode }));
-                  }
+                  respondControlError
                 );
                 return;
               }
@@ -1368,30 +1515,19 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             return;
           }
           const wanted = value.sessionId;
-          // Tres desenlaces distintos, y cada uno dice la verdad: la sesión no
-          // existe, existe pero no tiene canal (todavía no recargó su extensión),
-          // o el canal contestó.
           if (!registry.has(wanted)) {
             res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
             return;
           }
-          const endpoint = registry.controlEndpoint(wanted);
-          if (!endpoint) {
+          if (!isRemoteSession(wanted) && !registry.controlEndpoint(wanted) && !sessionInbox.has(wanted)) {
             res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
             return;
           }
-          forwardControl(endpoint, "abort").then(
+          dispatchControl(wanted, "abort").then(
             () => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
             },
-            (error: unknown) => {
-              const code = error instanceof ControlError ? error.code : "io_error";
-              const status =
-                code === "timeout" ? 504
-                : code === "no_socket" ? 503
-                : 502;
-              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
-            }
+            respondControlError
           );
           return;
         },
@@ -1423,23 +1559,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
             return;
           }
-          const endpoint = registry.controlEndpoint(wanted);
-          if (!endpoint) {
+          if (!isRemoteSession(wanted) && !registry.controlEndpoint(wanted) && !sessionInbox.has(wanted)) {
             res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
             return;
           }
-          forwardControl(endpoint, command).then(
+          dispatchControl(wanted, command).then(
             () => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
             },
-            (error: unknown) => {
-              const code = error instanceof ControlError ? error.code : "io_error";
-              const status =
-                code === "timeout" ? 504
-                : code === "no_socket" ? 503
-                : 502;
-              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
-            }
+            respondControlError
           );
           return;
         },
@@ -1477,23 +1605,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
             return;
           }
-          const endpoint = registry.controlEndpoint(wanted);
-          if (!endpoint) {
+          if (!isRemoteSession(wanted) && !registry.controlEndpoint(wanted) && !sessionInbox.has(wanted)) {
             res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
             return;
           }
-          forwardControl(endpoint, "answer", { text: answerText }).then(
+          dispatchControl(wanted, "answer", { text: answerText }).then(
             () => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
             },
-            (error: unknown) => {
-              const code = error instanceof ControlError ? error.code : "io_error";
-              const status =
-                code === "timeout" ? 504
-                : code === "no_socket" ? 503
-                : 502;
-              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
-            }
+            respondControlError
           );
           return;
         },
@@ -1539,23 +1659,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
             return;
           }
-          const endpoint = registry.controlEndpoint(wanted);
-          if (!endpoint) {
+          if (!isRemoteSession(wanted) && !registry.controlEndpoint(wanted) && !sessionInbox.has(wanted)) {
             res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
             return;
           }
-          forwardControl(endpoint, "send-image", { image }).then(
+          dispatchControl(wanted, "send-image", { image }).then(
             () => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
             },
-            (error: unknown) => {
-              const code = error instanceof ControlError ? error.code : "io_error";
-              const status =
-                code === "timeout" ? 504
-                : code === "no_socket" ? 503
-                : 502;
-              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
-            }
+            respondControlError
           );
           return;
         },
@@ -1592,23 +1704,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
             return;
           }
-          const endpoint = registry.controlEndpoint(wanted);
-          if (!endpoint) {
+          if (!isRemoteSession(wanted) && !registry.controlEndpoint(wanted) && !sessionInbox.has(wanted)) {
             res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
             return;
           }
-          forwardControl(endpoint, "set-model", { model }).then(
+          dispatchControl(wanted, "set-model", { model }).then(
             () => {
               res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
             },
-            (error: unknown) => {
-              const code = error instanceof ControlError ? error.code : "io_error";
-              const status =
-                code === "timeout" ? 504
-                : code === "no_socket" ? 503
-                : 502;
-              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: code }));
-            }
+            respondControlError
           );
           return;
         },
@@ -1634,9 +1738,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     // is the fallback for anything else, so an unknown path never leaks
     // whether it would need auth: without a shell it is a 404 either way.
     const path = (req.url ?? "/").split("?", 1)[0];
-    const isExtensionRoute = req.method === "POST" && (path === "/publish" || path === "/retire");
+    const isExtensionRoute =
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack")) ||
+      (req.method === "GET" && path === "/inbox");
     const isApiRoute =
       path === "/events" ||
+      path === "/inbox" ||
       path === "/push/public-key" ||
       path === "/push/subscribe" ||
       path === "/push/unsubscribe" ||
@@ -1644,7 +1751,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
       (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status")) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
@@ -1702,12 +1809,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     res.writeHead(404).end("Not Found");
   });
 
-  if (unsubscribeQuota || unsubscribePlugins) {
-    server.once("close", () => {
-      unsubscribeQuota?.();
-      unsubscribePlugins?.();
-    });
-  }
+  server.once("close", () => {
+    sessionInbox.closeAll();
+    unsubscribeQuota?.();
+    unsubscribePlugins?.();
+  });
 
   return server;
 }
