@@ -1,7 +1,7 @@
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { resolveSyncConfig } from "../shared/config.js";
-import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../sync/thread.js";
+import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
 import {
   collectSessionCommands,
   collectSessionModels,

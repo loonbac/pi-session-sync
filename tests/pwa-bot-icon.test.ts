@@ -38,7 +38,7 @@ test("open Pi sessions display BotIcon inside TaskRows while transcript-only ses
   const taskRows = source("components/primitives/TaskRows.tsx");
   assert.match(taskRows, /BotIcon/, "TaskRows renderiza BotIcon");
   assert.match(taskRows, /row\.botState/, "usa la prop opcional botState");
-  assert.match(taskRows, /row\.botState \? " has-lead" : ""/, "alinea la columna de icono");
+  assert.match(taskRows, /row\.botState \|\| isChildRow \? " has-lead" : ""/, "alinea la columna de icono");
 
   const main = source("main.tsx");
   assert.match(main, /const isOpen = source !== "transcript"/, "distingue sesiones abiertas de solo lectura");

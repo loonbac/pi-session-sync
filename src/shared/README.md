@@ -1,11 +1,12 @@
 # `src/shared/`
 
 ## Responsabilidad
-Contratos de datos y resolución de configuración compartidos entre la extensión de Pi, el daemon (`src/sync/`), `src/helper/` y `src/cli/`.
+Contratos de datos, resolución de configuración y lectura pura de transcripts JSONL compartidos entre la extensión de Pi, el daemon (`src/sync/`), `src/helper/` y `src/cli/`.
 
 ## API pública
 - `types.ts`: `SessionActivity`, `SessionSource`, `ControlCommand`, `ControlRequestFrame`, `ControlResponseFrame`, `SessionCommandInfo`, `SessionModelInfo`, `ApprovalQuestionPayload`, `SessionApproval`, `LivePartial`, `SessionPublish`, `SessionSnapshot`, `SessionAggregate`.
 - `config.ts`: `CloudflareAccessConfig`, `SyncConfig`, `resolveSyncConfig(env?)`.
+- `thread.ts`: `findTranscript`, `readThreadEntries`, `readTodoState`, `readLatestThinkingLevel` y tipos `Thread*`.
 
 ## Imports permitidos
 - Ningún import de otros módulos del repo (`src/extension/`, `src/sync/`, `src/helper/`, `src/cli/`, `client/`).

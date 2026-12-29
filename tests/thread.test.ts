@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
 import type { SessionManager } from "../src/sync/session-manager.js";
-import { readThreadEntries } from "../src/sync/thread.js";
+import { readThreadEntries } from "../src/shared/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const SESSION_ID = "thread-session-1";

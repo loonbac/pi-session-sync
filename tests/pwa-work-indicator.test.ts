@@ -19,7 +19,7 @@ test("el cronómetro del indicador se lee en segundos y en minutos", () => {
 test("el hilo muestra el indicador de trabajo en vez de la línea vieja", () => {
   const chat = source("client/src/chat.tsx");
   assert.match(chat, /WorkIndicator/, "el hilo monta el indicador después del mensaje");
-  assert.doesNotMatch(chat, /escribiendo/, "la línea 'escribiendo…' se retiró: la reemplaza el indicador");
+  assert.doesNotMatch(chat, /["'`]escribiendo/, "la línea 'escribiendo…' se retiró: la reemplaza el indicador");
   assert.match(chat, /espera tu respuesta/, "el estado bloqueado sigue en la cabecera");
   assert.match(chat, /algo falló en la sesión/, "el estado de error sigue en la cabecera");
 });

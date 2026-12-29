@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "./thread.js";
+import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
 import type {
   ControlCommand,
   ControlRequestFrame,

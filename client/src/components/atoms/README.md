@@ -5,6 +5,7 @@ Controles elementales de UI sin lógica de negocio, compartidos por las primitiv
 
 ## API pública
 - `Button.tsx`: `Button`, `buttonVariants` (`cva`) y tipo `ButtonVariant`.
+- `HoldButton.tsx`: export `default` `HoldButton` (botón de confirmación por pulsación sostenida).
 
 ## Imports permitidos
 - `react`, utilidades de estilo de `client/package.json` (`class-variance-authority`) y `../../lib/cn` (`cn`).

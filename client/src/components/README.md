@@ -4,10 +4,9 @@
 Componentes de UI específicos del dominio de la PWA que combinan estado local y presentación para la vista de sesiones y el hilo de chat.
 
 ## API pública
-- `ThemeToggle.tsx`: export `default` `ThemeToggle`.
-- `NotificationToggle.tsx`: export `default` `NotificationToggle`.
-- `TodoTasks.tsx`: export `default` `TodoTasks`, `parseTodoStatus`, `todoStatusLabel` y tipos `TodoTask`, `TodoStatus`.
-- `ToolChips.tsx`: export `default` `ToolChips` y tipos `ToolStep`, `ToolDetailLine`.
+- Indicadores y controles: `BotIcon.tsx`, `ThemeToggle.tsx`, `NotificationToggle.tsx`, `PluginUpdateBanner.tsx`.
+- Hilo y herramientas: `CodeBlock.tsx`, `TodoTasks.tsx`, `ToolChips.tsx`, `SubagentResultCard.tsx`.
+- Paneles y workspaces: `QuotaPanel.tsx`, `SubagentsPanel.tsx`, `WorkspacePicker.tsx`, `WorkspacesSection.tsx`.
 - Subcarpetas propias: `atoms/` (controles atómicos) y `primitives/` (primitivas de interacción y layout).
 
 ## Imports permitidos

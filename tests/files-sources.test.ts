@@ -132,7 +132,8 @@ test("el cliente ofrece Fuentes @ (sesiones y archivos) e inserta la mención en
   const chat = readFileSync("client/src/chat.tsx", "utf8");
   const main = readFileSync("client/src/main.tsx", "utf8");
   assert.match(main, /peerSessions/, "main pasa las sesiones pares al chat");
-  assert.match(chat, /aria-label="Fuentes @"/, "hay botón de fuentes en el composer");
+  assert.match(chat, /aria-label=\{activeMenu === "at" \? "Fuentes y archivos" : "Comandos"\}/, "hay menú de fuentes en el composer");
   assert.match(chat, /fetch\(`\.\/files\?/, "los archivos se piden a GET /files del daemon");
-  assert.match(chat, /appendTranscript\(previous, `@/, "la mención cae en el borrador");
+  assert.match(chat, /insertToken\(`@/, "la mención cae en el borrador");
+  assert.match(chat, /replacePromptToken\(previous, promptToken, insertion\)/, "la mención reemplaza el token activo del borrador");
 });

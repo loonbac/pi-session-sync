@@ -4,20 +4,16 @@
 Núcleo del daemon local: mantiene el registro de sesiones publicadas, gestiona workspaces y sesiones Pi lanzadas por el daemon, lee transcripts JSONL, reenvía mensajes/comandos por socket Unix, cuenta subagentes activos y expone la API HTTP y estáticos PWA.
 
 ## API pública
-- `server.ts`: `createSyncServer`, `SyncServerOptions`.
-- `registry.ts`: `createSessionRegistry`, `SessionRegistry`, `SessionRegistryOptions`.
-- `workspaces.ts`: `createWorkspaceStore`, `Workspace`, `WorkspaceStore`.
-- `folders.ts`: `listFolders`, `isGitDirectory`, `FolderListing`, `FolderEntry`.
-- `session-manager.ts`: `createSessionManager`, `SessionManager`.
-- `thread.ts`: `findTranscript`, `readThreadEntries`, `readTodoState` y tipos `Thread*`.
-- `forward.ts`: `forwardMessage`, `forwardControl`, `defaultPresenceDirectory`, `readLivePresenceRecord`, `findLivePresenceRecord`, `listLivePresenceRecords`, `ForwardError`, `ControlError`.
-- `subagents.ts`: `defaultSubagentTasksDirectory`, `liveSubagentCount`.
-- `web-push.ts`: `createWebPushService`, `createPushSubscriptionStore`, `loadOrCreateVapidKeys`, `generateVapidKeys`, `createVapidAuthHeader`, `encryptWebPushPayload`, `validatePushSubscription`, `sendWebPushNotification`.
-- `notify-diff.ts`: `createSessionNotifier`.
-- `cloudflare-access.ts`: `createCloudflareAccessVerifier`, `CloudflareAccessJwk`, `CloudflareAccessVerifier`, `CloudflareAccessVerifierOptions`.
+- `server.ts`, `registry.ts`, `inbox.ts`: `createSyncServer`, `createSessionRegistry`, `createSessionInbox`, `InboxDispatchError`.
+- `workspaces.ts`, `folders.ts`: `createWorkspaceStore`, `WorkspaceRecord`, `listFolders`, `isGitDirectory`.
+- `session-manager.ts`, `plugin-updater.ts`: `createSessionManager`, `createPluginUpdater`, `PluginUpdater`.
+- `quota-tracker.ts`, `subagents.ts`: `createQuotaTracker`, `liveSubagentCount`, `listSubagents`.
+- `forward.ts`: `forwardMessage`, `forwardControl`, `readLivePresenceRecord`, `findLivePresenceRecord`, `ForwardError`, `ControlError`.
+- `web-push.ts`, `notify-diff.ts`: `createWebPushService`, `createPushSubscriptionStore`, `loadOrCreateVapidKeys`, `createSessionNotifier`.
+- `cloudflare-access.ts`: `createCloudflareAccessVerifier`, `CloudflareAccessVerifier`.
 
 ## Imports permitidos
-- Biblioteca estándar de Node (`node:*`), `../shared/config.js`, `../shared/types.js` y módulos hermanos de `src/sync/`.
+- Biblioteca estándar de Node (`node:*`), `../shared/*` (`config.js`, `types.js`, `thread.js`) y módulos hermanos de `src/sync/`.
 - Prohibido importar `src/extension/`, `src/helper/`, `src/cli/` o `client/`.
 
 ## Invariantes

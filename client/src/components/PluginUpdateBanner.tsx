@@ -178,9 +178,8 @@ export function readPluginUpdateState(raw: unknown): PluginUpdateState | null {
         updates
       };
     }
-    default:
-      return null;
   }
+  return null;
 }
 
 /** Texto corto en español para la fase visible de una actualización en curso. */
