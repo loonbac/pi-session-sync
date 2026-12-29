@@ -18,6 +18,7 @@ import GlideMenu from "./components/primitives/GlideMenu";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { parsePromptToken, replacePromptToken } from "./lib/prompt-token";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
+import { groupAssistantEntries } from "./lib/thread-grouping";
 import {
   appendTranscript,
   finalTranscript,
@@ -126,40 +127,6 @@ function thinkingToRows(thinking: string): ThinkingRow[] {
     return [{ primary: thinking.trim() }];
   }
   return paragraphs.map((p) => ({ primary: p }));
-}
-
-/**
- * One assistant response per turn: consecutive assistant entries (a turn
- * writes one per model step/tool call) collapse into a single entry, with
- * every thinking block joined into one Pensamiento and the text joined into
- * one answer. User and note entries stay as separators.
- */
-function groupAssistantEntries(entries: ChatEntry[]): ChatEntry[] {
-  const grouped: ChatEntry[] = [];
-  for (const entry of entries) {
-    if (entry.role !== "assistant") {
-      grouped.push(entry);
-      continue;
-    }
-    const last = grouped[grouped.length - 1];
-    if (last && last.role === "assistant" && !last.partial && !entry.partial) {
-      const thinking = [last.thinking, entry.thinking].filter(Boolean).join("\n\n");
-      const text = [last.text, entry.text].filter((part) => part && part.trim().length > 0).join("\n\n");
-      const images = [...(last.images ?? []), ...(entry.images ?? [])];
-      const tools = [...(last.tools ?? []), ...(entry.tools ?? [])];
-      grouped[grouped.length - 1] = {
-        ...last,
-        thinking: thinking || undefined,
-        text,
-        ...(images.length > 0 ? { images } : {}),
-        ...(tools.length > 0 ? { tools } : {}),
-        partial: false
-      };
-    } else {
-      grouped.push({ ...entry });
-    }
-  }
-  return grouped;
 }
 
 function baseName(path: string): string {
@@ -1323,7 +1290,7 @@ export default function ChatView({
   const renderedEntries = (() => {
     if (!effectivePartial || !showPartial) return groupedEntries;
     const last = groupedEntries[groupedEntries.length - 1];
-    if (last && last.role === "assistant") {
+    if (last && last.role === "assistant" && !(last.tools && last.tools.length > 0)) {
       const thinking = [last.thinking, effectivePartial.thinking].filter(Boolean).join("\n\n");
       const text = [last.text, effectivePartial.text]
         .filter((part) => part && part.trim().length > 0)
@@ -1651,7 +1618,11 @@ export default function ChatView({
                 />
               )}
               {entry.tools && entry.tools.length > 0 && (
-                <ToolChips steps={entry.tools.map(toolToStep)} onPreviewImage={(image) => setPreviewImage(image)} />
+                <ToolChips
+                  steps={entry.tools.map(toolToStep)}
+                  active={entryIndex === renderedEntries.length - 1 && isSessionActive(activity)}
+                  onPreviewImage={(image) => setPreviewImage(image)}
+                />
               )}
               {entry.text && entry.text.trim().length > 0 && (
                 <div className="min-w-0 max-w-full py-0 text-ink">
