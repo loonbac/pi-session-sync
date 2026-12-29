@@ -92,7 +92,7 @@ export default function ToolChips({
                   </button>
                   <div className="grid transition-[grid-template-rows,opacity] duration-300" style={{ gridTemplateRows: rowOpen ? "1fr" : "0fr", opacity: rowOpen ? 1 : 0 }}>
                     <div className="min-h-0 overflow-hidden">
-                      <div className="mt-0.5 mb-1 ml-2 flex flex-col gap-0.5 border-l border-line py-0.5 pl-3.5">
+                      <div className="mt-0.5 mb-1 ml-2 flex max-h-[28rem] flex-col gap-0.5 overflow-y-auto border-l border-line py-0.5 pl-3.5">
                         {row.images && row.images.length > 0 && (
                           <div className="mb-1 flex flex-row flex-wrap gap-1.5">
                             {row.images.map((image, imageIndex) => (
@@ -125,7 +125,7 @@ export default function ToolChips({
                             return <span className="text-[14px] leading-[1.6] text-ink-3">sin salida</span>;
                           }
                           return visibleDetail.map((line, i) => (
-                            <span key={i} className={`truncate text-[14px] leading-[1.6] ${row.detailMono ? "font-mono" : ""} ${line.tone === "add" ? "text-green" : line.tone === "del" ? "text-red" : "text-ink-2"}`}>
+                            <span key={i} className={`whitespace-pre-wrap [overflow-wrap:anywhere] text-[14px] leading-[1.6] ${row.detailMono ? "font-mono" : ""} ${line.tone === "add" ? "text-green" : line.tone === "del" ? "text-red" : "text-ink-2"}`}>
                               {line.text}
                             </span>
                           ));

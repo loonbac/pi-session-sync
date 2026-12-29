@@ -153,10 +153,6 @@ export default function ThinkingState({
     <div
       key={variant}
       className="flex w-full max-w-full flex-col"
-      style={{
-        minHeight: working || expanded ? 176 : undefined,
-        transition: "min-height 400ms cubic-bezier(0.23,1,0.32,1)",
-      }}
     >
       {/* header — shared across variants */}
       <button
