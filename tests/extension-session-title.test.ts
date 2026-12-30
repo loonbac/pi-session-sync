@@ -178,6 +178,7 @@ describe("extension session naming lifecycle", () => {
 
       await emit("session_shutdown");
     } finally {
+      // (cierre del primer escenario)
       if (prevHost === undefined) delete process.env.PI_SYNC_HOST;
       else process.env.PI_SYNC_HOST = prevHost;
       if (prevPort === undefined) delete process.env.PI_SYNC_PORT;
@@ -187,6 +188,138 @@ describe("extension session naming lifecycle", () => {
       if (prevInbox === undefined) delete process.env.PI_SYNC_INBOX;
       else process.env.PI_SYNC_INBOX = prevInbox;
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe("restarted session with an auto-derived stored name", () => {
+  it("recomputes the derived title from the transcript and lets the agent retitle on the next turn", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+
+    const sessionsDir = mkdtempSync(join(tmpdir(), "pi-restart-title-"));
+    mkdirSync(join(sessionsDir, "proj"), { recursive: true });
+    writeFileSync(
+      join(sessionsDir, "proj", "2026-12-30T10-00-00-000Z_sess-restart-1.jsonl"),
+      [
+        { type: "session", version: 3, id: "sess-restart-1", timestamp: "2026-12-30T10:00:00.000Z", cwd: "/tmp/port" },
+        {
+          type: "message",
+          id: "u1",
+          timestamp: "2026-12-30T10:00:05.000Z",
+          message: { role: "user", content: [{ type: "text", text: "revisar por qué falla el watcher de blood" }] }
+        },
+        {
+          type: "message",
+          id: "a1",
+          timestamp: "2026-12-30T10:00:09.000Z",
+          message: { role: "assistant", content: [{ type: "text", text: "Lo reviso." }] }
+        }
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n")
+    );
+
+    const published: Array<{ name?: string }> = [];
+    const server = http.createServer((req, res) => {
+      if (req.url === "/publish" && req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk: Buffer) => {
+          body += chunk.toString("utf8");
+        });
+        req.on("end", () => {
+          try {
+            published.push(JSON.parse(body) as { name?: string });
+          } catch {
+            // ignore
+          }
+          res.writeHead(204).end();
+        });
+        return;
+      }
+      res.writeHead(204).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+
+    const prev = {
+      host: process.env.PI_SYNC_HOST,
+      port: process.env.PI_SYNC_PORT,
+      token: process.env.PI_SYNC_TOKEN,
+      inbox: process.env.PI_SYNC_INBOX,
+      sessionsDir: process.env.PI_SYNC_SESSIONS_DIR
+    };
+    process.env.PI_SYNC_HOST = "127.0.0.1";
+    process.env.PI_SYNC_PORT = String(port);
+    process.env.PI_SYNC_TOKEN = "test-token";
+    process.env.PI_SYNC_INBOX = "0";
+    process.env.PI_SYNC_SESSIONS_DIR = sessionsDir;
+
+    const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
+    let currentSessionName: string | undefined = "Revisar por qué falla el…";
+    const setNameCalls: string[] = [];
+    const registeredTools: Array<{ name: string; execute: (id: string, params: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; details?: Record<string, unknown> }> }> = [];
+    const pi = {
+      registerTool(tool: (typeof registeredTools)[number]) {
+        registeredTools.push(tool);
+      },
+      setSessionName(name: string) {
+        setNameCalls.push(name);
+        currentSessionName = name;
+      },
+      on(event: string, handler: (event: unknown, ctx: unknown) => unknown) {
+        const list = handlers.get(event) ?? [];
+        list.push(handler);
+        handlers.set(event, list);
+      },
+      events: {
+        on() {
+          return () => undefined;
+        }
+      }
+    };
+    const ctx = {
+      cwd: "/tmp/port",
+      model: { provider: "test", id: "m1" },
+      sessionManager: {
+        getSessionId: () => "sess-restart-1",
+        getSessionName: () => currentSessionName
+      }
+    };
+    const emitFirst = async (eventName: string, payload: unknown = {}): Promise<unknown> => {
+      for (const fn of handlers.get(eventName) ?? []) {
+        const result = await fn(payload, ctx);
+        if (result !== undefined) return result;
+      }
+      return undefined;
+    };
+
+    try {
+      registerExtension(pi as never);
+      for (const fn of handlers.get("session_start") ?? []) await fn({}, ctx);
+      assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el…");
+
+      const guidance = (await emitFirst("before_agent_start", {
+        systemPrompt: "Base prompt.",
+        prompt: "otro mensaje"
+      })) as { systemPrompt?: string } | undefined;
+      assert.match(guidance?.systemPrompt ?? "", /set_session_title/, "sesión reiniciada con título auto-derivado sí recibe la guía");
+
+      const titleTool = registeredTools.find((tool) => tool.name === "set_session_title");
+      assert.ok(titleTool);
+      await titleTool.execute("tool-1", { title: "Watcher de Blood" });
+      await new Promise((r) => setTimeout(r, 40));
+      assert.ok(setNameCalls.includes("Watcher de Blood"), "el agente reemplaza el título auto-derivado tras reiniciar");
+      assert.equal(published[published.length - 1]?.name, "Watcher de Blood");
+    } finally {
+      if (prev.host === undefined) delete process.env.PI_SYNC_HOST; else process.env.PI_SYNC_HOST = prev.host;
+      if (prev.port === undefined) delete process.env.PI_SYNC_PORT; else process.env.PI_SYNC_PORT = prev.port;
+      if (prev.token === undefined) delete process.env.PI_SYNC_TOKEN; else process.env.PI_SYNC_TOKEN = prev.token;
+      if (prev.inbox === undefined) delete process.env.PI_SYNC_INBOX; else process.env.PI_SYNC_INBOX = prev.inbox;
+      if (prev.sessionsDir === undefined) delete process.env.PI_SYNC_SESSIONS_DIR; else process.env.PI_SYNC_SESSIONS_DIR = prev.sessionsDir;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(sessionsDir, { recursive: true, force: true });
     }
   });
 });

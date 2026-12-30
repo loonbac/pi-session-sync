@@ -1114,27 +1114,32 @@ export default function (pi: PiHost): void {
     }
     const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
     const hasExplicitName = Boolean(publishedName && publishedName.toLowerCase() !== "unnamed");
-    hasUserNamedSession = hasExplicitName;
-    let initialName: string | null = hasExplicitName ? publishedName! : null;
-    if (!initialName) {
-      try {
-        const sessionsDir = join(homedir(), ".pi", "agent", "sessions");
-        const existingEntries = readThreadEntries(sessionsDir, sessionId);
-        for (const entry of existingEntries ?? []) {
-          if (entry.role !== "user") continue;
-          const fromTranscript = deriveSessionTitle(entry.text);
-          if (fromTranscript) {
-            initialName = fromTranscript;
-            try {
-              pi.setSessionName?.(fromTranscript);
-            } catch {
-              // ignore
-            }
-            break;
-          }
+    // A stored name that matches what deriveSessionTitle computes from this
+    // transcript was auto-derived by us in a previous run — not a user choice,
+    // so the agent may still replace it with a short generated title.
+    let derivedFromTranscript: string | null = null;
+    try {
+      const sessionsDir =
+        process.env.PI_SYNC_SESSIONS_DIR?.trim() || join(homedir(), ".pi", "agent", "sessions");
+      const existingEntries = readThreadEntries(sessionsDir, sessionId);
+      for (const entry of existingEntries ?? []) {
+        if (entry.role !== "user") continue;
+        const fromTranscript = deriveSessionTitle(entry.text);
+        if (fromTranscript) {
+          derivedFromTranscript = fromTranscript;
+          break;
         }
+      }
+    } catch {
+      // Transcript may not exist yet for fresh sessions.
+    }
+    hasUserNamedSession = hasExplicitName && publishedName !== derivedFromTranscript;
+    const initialName: string | null = hasExplicitName ? publishedName! : derivedFromTranscript;
+    if (!hasExplicitName && derivedFromTranscript) {
+      try {
+        pi.setSessionName?.(derivedFromTranscript);
       } catch {
-        // Transcript may not exist yet for fresh sessions.
+        // ignore
       }
     }
     hasAutoNamed = Boolean(initialName);
