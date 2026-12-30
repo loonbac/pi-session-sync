@@ -59,6 +59,10 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
   const picker = clientSource("components/WorkspacePicker.tsx");
 
   assert.match(main, /<ToastViewport\s*\/>/, "main.tsx monta ToastViewport");
+  const viewport = clientSource("components/primitives/ToastViewport.tsx");
+  assert.match(viewport, /mx-auto/, "ToastViewport se centra arriba en desktop y móvil");
+  assert.doesNotMatch(viewport, /sm:right-4/, "ToastViewport no se manda a la esquina derecha");
+  assert.match(viewport, /bg-\[color-mix\(in_srgb,var\(--red\)/, "los toasts de error usan fondo rojizo");
   assert.match(workspaces, /pushToast\(/, "WorkspacesSection envía errores de acción al toast flotante");
   assert.match(workspaces, /<InlineAlert/, "WorkspacesSection usa InlineAlert para errores de contexto");
   assert.match(picker, /<InlineAlert/, "WorkspacePicker usa InlineAlert");
