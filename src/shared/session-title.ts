@@ -78,15 +78,31 @@ export function deriveSessionTitle(rawPrompt: string): string | null {
     for (const filler of LEADING_FILLERS) cleaned = cleaned.replace(filler, "").trimStart();
   }
   if (!cleaned || cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
-  const allWords = cleaned.split(" ");
-  let suffix = "";
-  if (allWords.length > 6) {
-    cleaned = allWords.slice(0, 6).join(" ");
-    suffix = "…";
+  // Topic extraction: drop a leading verb chunk when the next word is a
+  // conjunction/article ("revises cuando sale una…", "arreglar el…"), then
+  // leading conjunctions/articles, so the fallback names the topic instead
+  // of echoing the request's verb phrase.
+  const CONJUNCTIONS = new Set(["que", "cuando", "cuándo", "si", "sí", "para", "porque", "por", "como", "cómo"]);
+  const ARTICLES = new Set(["el", "la", "los", "las", "un", "una", "unos", "unas", "the", "a", "an"]);
+  const bare = (word: string): string => word.toLowerCase().replace(/[^a-záéíóúñ0-9]/gi, "");
+  let words = cleaned.split(" ");
+  for (let drops = 0; drops < 3 && words.length > 2; drops++) {
+    const second = bare(words[1] ?? "");
+    if (!CONJUNCTIONS.has(second) && !ARTICLES.has(second)) break;
+    words = words.slice(1);
   }
+  while (words.length > 2 && (CONJUNCTIONS.has(bare(words[0])) || ARTICLES.has(bare(words[0])))) {
+    words = words.slice(1);
+  }
+  if (words.length > 5) words = words.slice(0, 5);
+  const TRAILING = new Set([...CONJUNCTIONS, ...ARTICLES, "y", "e", "o", "con", "de", "en"]);
+  while (words.length > 2 && TRAILING.has(bare(words[words.length - 1]))) {
+    words = words.slice(0, -1);
+  }
+  cleaned = words.join(" ");
+  if (cleaned.length < 2) return null;
   const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  if (capitalized.length + suffix.length <= MAX_DERIVED_TITLE_CHARS) return capitalized + suffix;
-  cleaned = capitalized;
+  if (capitalized.length <= MAX_DERIVED_TITLE_CHARS) return capitalized;
   const slice = capitalized.slice(0, MAX_DERIVED_TITLE_CHARS - 1);
   const lastSpace = slice.lastIndexOf(" ");
   const cut = lastSpace >= 16 ? slice.slice(0, lastSpace) : slice;

@@ -7,25 +7,25 @@ import { deriveSessionTitle, titleLooksAutoDerived } from "../src/shared/session
 
 describe("deriveSessionTitle", () => {
   it("derives a concise capitalized title from a normal first prompt", () => {
-    assert.equal(deriveSessionTitle("arreglar el bug del toast en mobile"), "Arreglar el bug del toast en…");
+    assert.equal(deriveSessionTitle("arreglar el bug del toast en mobile"), "Bug del toast en mobile");
     assert.equal(
       deriveSessionTitle("[Image#1] mira este error en el sidebar cuando cierro la sesión de port en producción"),
-      "Mira este error en el sidebar…"
+      "Mira este error"
     );
     assert.equal(
       deriveSessionTitle("quiero que revises cuando sale una nueva versión de blood y cuando salga hagas revisión mínima"),
-      "Revises cuando sale una nueva…"
+      "Sale una nueva versión"
     );
     assert.equal(
       deriveSessionTitle('<skill name="impeccable">instrucciones enormes de la skill</skill> arreglar el bug del toast'),
-      "Arreglar el bug del toast"
+      "Bug del toast"
     );
   });
 
   it("titleLooksAutoDerived recognises legacy truncations but not user-chosen names", () => {
     const firstPrompt = "quiero que revises cuando sale una nueva version de blood y cuando salga hagas revision minima";
     assert.equal(titleLooksAutoDerived("Quiero que revises cuando sale una nueva…", firstPrompt), true);
-    assert.equal(titleLooksAutoDerived("Revises cuando sale una nueva…", firstPrompt), true);
+    assert.equal(titleLooksAutoDerived("Sale una nueva version", firstPrompt), true);
     assert.equal(titleLooksAutoDerived("Watcher de Blood", firstPrompt), false);
     assert.equal(titleLooksAutoDerived("Mi sesión importante", firstPrompt), false);
   });
@@ -39,7 +39,7 @@ describe("deriveSessionTitle", () => {
 
   it("strips peer-message header line and uses the task body", () => {
     const prompt = "[Peer message from port on Korosoft (session: abc)]\nActualizar el watcher de blood";
-    assert.equal(deriveSessionTitle(prompt), "Actualizar el watcher de blood");
+    assert.equal(deriveSessionTitle(prompt), "Watcher de blood");
   });
 
   it("strips pi-sync-daemon transport prefix and ignores system notices and trivial greetings", () => {
@@ -49,7 +49,7 @@ describe("deriveSessionTitle", () => {
     );
     assert.equal(
       deriveSessionTitle("Session message from pi-sync-daemon (correlation 0d97e12f): revisar cuando sale blood"),
-      "Revisar cuando sale blood"
+      "Sale blood"
     );
     assert.equal(
       deriveSessionTitle("[System-generated Gentle Agents notification, not written by the user] Subagent output"),
@@ -160,8 +160,8 @@ describe("extension session naming lifecycle", () => {
       })) as { systemPrompt?: string } | undefined;
       assert.match(guidance?.systemPrompt ?? "", /set_session_title/, "el primer turno guía al agente a titular la sesión");
       await new Promise((r) => setTimeout(r, 40));
-      assert.deepEqual(setNameCalls, ["Revisar por qué falla el…"]);
-      assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el…");
+      assert.deepEqual(setNameCalls, ["Qué falla el watcher"]);
+      assert.equal(published[published.length - 1]?.name, "Qué falla el watcher");
 
       // Second prompt does NOT overwrite the already-named session.
       await emit("before_agent_start", { prompt: "otro mensaje cualquiera" });
@@ -310,7 +310,7 @@ describe("restarted session with an auto-derived stored name", () => {
     try {
       registerExtension(pi as never);
       for (const fn of handlers.get("session_start") ?? []) await fn({}, ctx);
-      assert.equal(published[published.length - 1]?.name, "Revises cuando sale una nueva…", "el título legacy se re-deriva corto al reiniciar");
+      assert.equal(published[published.length - 1]?.name, "Sale una nueva version", "el título legacy se re-deriva corto al reiniciar");
 
       const guidance = (await emitFirst("before_agent_start", {
         systemPrompt: "Base prompt.",
