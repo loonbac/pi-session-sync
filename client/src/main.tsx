@@ -386,6 +386,80 @@ function UpdatePill() {
   );
 }
 
+/**
+ * Boot entrance: skeleton of the real shell (rail + chat geometry with
+ * invisible placeholder text) shown until the first aggregate is applied,
+ * then cross-faded out via View Transition. The token gate skips it.
+ */
+function BootSkeletonScreen() {
+  const railBar = (label: string, key: number) => (
+    <div key={key} className="relative flex min-h-11 items-center gap-2.5 rounded-[8px] px-2.5" aria-hidden="true">
+      <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
+      <span className="invisible relative size-5 shrink-0" />
+      <span className="invisible relative min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">{label}</span>
+    </div>
+  );
+  return (
+    <div className="anim-panel-enter fixed inset-0 z-[90] flex bg-canvas" role="status" aria-label="Cargando Ressy-Agents">
+      <aside className="hidden w-[280px] shrink-0 flex-col gap-2 border-r border-line p-3 md:flex" aria-hidden="true">
+        <div className="relative h-7 w-36">
+          <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
+          <p className="invisible relative px-2 py-1 text-[15px] font-semibold leading-snug">Ressy-Agents</p>
+        </div>
+        {railBar("Nuevo workspace", 0)}
+        {railBar("Memoria Engram", 1)}
+        <div className="relative flex h-9 items-center rounded-[10px] border border-line px-3.5">
+          <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
+          <p className="invisible relative text-[13.5px] leading-snug">Buscar</p>
+        </div>
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="relative flex min-h-11 items-center gap-1 rounded-[10px] border border-line px-2.5" aria-hidden="true">
+            <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
+            <span className="invisible relative size-7 shrink-0" />
+            <span className="invisible relative min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">workspace</span>
+            <span className="invisible relative size-11 shrink-0" />
+            <span className="invisible relative size-11 shrink-0" />
+          </div>
+        ))}
+        <div className="mt-auto flex flex-col gap-1.5" aria-hidden="true">
+          {[0, 1, 2].map((row) => (
+            <div key={row} className="relative">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-2 py-0.5 text-[12px] leading-[1.45]">cuota del proveedor</p>
+            </div>
+          ))}
+        </div>
+      </aside>
+      <main className="flex min-w-0 flex-1 flex-col gap-3 p-4" aria-hidden="true">
+        <div className="flex justify-end pl-6 sm:pl-12">
+          <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
+            <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
+            <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">Mensaje anterior del usuario ocupando su lugar real</p>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5 pr-6 sm:pr-12">
+          <div className="relative">
+            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Primera línea completa de la respuesta del asistente ocupando su lugar</p>
+          </div>
+          <div className="relative">
+            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Segunda línea también completa con más texto invisible de relleno</p>
+          </div>
+          <div className="relative w-1/2">
+            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">corta</p>
+          </div>
+        </div>
+        <div className="relative mt-auto h-14 rounded-[16px] border border-line">
+          <div className="anim-skeleton absolute inset-0 rounded-[16px]" />
+          <p className="invisible relative px-4 py-4 text-[15px] leading-snug">Escribe un mensaje…</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 function App() {
   const [authState, setAuthState] = useState<AuthState>(() => {
     const initial = readToken();
@@ -394,6 +468,8 @@ function App() {
   const isAuthenticated = authState.kind === "authenticated";
   const token = authState.kind === "authenticated" && authState.mode === "token" ? authState.token : "";
   const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
+  const [bootReady, setBootReady] = useState(false);
+  const bootReadyRef = useRef(false);
   const [daemonHost, setDaemonHost] = useState<string | undefined>(undefined);
   const [startingSessions, setStartingSessions] = useState<Record<string, StartingSession>>({});
   const startTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -468,6 +544,7 @@ function App() {
   };
 
   const applySessions = useCallback((aggregate: Aggregate) => {
+    const apply = () => {
     const nextSessions = aggregate.sessions || [];
     const reportedHost =
       typeof aggregate.daemonHost === "string" ? aggregate.daemonHost.trim() : "";
@@ -487,7 +564,27 @@ function App() {
       return next;
     });
     setError("");
+    if (!bootReadyRef.current) {
+      bootReadyRef.current = true;
+      setBootReady(true);
+    }
+    };
+    if (bootReadyRef.current) apply();
+    else withViewTransition(apply);
   }, []);
+
+  // If the first aggregate never arrives (daemon down), leave the boot
+  // skeleton after a grace period so the error surfaces in the real UI.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const timer = setTimeout(() => {
+      if (!bootReadyRef.current) {
+        bootReadyRef.current = true;
+        withViewTransition(() => setBootReady(true));
+      }
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (authState.kind !== "probing") return;
@@ -1181,6 +1278,10 @@ function App() {
     !workspaces.some((workspace) =>
       `${workspace.name} ${workspace.path}`.toLowerCase().includes(normalizedQuery)
     );
+
+  if (!bootReady) {
+    return <BootSkeletonScreen />;
+  }
 
   return (
     <div className="roam-app" style={rootStyle}>
