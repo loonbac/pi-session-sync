@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
+import { withViewTransition } from "../lib/view-transition";
 import { renderMarkdown } from "../lib/markdown";
 import ThemeToggle from "./ThemeToggle";
 
@@ -115,6 +116,35 @@ function projectLabel(project: string): string {
   return project || "(sin proyecto)";
 }
 
+/** One memory row skeleton: invisible text reserves the real row geometry. */
+function MemoryRowSkeleton() {
+  return (
+    <div className="relative" aria-hidden="true">
+      <div className="anim-skeleton absolute inset-0" />
+      <div className="relative flex flex-col gap-1 px-4 py-3.5">
+        <p className="invisible text-[11.5px] leading-[1.4]">decision · Hoy</p>
+        <p className="invisible text-[14.5px] font-medium leading-snug">
+          Título de la memoria ocupando su lugar real mientras carga
+        </p>
+        <p className="invisible line-clamp-2 text-[13px] leading-relaxed">
+          Extracto invisible de la memoria que reserva las dos líneas reales del resumen, para que la lista no salte al llegar el contenido
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function MemoryListSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-surface">
+      <MemoryRowSkeleton />
+      <MemoryRowSkeleton />
+      <MemoryRowSkeleton />
+      <MemoryRowSkeleton />
+    </div>
+  );
+}
+
 function formatDate(raw: string | null | undefined): string {
   if (!raw) return "";
   const normalized = raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`;
@@ -201,7 +231,7 @@ export default function EngramView({
           });
           return;
         }
-        setLoadState({ kind: "ready", meta: metaRes.data });
+        withViewTransition(() => setLoadState({ kind: "ready", meta: metaRes.data }));
         const statsRes = await fetchJson<EngramStats>("./engram/stats");
         if (!cancelled && statsRes.ok) setStats(statsRes.data);
       } catch {
@@ -243,7 +273,7 @@ export default function EngramView({
       if (typeFilter) params.set("type", typeFilter);
       if (projectSearchQuery) params.set("q", projectSearchQuery);
       const res = await fetchJson<EngramObservationsPage>(`./engram/observations?${params.toString()}`);
-      if (!cancelled && res.ok) setProjectPage(res.data);
+      if (!cancelled && res.ok) withViewTransition(() => setProjectPage(res.data));
     })();
     return () => {
       cancelled = true;
@@ -263,8 +293,10 @@ export default function EngramView({
     void (async () => {
       const res = await fetchJson<EngramObservationDetail>(`./engram/observations/${activeObsId}`);
       if (!cancelled) {
-        setDetail(res.ok ? res.data : null);
-        setDetailLoading(false);
+        withViewTransition(() => {
+          setDetail(res.ok ? res.data : null);
+          setDetailLoading(false);
+        });
       }
     })();
     return () => {
@@ -326,8 +358,16 @@ export default function EngramView({
       )}
 
       {loadState.kind === "loading" && (
-        <div className="flex flex-1 items-center justify-center p-8 text-[13.5px] text-ink-3">
-          Cargando memorias…
+        <div className="min-h-0 flex-1 overflow-y-auto" role="status" aria-label="Cargando memorias">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-7">
+            <div className="relative w-fit" aria-hidden="true">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-2 py-0.5 text-[13px] leading-[1.45]">
+                127 memorias · 11 proyectos
+              </p>
+            </div>
+            <MemoryListSkeleton label="Cargando memorias" />
+          </div>
         </div>
       )}
 
@@ -585,7 +625,7 @@ export default function EngramView({
                       </div>
 
                       {!projectPage ? (
-                        <p className="py-4 text-[13.5px] text-ink-3">Cargando memorias…</p>
+                        <MemoryListSkeleton label="Cargando memorias" />
                       ) : projectPage.items.length === 0 ? (
                         <p className="py-4 text-[13.5px] text-ink-3">Sin memorias para este filtro.</p>
                       ) : (
@@ -649,7 +689,20 @@ export default function EngramView({
                       </div>
 
                       {detailLoading ? (
-                        <p className="py-4 text-[13.5px] text-ink-3">Cargando memoria…</p>
+                        <article className="flex flex-col gap-5 rounded-[14px] border border-line bg-surface px-5 py-6 sm:px-7" role="status" aria-label="Cargando memoria">
+                          <div className="relative" aria-hidden="true">
+                            <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
+                            <p className="invisible relative px-2 py-1 text-[19px] font-semibold leading-snug">
+                              Título de la memoria ocupando su lugar real mientras abre el detalle completo
+                            </p>
+                          </div>
+                          <div className="relative" aria-hidden="true">
+                            <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
+                            <p className="invisible relative px-2 py-1 text-[14px] leading-[1.6]">
+                              Cuerpo invisible de la memoria con varias líneas de texto para reservar el alto real del artículo y que el detalle no salte al terminar de cargar desde Engram en esta misma vista
+                            </p>
+                          </div>
+                        </article>
                       ) : !detail ? (
                         <p className="py-4 text-[13.5px] text-ink-3">No se encontró esta memoria.</p>
                       ) : (

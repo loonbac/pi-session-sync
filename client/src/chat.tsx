@@ -1520,9 +1520,17 @@ export default function ChatView({
                       <InlineAlert role="alert" message={resumeError} onDismiss={() => setResumeError("")} className="mb-1.5" />
                     )}
                     {resumeLoading && (
-                      <p className="px-2 py-1.5 text-[13px] text-ink-3">
-                        Cargando sesiones anteriores…
-                      </p>
+                      <div role="status" aria-label="Cargando sesiones anteriores" className="flex flex-col gap-1 py-1">
+                        {[0, 1].map((row) => (
+                          <div key={row} className="relative overflow-hidden rounded-[8px]" aria-hidden="true">
+                            <div className="anim-skeleton absolute inset-0" />
+                            <div className="relative px-2.5 py-2">
+                              <p className="invisible text-[13px] font-medium leading-snug">sesión previa</p>
+                              <p className="invisible text-[12px] leading-relaxed">hace un momento</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
                     {!resumeLoading && resumeError === "" && resumeSessions.length === 0 && (
                       <p className="px-2 py-1.5 text-[13px] text-ink-3">
