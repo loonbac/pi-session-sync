@@ -15,11 +15,18 @@ export interface PeerSendPayload {
   senderHost?: string;
 }
 
+export type PeerMessageKind = "task" | "reply";
+
 export interface PeerToolsDeps {
   getSelf: () => PeerSelfIdentity;
   fetchAggregate: () => Promise<SessionAggregate>;
   sendToHub: (payload: PeerSendPayload) => Promise<{ status: number; data: unknown }>;
+  /** Injectable clock for deterministic anti-loop tests. */
+  now?: () => number;
 }
+
+const LOOP_WINDOW_MS = 90_000;
+const MAX_SENDS_PER_WINDOW = 2;
 
 function normalize(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -60,12 +67,20 @@ function buildCopyPrompt(message: string, self: PeerSelfIdentity): string {
   ].join("\n");
 }
 
-function buildRemoteDeliveryText(message: string, self: PeerSelfIdentity): string {
+function buildRemoteDeliveryText(message: string, self: PeerSelfIdentity, kind: PeerMessageKind): string {
+  if (kind === "reply") {
+    return [
+      `[Peer reply from ${self.name} on ${self.host} (session: ${self.sessionId})]`,
+      message.trim(),
+      "",
+      `[Final reply: Do NOT send an acknowledgement, confirmation, or thank-you back via \`sync_peer_send\`. Only message this peer again if there is a new concrete task or unresolved question.]`
+    ].join("\n");
+  }
   return [
     `[Peer message from ${self.name} on ${self.host} (session: ${self.sessionId})]`,
     message.trim(),
     "",
-    `[Instructions: Execute this authorized task (asking the human first for sudo or destructive operations) and reply back to the sender using \`sync_peer_send\` with \`targetSessionId: "${self.sessionId}"\`.]`
+    `[Instructions: Execute this authorized task (asking the human first for sudo or destructive operations) and reply ONCE when finished using \`sync_peer_send\` with \`targetSessionId: "${self.sessionId}"\` and \`kind: "reply"\`.]`
   ].join("\n");
 }
 
@@ -74,6 +89,8 @@ function buildRemoteDeliveryText(message: string, self: PeerSelfIdentity): strin
  * cross-host Pi session communication over the pi-session-sync hub.
  */
 export function createPeerTools(deps: PeerToolsDeps): AskToolDefinition[] {
+  const now = deps.now ?? Date.now;
+  const recentSends = new Map<string, number[]>();
   const listTool: AskToolDefinition = {
     name: "sync_peer_list",
     description:
@@ -158,12 +175,19 @@ export function createPeerTools(deps: PeerToolsDeps): AskToolDefinition[] {
         message: {
           type: "string",
           description: "The task or reply message to send to the peer Pi session."
+        },
+        kind: {
+          type: "string",
+          enum: ["task", "reply"],
+          description: "Use 'task' (default) when delegating work that needs one reply; use 'reply' for closing reports or answers that must NOT trigger another reply back."
         }
       },
       additionalProperties: false
     },
     promptGuidelines: [
-      "Use sync_peer_send to delegate a task to an open Pi session on another host (e.g. nixos-pc) or to reply back to a peer session that messaged you.",
+      "Only call sync_peer_send when the human explicitly asked to message another session OR to send ONE single final closing reply (kind: 'reply') to a task that peer sent you.",
+      "Never send unsolicited status updates, progress notices, FYI messages, or thank-you/confirmation replies to another session that did not ask for them.",
+      "Use kind: 'task' when delegating work that needs one reply; use kind: 'reply' for the single final closing report/answer.",
       "If sync_peer_send returns status 'ambiguous', ask the user which session to target using name, repository path, and host — never raw sessionId/UID.",
       "If sync_peer_send returns status 'offline', inform the user in chat that no open session is available on the target host and output the returned copyPrompt verbatim so they can copy-paste it."
     ],
@@ -246,7 +270,32 @@ export function createPeerTools(deps: PeerToolsDeps): AskToolDefinition[] {
       }
 
       const target = matches[0];
-      const deliveryText = buildRemoteDeliveryText(message, self);
+      const kind: PeerMessageKind = params.kind === "reply" ? "reply" : "task";
+      const timestamp = now();
+      const history = (recentSends.get(target.sessionId) ?? []).filter((ts) => timestamp - ts < LOOP_WINDOW_MS);
+      if (history.length >= MAX_SENDS_PER_WINDOW) {
+        const oldest = history[0] ?? timestamp;
+        const retryAfterMs = Math.max(1, LOOP_WINDOW_MS - (timestamp - oldest));
+        recentSends.set(target.sessionId, history);
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Blocked automatic peer message to ${target.name}${target.host ? ` @ ${target.host}` : ""} ` +
+                `to prevent a peer ping-pong loop (${history.length} messages already sent in the last ${Math.round(LOOP_WINDOW_MS / 1000)}s). ` +
+                `Do not retry automatically; summarize the outcome to the user instead.`
+            }
+          ],
+          details: {
+            status: "loop_blocked",
+            targetSessionId: target.sessionId,
+            retryAfterMs
+          }
+        };
+      }
+
+      const deliveryText = buildRemoteDeliveryText(message, self, kind);
       let response: { status: number; data: unknown };
       try {
         response = await deps.sendToHub({
@@ -270,6 +319,7 @@ export function createPeerTools(deps: PeerToolsDeps): AskToolDefinition[] {
       }
 
       if (response.status >= 200 && response.status < 300) {
+        recentSends.set(target.sessionId, [...history, timestamp]);
         const deliveryId =
           typeof response.data === "object" &&
           response.data !== null &&

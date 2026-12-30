@@ -143,3 +143,54 @@ test("sync_peer_send returns offline fallback with copy-pasteable prompt when no
   assert.equal(d2.status, "offline");
   assert.match(d2.copyPrompt, /Recompila port/);
 });
+
+test("sync_peer_send marks kind:'reply' as final (no reply-back instruction) and blocks rapid ping-pong loops", async () => {
+  let clock = 10_000;
+  const sent: Record<string, unknown>[] = [];
+  const tools = createPeerTools({
+    getSelf: () => ({ sessionId: "self-vps", name: "port", host: "Korosoft" }),
+    now: () => clock,
+    fetchAggregate: async () => ({
+      daemonHost: "Korosoft",
+      subagents: 0,
+      sessions: [
+        makeSession({ sessionId: "peer-1", name: "watcher", cwd: "/home/loonbac/Proyectos/port", host: "Korosoft" })
+      ]
+    }),
+    sendToHub: async (payload) => {
+      sent.push(payload);
+      return { status: 200, data: { id: `m-${sent.length}` } };
+    }
+  });
+  const sendTool = tools.find((t) => t.name === "sync_peer_send")!;
+
+  // 1st send: reply marks final and forbids thank-you ping-pong.
+  const r1 = await sendTool.execute("c1", {
+    targetSessionId: "peer-1",
+    kind: "reply",
+    message: "Actualización Blood 0.0.28 completa."
+  });
+  assert.equal((r1.details as { status: string }).status, "sent");
+  const text1 = String(sent[0].message);
+  assert.match(text1, /^\[Peer reply from port on Korosoft/);
+  assert.match(text1, /Do NOT send an acknowledgement/i);
+  assert.doesNotMatch(text1, /Execute this authorized task/);
+
+  // 2nd send within 90s is still allowed.
+  clock += 5_000;
+  const r2 = await sendTool.execute("c2", { targetSessionId: "peer-1", kind: "reply", message: "Adjunto commit." });
+  assert.equal((r2.details as { status: string }).status, "sent");
+
+  // 3rd send to the same peer within 90s is deterministically blocked.
+  clock += 5_000;
+  const r3 = await sendTool.execute("c3", { targetSessionId: "peer-1", kind: "reply", message: "Gracias!" });
+  assert.equal((r3.details as { status: string }).status, "loop_blocked");
+  assert.equal(sent.length, 2, "must not call sendToHub when loop-blocked");
+
+  // After the 90s window expires, sending is allowed again.
+  clock += 95_000;
+  const r4 = await sendTool.execute("c4", { targetSessionId: "peer-1", kind: "task", message: "Nueva tarea real" });
+  assert.equal((r4.details as { status: string }).status, "sent");
+  assert.equal(sent.length, 3);
+  assert.match(String(sent[2].message), /kind: "reply"/);
+});
