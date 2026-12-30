@@ -1,5 +1,7 @@
 "use client";
 
+import { formatNoticeText } from "../../lib/toast";
+
 export interface InlineAlertProps {
   message: string;
   tone?: "error" | "info";
@@ -27,7 +29,7 @@ export default function InlineAlert({
 
   return (
     <div
-      className={`flex items-start gap-2 rounded-[10px] border px-3 py-2 ${containerTone} ${className}`.trim()}
+      className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 ${containerTone} ${className}`.trim()}
     >
       <svg
         width="14"
@@ -39,20 +41,20 @@ export default function InlineAlert({
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className="mt-0.5 shrink-0"
+        className="shrink-0"
       >
         <circle cx="12" cy="12" r="9.5" />
         {tone === "error" ? <path d="M12 8v4.5M12 16h.01" /> : <path d="M12 16v-4M12 8h.01" />}
       </svg>
       <p role={resolvedRole} className="min-w-0 flex-1 text-[13px] leading-[1.45]">
-        {message}
+        {formatNoticeText(message)}
       </p>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Cerrar aviso"
-          className="-mr-1 -mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] opacity-70 transition-opacity hover:opacity-100"
+          className="-mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] opacity-70 transition-opacity hover:opacity-100"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M18 6L6 18M6 6l12 12" />
