@@ -1674,35 +1674,47 @@ export default function ChatView({
       </div>
 
       {primaryApproval && (
-        <div className="relative z-10 shrink-0 bg-canvas px-3 pt-2 sm:px-6" role="status">
-          {primaryApproval.kind === "confirm" ? (
-            <div className="mx-auto flex w-full max-w-[48rem] justify-center">
-              <ApprovalConfirm
-                title={primaryApproval.summary}
-                message={primaryApproval.message ?? ""}
-                state={confirmState}
-                onAnswer={(granted) => void answerConfirm(granted)}
-              />
-            </div>
-          ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
-            <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 text-[12.5px] text-ink-3">
-                <span className="shrink-0 whitespace-nowrap font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
-                <span className="min-w-0 truncate text-ink-3">{primaryApproval.summary}</span>
+        <div
+          className="relative z-20 h-0 shrink-0"
+          style={{
+            transform: keyboardHeight > 0 ? `translateY(-${keyboardHeight}px)` : "none"
+          }}
+        >
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 px-3 pb-2 sm:px-6"
+            role="status"
+          >
+            {primaryApproval.kind === "confirm" ? (
+              <div className="pointer-events-auto mx-auto flex w-full max-w-[48rem] justify-center">
+                <div className="max-h-[60vh] w-full max-w-[480px] overflow-y-auto rounded-[16px] shadow-overlay">
+                  <ApprovalConfirm
+                    title={primaryApproval.summary}
+                    message={primaryApproval.message ?? ""}
+                    state={confirmState}
+                    onAnswer={(granted) => void answerConfirm(granted)}
+                  />
+                </div>
               </div>
-              <ApprovalCard
-                key={primaryApproval.id}
-                questions={primaryApproval.questions}
-                onSubmitted={(answers, customAnswers) => {
-                  void submitApprovalAnswer(answers, customAnswers);
-                }}
-              />
-            </div>
-          ) : (
-            <p className="mx-auto w-full max-w-[48rem] text-[13.5px] text-ink">
-              {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {primaryApproval.summary}
-            </p>
-          )}
+            ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
+              <div className="pointer-events-auto mx-auto flex max-h-[60vh] w-full max-w-[48rem] flex-col gap-2 overflow-y-auto rounded-[16px] border border-line bg-surface/95 p-2.5 shadow-overlay backdrop-blur-md">
+                <div className="flex items-center justify-between gap-2 px-1 text-[12.5px] text-ink-3">
+                  <span className="shrink-0 whitespace-nowrap font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
+                  <span className="min-w-0 truncate text-ink-3">{primaryApproval.summary}</span>
+                </div>
+                <ApprovalCard
+                  key={primaryApproval.id}
+                  questions={primaryApproval.questions}
+                  onSubmitted={(answers, customAnswers) => {
+                    void submitApprovalAnswer(answers, customAnswers);
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="pointer-events-auto mx-auto w-full max-w-[48rem] rounded-[12px] border border-line bg-surface/95 px-3.5 py-2.5 text-[13.5px] text-ink shadow-overlay backdrop-blur-md">
+                {approvals.length} pendiente{approvals.length === 1 ? "" : "s"}: {primaryApproval.summary}
+              </p>
+            )}
+          </div>
         </div>
       )}
       {!isSubagent && (
