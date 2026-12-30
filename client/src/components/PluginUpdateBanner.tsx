@@ -205,7 +205,7 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
       return null;
     case "available":
       return (
-        <div className="roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-line bg-surface p-2.5">
+        <div className="anim-panel-enter roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-line bg-surface p-2.5">
           <p className="roam-plugin-banner-title text-[13px] font-medium text-ink">
             {state.updates.length === 1
               ? "1 actualización pendiente"
@@ -241,7 +241,7 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
         <div
           role="status"
           aria-live="polite"
-          className="roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-line bg-surface p-2.5"
+          className="anim-panel-enter roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-line bg-surface p-2.5"
         >
           <p className="text-[13px] font-medium text-ink">Actualizando plugins</p>
           <p className="mt-1 text-[12px] leading-[1.4] text-ink-2">
@@ -253,7 +253,7 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
       return (
         <div
           role="alert"
-          className="roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-[color-mix(in_srgb,var(--red)_42%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,var(--surface))] p-2.5"
+          className="anim-panel-enter roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-[color-mix(in_srgb,var(--red)_42%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,var(--surface))] p-2.5"
         >
           <div className="flex items-center gap-1.5 text-red">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
