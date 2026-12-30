@@ -108,6 +108,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         options.pluginUpdater ??
         createPluginUpdater({
           checkIntervalMs: config.pluginCheckIntervalMs,
+          piBin: config.piBin,
           sessionManager,
           onSessionsRetired: (ids) => {
             for (const id of ids) registry.retire(id);

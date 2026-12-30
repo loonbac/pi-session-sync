@@ -7,7 +7,7 @@
 
 export interface PluginUpdateItem {
   name: string;
-  kind: "npm" | "git";
+  kind: "npm" | "git" | "pi";
   currentVersion: string;
   latestVersion: string;
 }
@@ -63,7 +63,7 @@ function readPluginUpdateItem(raw: unknown): PluginUpdateItem | null {
   if (
     typeof item.name !== "string" ||
     item.name.trim() === "" ||
-    (item.kind !== "npm" && item.kind !== "git") ||
+    (item.kind !== "npm" && item.kind !== "git" && item.kind !== "pi") ||
     typeof item.currentVersion !== "string" ||
     typeof item.latestVersion !== "string"
   ) {
@@ -208,8 +208,8 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
         <div className="roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-line bg-surface p-2.5">
           <p className="roam-plugin-banner-title text-[13px] font-medium text-ink">
             {state.updates.length === 1
-              ? "1 actualización de plugins pendiente"
-              : `${state.updates.length} actualizaciones de plugins pendientes`}
+              ? "1 actualización pendiente"
+              : `${state.updates.length} actualizaciones pendientes`}
           </p>
           <ul className="roam-plugin-banner-list mt-1.5 flex flex-col gap-1">
             {state.updates.map((item, index) => (

@@ -24,12 +24,18 @@ const gitUpdate = {
   currentVersion: "abc1234",
   latestVersion: "def5678"
 };
+const piUpdate = {
+  name: "pi",
+  kind: "pi",
+  currentVersion: "1.11.0",
+  latestVersion: "1.12.0"
+};
 
 test("readPluginUpdateState acepta los cinco estados explícitos", () => {
   const states: PluginUpdateState[] = [
     { kind: "idle", lastCheckedAt: null, lastUpdatedAt: null },
     { kind: "checking", lastCheckedAt: 100, lastUpdatedAt: null },
-    { kind: "available", checkedAt: 200, lastUpdatedAt: null, updates: [npmUpdate] },
+    { kind: "available", checkedAt: 200, lastUpdatedAt: null, updates: [npmUpdate, piUpdate] },
     {
       kind: "updating",
       startedAt: 300,
