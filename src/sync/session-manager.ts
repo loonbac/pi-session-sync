@@ -61,11 +61,12 @@ const STDERR_TAIL_CHARS = 8_192;
  * Los hijos Pi que este daemon lanza y controla (S2 de
  * odd/tasks/pi-session-manager.md).
  *
- * Cada workspace tiene a lo sumo una sesión gestionada viva: un segundo
- * arranque es un conflicto, y la salida del hijo (ordenada o por SIGTERM)
- * libera el workspace. El hijo hereda el entorno del daemon, así que una
- * extensión de Pi normal publica de vuelta a este mismo daemon y aparece en
- * `GET /sessions` como cualquier otra sesión publicada.
+ * Un workspace puede ejecutar varias sesiones gestionadas a la vez; solo
+ * reanudar un `sessionId` que ya está vivo es un conflicto. La salida del hijo
+ * (ordenada o por SIGTERM) retira esa sesión de `live`. El hijo hereda el
+ * entorno del daemon, así que una extensión de Pi normal publica de vuelta a
+ * este mismo daemon y aparece en `GET /sessions` como cualquier otra sesión
+ * publicada.
  */
 export function createSessionManager(options: SessionManagerOptions): SessionManager {
   const spawn = options.spawn ?? defaultSpawn;
@@ -73,13 +74,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const live = new Map<string, ManagedEntry>();
 
   async function start(input: { workspaceId: string; path: string; resumeSessionId?: string }): Promise<SpawnedSession> {
-    for (const entry of live.values()) {
-      if (entry.workspaceId === input.workspaceId) {
-        throw new SessionManagerError("conflict", `workspace ${input.workspaceId} already runs a managed session`);
-      }
+    const resume = input.resumeSessionId;
+    if (resume && live.has(resume)) {
+      throw new SessionManagerError("conflict", `session ${resume} is already live`);
     }
 
-    const resume = input.resumeSessionId;
     const sessionId = resume ?? randomUUID();
     const args = ["--mode", "rpc", ...(resume ? ["--session", resume] : ["--session-id", sessionId])];
 

@@ -552,14 +552,19 @@ test("sessions/start + sessions/stop: lifecycle with the fake pi, including conf
     assert.equal(startedBody.workspaceId, ws.id);
     assert.equal(startedBody.mode, "new");
 
-    const conflict = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id }) });
-    assert.equal(conflict.status, 409, "un segundo arranque vivo en el mismo workspace es conflicto");
+    const second = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id }) });
+    assert.equal(second.status, 200, "un segundo arranque vivo en el mismo workspace está permitido");
+    const secondBody = (await second.json()) as { sessionId: string; workspaceId: string; mode: string };
+    assert.equal(secondBody.workspaceId, ws.id);
+    assert.notEqual(secondBody.sessionId, startedBody.sessionId);
 
     const resumed = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id, resumeSessionId: startedBody.sessionId }) });
-    assert.equal(resumed.status, 409, "reanudar tampoco puede mientras haya sesión viva");
+    assert.equal(resumed.status, 409, "reanudar la misma sesión mientras ya está viva sigue siendo conflicto");
 
     const stopped = await fetch(`${base}/sessions/stop`, { method: "POST", headers, body: JSON.stringify({ sessionId: startedBody.sessionId }) });
     assert.equal(stopped.status, 204);
+    const stoppedSecond = await fetch(`${base}/sessions/stop`, { method: "POST", headers, body: JSON.stringify({ sessionId: secondBody.sessionId }) });
+    assert.equal(stoppedSecond.status, 204);
 
     await delay(700); // el hijo muere por SIGTERM (plazo 300ms); el workspace queda libre
     const restart = await fetch(`${base}/sessions/start`, { method: "POST", headers, body: JSON.stringify({ workspaceId: ws.id, resumeSessionId: "old-session" }) });
