@@ -117,7 +117,7 @@ test("session-manager: resume passes `--session <resumeSessionId>` and keeps tha
   }
 });
 
-test("session-manager: a second live session for the same workspace is a typed conflict", async () => {
+test("session-manager: allows multiple live sessions in the same workspace while rejecting duplicate live resumeSessionId", async () => {
   const dir = scratchDir();
   const piBin = writeFakePi(dir);
   const workspace = join(dir, "workspace");
@@ -125,14 +125,16 @@ test("session-manager: a second live session for the same workspace is a typed c
   const manager = createSessionManager({ piBin, baseEnv: process.env, killTimeoutMs: 500 });
   try {
     const first = await manager.start({ workspaceId: "ws-3", path: workspace });
+    const second = await manager.start({ workspaceId: "ws-3", path: workspace });
+    assert.equal(second.workspaceId, first.workspaceId);
+    assert.notEqual(second.sessionId, first.sessionId);
+    assert.equal(manager.list().filter((s) => s.workspaceId === "ws-3").length, 2);
+
+    // Resuming an already-live sessionId is still a typed conflict.
     await assert.rejects(
-      () => manager.start({ workspaceId: "ws-3", path: workspace }),
+      () => manager.start({ workspaceId: "ws-3", path: workspace, resumeSessionId: first.sessionId }),
       (error: unknown) => error instanceof SessionManagerError && error.code === "conflict"
     );
-    // A different workspace is free to start.
-    mkdirSync(join(dir, "other"));
-    const other = await manager.start({ workspaceId: "ws-4", path: join(dir, "other") });
-    assert.notEqual(other.workspaceId, first.workspaceId);
   } finally {
     await manager.stopAll();
     rmSync(dir, { recursive: true, force: true });
