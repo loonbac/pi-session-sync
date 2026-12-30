@@ -410,12 +410,12 @@ test("WorkspacesSection hands the workspace to onStarted and removes the layout-
   const section = source("components/WorkspacesSection.tsx");
   assert.match(
     section,
-    /onStarted:\s*\(sessionId:\s*string,\s*workspace\?:\s*Workspace\)\s*=>\s*void/,
+    /onStarted:\s*\(sessionId:\s*string,\s*workspace\?:\s*Workspace,\s*displayName\?:\s*string\)\s*=>\s*void/,
     "onStarted recibe también el workspace para la sesión optimista"
   );
   assert.match(
     section,
-    /onStarted\(result\.sessionId,\s*workspace\)/,
+    /onStarted\(result\.sessionId,\s*workspace,\s*displayName\)/,
     "pasa el workspace elegido al arrancar"
   );
   assert.doesNotMatch(section, /Iniciando sesión…/, "sin línea que aparezca y desaparezca saltando el layout");
@@ -435,7 +435,7 @@ test("main.tsx creates an optimistic starting session immediately and hands off 
     /Object\.values\(startingSessions\)\.filter\(\(pending\) => !sessions\.some\(\(live\) => live\.sessionId === pending\.sessionId\)\)/,
     "fusiona optimistas con vivas sin duplicar por sessionId"
   );
-  assert.match(main, /onStarted=\{\(sessionId,\s*workspace\)\s*=>/, "usa el workspace recibido en onStarted");
+  assert.match(main, /onStarted=\{\(sessionId,\s*workspace,\s*displayName\)\s*=>/, "usa el workspace recibido en onStarted");
 });
 
 test("isSessionAlreadyOpen and describeCallFailure guard against resuming already-open sessions", () => {

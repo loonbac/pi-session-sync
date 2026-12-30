@@ -1364,7 +1364,7 @@ function App() {
             onSelectSession={setSelectedId}
             onCloseSession={closeManagedSession}
             query={query}
-            onStarted={(sessionId, workspace) => beginOptimisticSession(sessionId, workspace)}
+            onStarted={(sessionId, workspace, displayName) => beginOptimisticSession(sessionId, workspace, displayName)}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
           />
           <div className="roam-browse">
