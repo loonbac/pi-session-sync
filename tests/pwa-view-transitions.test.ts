@@ -59,3 +59,12 @@ test("chat skeleton reserves real geometry with invisible placeholders and cross
   assert.ok(!motion.includes("view-transition-name: skeleton-surface"), "sin snapshot nombrado dentro del hilo scrolleable");
   assert.ok(!motion.includes("@keyframes vt-skeleton-reveal"), "sin mascara sobre elemento nombrado scrolleable");
 });
+
+test("major actions all run under a view transition: picker open/close and image lightbox", () => {
+  const main = clientSource("main.tsx");
+  const chat = clientSource("chat.tsx");
+  assert.ok(main.includes("withViewTransition(() => setPickerOpen(true))"), "abrir workspace picker transiciona");
+  assert.ok(main.includes("withViewTransition(() => setPickerOpen(false))"), "cerrar workspace picker transiciona");
+  assert.ok(chat.includes("withViewTransition(() => setPreviewImage(image))"), "abrir imagen transiciona");
+  assert.ok(chat.includes("withViewTransition(() => setPreviewImage(null))"), "cerrar imagen transiciona");
+});
