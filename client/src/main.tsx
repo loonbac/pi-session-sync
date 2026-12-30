@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
+import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
@@ -13,7 +13,7 @@ import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
 import NotificationToggle from "./components/NotificationToggle";
-import EngramView from "./components/EngramView";
+const EngramView = lazy(() => import("./components/EngramView"));
 import QuotaPanel, {
   type ProviderQuotaState,
   type QuotaGroup,
@@ -1106,7 +1106,9 @@ function App() {
   if (mainView.kind === "engram" && isNarrow) {
     return (
       <main className="anim-view-enter flex h-full w-full flex-col overflow-hidden bg-canvas" style={rootStyle}>
-        <EngramView token={token} onBack={() => setMainView({ kind: "empty" })} />
+        <Suspense fallback={null}>
+          <EngramView token={token} onBack={() => setMainView({ kind: "empty" })} />
+        </Suspense>
       </main>
     );
   }
@@ -1386,7 +1388,11 @@ function App() {
           {(() => {
             switch (mainView.kind) {
               case "engram":
-                return <EngramView token={token} embedded />;
+                return (
+                  <Suspense fallback={null}>
+                    <EngramView token={token} embedded />
+                  </Suspense>
+                );
               case "empty":
                 return <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>;
               case "session":

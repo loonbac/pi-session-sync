@@ -699,9 +699,11 @@
 
 .roam-quota-fill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: inherit;
-  transition: width 220ms ease, background-color 220ms ease;
+  transform-origin: left center;
+  transition: transform 220ms ease, background-color 220ms ease;
 }
 
 .roam-quota-fill-ok {

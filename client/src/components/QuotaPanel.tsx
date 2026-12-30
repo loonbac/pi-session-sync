@@ -376,7 +376,7 @@ function QuotaBarRow({
       >
         <span
           className={`roam-quota-fill roam-quota-fill-${tone}`}
-          style={{ width: `${Math.round(fraction * 100)}%` }}
+          style={{ transform: `scaleX(${fraction})` }}
         />
       </div>
       <span className="roam-quota-value">
