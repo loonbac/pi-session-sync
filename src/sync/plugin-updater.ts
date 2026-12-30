@@ -12,6 +12,8 @@ const DEFAULT_CHECK_INTERVAL_MS = 1_800_000; // 30 min
 const DEFAULT_INITIAL_DELAY_MS = 30_000;
 const COMMAND_TIMEOUT_MS = 20_000;
 const INSTALL_TIMEOUT_MS = 120_000;
+const PI_NPM_PACKAGE = "@earendil-works/pi-coding-agent";
+const SEMVER_RE = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/;
 
 interface DiscoveredGitTarget {
   name: string;
@@ -27,6 +29,8 @@ export interface PluginUpdaterOptions {
   autoApplyWhenIdle?: boolean;
   /** Pi agent directory containing `settings.json`, `npm/`, and `git/`. Defaults to `~/.pi/agent`. */
   piAgentDir?: string;
+  /** Pi CLI binary path (`PI_SYNC_PI_BIN`). When set, also checks and updates Pi itself. */
+  piBin?: string;
   /** Managed session lifecycle controller for close-all / reopen-all. */
   sessionManager?: Pick<SessionManager, "list" | "stopAll" | "start">;
   /** Called right after stopping managed sessions so the daemon can retire them from registry. */
@@ -101,6 +105,16 @@ async function runCmd(
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...options.env }
   });
   return stdout.trim();
+}
+
+async function checkPiVersion(piBin: string): Promise<PluginUpdateItem | null> {
+  const [rawCurrent, latestVersion] = await Promise.all([
+    runCmd(piBin, ["--version"]),
+    runCmd("npm", ["view", PI_NPM_PACKAGE, "version"])
+  ]);
+  const currentVersion = rawCurrent.match(SEMVER_RE)?.[0] ?? rawCurrent.trim();
+  if (!currentVersion || !latestVersion || latestVersion === currentVersion) return null;
+  return { name: "pi", kind: "pi", currentVersion, latestVersion };
 }
 
 async function checkNpmPackage(piAgentDir: string, pkgName: string): Promise<PluginUpdateItem | null> {
@@ -191,6 +205,7 @@ export function createPluginUpdater(options: PluginUpdaterOptions = {}): PluginU
   const initialDelayMs = options.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
   const autoApplyWhenIdle = options.autoApplyWhenIdle ?? true;
   const piAgentDir = options.piAgentDir ?? join(homedir(), ".pi", "agent");
+  const piBin = options.piBin?.trim() || "";
   const now = options.now ?? Date.now;
   const setTimeoutFn = options.setTimeoutFn ?? setTimeout;
   const clearTimeoutFn = options.clearTimeoutFn ?? clearTimeout;
@@ -201,6 +216,9 @@ export function createPluginUpdater(options: PluginUpdaterOptions = {}): PluginU
     const packages = readConfiguredPackages(piAgentDir);
     gitTargets.clear();
     const tasks: Array<Promise<PluginUpdateItem | null>> = [];
+    if (piBin) {
+      tasks.push(checkPiVersion(piBin));
+    }
     const usedLabels = new Set<string>();
     const uniqueLabel = (preferred: string, dir: string): string => {
       let label = preferred;
@@ -255,6 +273,10 @@ export function createPluginUpdater(options: PluginUpdaterOptions = {}): PluginU
   }
 
   async function defaultInstallUpdates(updates: PluginUpdateItem[]): Promise<void> {
+    if (piBin && updates.some((u) => u.kind === "pi")) {
+      await runCmd(piBin, ["update", "pi"], { timeoutMs: INSTALL_TIMEOUT_MS });
+    }
+
     const npmSpecs = updates.filter((u) => u.kind === "npm").map((u) => `${u.name}@latest`);
     if (npmSpecs.length > 0) {
       await runCmd("npm", ["install", "--no-audit", "--no-fund", ...npmSpecs], {

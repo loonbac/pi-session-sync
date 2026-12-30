@@ -222,7 +222,7 @@ export interface QuotaSnapshot {
 
 export interface PluginUpdateItem {
   name: string;
-  kind: "npm" | "git";
+  kind: "npm" | "git" | "pi";
   currentVersion: string;
   latestVersion: string;
 }

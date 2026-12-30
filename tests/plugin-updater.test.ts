@@ -284,4 +284,83 @@ describe("createPluginUpdater", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("detects and installs Pi self-updates via piBin when a newer @earendil-works/pi-coding-agent version exists", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pi-selfupdate-"));
+    const fakeBin = join(root, "bin");
+    const agentDir = join(root, "agent");
+    const logFile = join(root, "pi-calls.log");
+    const versionFile = join(root, "pi-version.txt");
+    mkdirSync(fakeBin, { recursive: true });
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [] }));
+    writeFileSync(versionFile, "1.11.0\n");
+
+    const fakePi = join(fakeBin, "pi");
+    writeFileSync(
+      fakePi,
+      `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> ${JSON.stringify(logFile)}
+if [[ "\${1:-}" == "--version" ]]; then
+  cat ${JSON.stringify(versionFile)}
+  exit 0
+fi
+if [[ "\${1:-}" == "update" && "\${2:-}" == "pi" ]]; then
+  echo "1.12.0" > ${JSON.stringify(versionFile)}
+  exit 0
+fi
+exit 1
+`,
+      { mode: 0o755 }
+    );
+
+    const fakeNpm = join(fakeBin, "npm");
+    writeFileSync(
+      fakeNpm,
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "view" && "\${2:-}" == "@earendil-works/pi-coding-agent" && "\${3:-}" == "version" ]]; then
+  echo "1.12.0"
+  exit 0
+fi
+exit 1
+`,
+      { mode: 0o755 }
+    );
+
+    const prevPath = process.env.PATH ?? "";
+    process.env.PATH = `${fakeBin}:${prevPath}`;
+    try {
+      const manager = createFakeSessionManager([
+        { sessionId: "s-1", workspaceId: "ws-1", path: "/repo", startedAt: 1 }
+      ]);
+      const updater = createPluginUpdater({
+        piAgentDir: agentDir,
+        piBin: fakePi,
+        sessionManager: manager,
+        autoApplyWhenIdle: false
+      });
+
+      const available = await updater.checkNow();
+      assert.equal(available.kind, "available");
+      assert.deepEqual(available.updates, [
+        { name: "pi", kind: "pi", currentVersion: "1.11.0", latestVersion: "1.12.0" }
+      ]);
+
+      const applied = await updater.applyUpdates();
+      assert.equal(applied.kind, "idle");
+      assert.deepEqual(manager.calls, ["stopAll", "start:ws-1:s-1"]);
+
+      const nextCheck = await updater.checkNow();
+      assert.equal(nextCheck.kind, "idle");
+
+      const piLog = execFileSync("cat", [logFile], { encoding: "utf8" });
+      assert.match(piLog, /^update pi$/m);
+      updater.dispose();
+    } finally {
+      process.env.PATH = prevPath;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
