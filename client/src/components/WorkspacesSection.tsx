@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import HoldButton from "./atoms/HoldButton";
+import InlineAlert from "./primitives/InlineAlert";
 import TaskRows, { type TaskRow } from "./primitives/TaskRows";
 import { authHeaders } from "../lib/auth-headers";
+import { pushToast } from "../lib/toast";
 import {
   describeCallFailure,
   formatWorkspaceSessionDate,
@@ -137,12 +139,12 @@ export default function WorkspacesSection({
         body: JSON.stringify(payload)
       });
       if (!response.ok) {
-        setError(await readCallFailure(response, "no se pudo iniciar la sesión"));
+        pushToast(await readCallFailure(response, "no se pudo iniciar la sesión"), "error");
         return;
       }
       const result = (await response.json().catch(() => null)) as Partial<StartSessionResult> | null;
       if (!result || typeof result.sessionId !== "string" || result.sessionId === "") {
-        setError(describeCallFailure(500, "respuesta inesperada al iniciar la sesión"));
+        pushToast(describeCallFailure(500, "respuesta inesperada al iniciar la sesión"), "error");
         return;
       }
       setResumeFor(null);
@@ -150,7 +152,7 @@ export default function WorkspacesSection({
       onStarted(result.sessionId, workspace);
       onChanged?.();
     } catch {
-      setError("sin conexión — no se pudo iniciar la sesión");
+      pushToast("sin conexión — no se pudo iniciar la sesión", "error");
     } finally {
       setBusyKey("");
       setStartingSessionId(null);
@@ -166,7 +168,7 @@ export default function WorkspacesSection({
         headers: authHeaders(tokenRef.current)
       });
       if (!response.ok && response.status !== 204) {
-        setError(await readCallFailure(response, "no se pudo eliminar el workspace"));
+        pushToast(await readCallFailure(response, "no se pudo eliminar el workspace"), "error");
         setResetKeys((current) => ({ ...current, [workspace.id]: (current[workspace.id] ?? 0) + 1 }));
         return;
       }
@@ -179,7 +181,7 @@ export default function WorkspacesSection({
         }, 220);
       }, RESET_AFTER_MS);
     } catch {
-      setError("sin conexión — no se pudo eliminar el workspace");
+      pushToast("sin conexión — no se pudo eliminar el workspace", "error");
       setResetKeys((current) => ({ ...current, [workspace.id]: (current[workspace.id] ?? 0) + 1 }));
     } finally {
       setBusyKey("");
@@ -207,9 +209,7 @@ export default function WorkspacesSection({
     return error !== "" ? (
       <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
         <h2 className="roam-section-title px-0">Workspaces</h2>
-        <p role="alert" className="px-0 py-1 text-[13px] leading-[1.45] text-red">
-          {error}
-        </p>
+        <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mt-1" />
       </section>
     ) : null;
   }
@@ -218,9 +218,7 @@ export default function WorkspacesSection({
     <section aria-label="Workspaces" className="roam-section px-2.5 pb-2">
       <h2 className="roam-section-title px-1">Workspaces</h2>
       {error !== "" && (
-        <p role="alert" className="px-1 py-1 text-[13px] leading-[1.45] text-red">
-          {error}
-        </p>
+        <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mb-1.5" />
       )}
       <ul className="flex flex-col gap-1">
         {visibleWorkspaces.map((workspace) => {
@@ -328,9 +326,7 @@ export default function WorkspacesSection({
               {resumeOpen && (
                 <div className="mx-2 border-t border-line pb-2 pt-1.5">
                   {resumeError !== "" && (
-                    <p role="alert" className="py-1 text-[13px] leading-[1.45] text-red">
-                      {resumeError}
-                    </p>
+                    <InlineAlert role="alert" message={resumeError} onDismiss={() => setResumeError("")} className="mb-1.5" />
                   )}
                   {resumeLoading && (
                     <p className="py-1 text-[13px] text-ink-3">Cargando sesiones previas…</p>

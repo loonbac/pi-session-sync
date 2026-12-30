@@ -15,7 +15,9 @@ import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTask
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ApprovalConfirm, { canRespondToConfirm, type ApprovalConfirmState } from "./components/primitives/ApprovalConfirm";
 import GlideMenu from "./components/primitives/GlideMenu";
+import InlineAlert from "./components/primitives/InlineAlert";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
+import { pushToast } from "./lib/toast";
 import { parsePromptToken, replacePromptToken } from "./lib/prompt-token";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import { groupAssistantEntries } from "./lib/thread-grouping";
@@ -302,6 +304,35 @@ export default function ChatView({
   const [filesError, setFilesError] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
+
+  useEffect(() => {
+    if (stopState === "failed") {
+      pushToast("no se pudo detener (esa sesión no tiene canal de control abierto)", "error");
+    }
+  }, [stopState]);
+
+  useEffect(() => {
+    if (modelState === "switched") {
+      pushToast("modelo cambiado en esta sesión", "success");
+    } else if (modelState === "failed") {
+      pushToast("no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)", "error");
+    }
+  }, [modelState]);
+
+  useEffect(() => {
+    if (!commandNotice) return;
+    const isErr = /no se pudo|no llegó|sin conexión|demasiado grande|no es una imagen/i.test(commandNotice);
+    pushToast(commandNotice, isErr ? "error" : "info");
+    setCommandNotice(null);
+  }, [commandNotice]);
+
+  useEffect(() => {
+    if (sendState.kind === "closed") {
+      pushToast("Esa sesión ya no está abierta", "error");
+    } else if (sendState.kind === "failed") {
+      pushToast(`No se pudo enviar (${sendState.status})`, "error");
+    }
+  }, [sendState]);
   const [dictating, setDictating] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ mediaType: string; data: string } | null>(null);
   const [confirmState, setConfirmState] = useState<ApprovalConfirmState>({ kind: "idle" });
@@ -1469,9 +1500,7 @@ export default function ChatView({
                 {resumeOpen && (
                   <div className="anim-panel-enter w-full rounded-[12px] border border-line bg-surface p-2 text-left shadow-card">
                     {resumeError !== "" && (
-                      <p role="alert" className="px-2 py-1 text-[13px] leading-[1.45] text-red">
-                        {resumeError}
-                      </p>
+                      <InlineAlert role="alert" message={resumeError} onDismiss={() => setResumeError("")} className="mb-1.5" />
                     )}
                     {resumeLoading && (
                       <p className="px-2 py-1.5 text-[13px] text-ink-3">
@@ -1687,31 +1716,12 @@ export default function ChatView({
         }}
       >
         {!isReachable && (
-          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            {disabledReason}
-          </p>
-        )}
-        {stopState === "failed" && (
-          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            no se pudo detener (esa sesión no tiene canal de control abierto)
-          </p>
-        )}
-        {(modelState === "switched" || modelState === "failed") && (
-          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            {modelState === "switched" && "modelo cambiado en esta sesión"}
-            {modelState === "failed" && "no se pudo cambiar el modelo (esa sesión no tiene canal de control abierto)"}
-          </p>
-        )}
-        {commandNotice !== null && (
-          <p role="status" className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            {commandNotice}
-          </p>
-        )}
-        {(sendState.kind === "closed" || sendState.kind === "failed") && (
-          <p className="mx-auto w-full max-w-[48rem] px-1 pb-1 text-[14px] text-ink-3">
-            {sendState.kind === "closed" && "esa sesión ya no está abierta"}
-            {sendState.kind === "failed" && `no se pudo enviar (${sendState.status})`}
-          </p>
+          <InlineAlert
+            tone="info"
+            role="status"
+            message={disabledReason}
+            className="mx-auto mb-2 w-full max-w-[48rem]"
+          />
         )}
         <div ref={composerAnchorRef} data-composer className="relative mx-auto w-full max-w-[48rem]">
           {/* unified @ sources / / commands gliding popover */}
