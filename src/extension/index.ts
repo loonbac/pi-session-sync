@@ -259,6 +259,8 @@ export default function (pi: PiHost): void {
   let inboxClient: InboxClient | null = null;
   let latestCtx: ExtensionContextView | null = null;
   let hasAutoNamed = false;
+  let hasUserNamedSession = false;
+  let titleGuidanceInjected = false;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
   let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
   let pendingSelect: {
@@ -511,6 +513,9 @@ export default function (pi: PiHost): void {
   const publishCurrent = async (options: { force?: boolean } = {}): Promise<void> => {
     const liveName = latestCtx?.sessionManager.getSessionName?.()?.trim();
     if (liveName && liveName.toLowerCase() !== "unnamed" && sessionId && liveName !== state.view().name) {
+      // A live name that diverged from what we published came from the user
+      // (/name): from here on the agent title tool must not override it.
+      hasUserNamedSession = true;
       state.update({ name: liveName });
     }
     // En algunos hosts getAllTools/scopedModels no están disponibles en el
@@ -1053,12 +1058,63 @@ export default function (pi: PiHost): void {
             pi.registerTool(tool);
           }
         }
+        if (!existingNames.has("set_session_title")) {
+          pi.registerTool({
+            name: "set_session_title",
+            description:
+              "Set a short title (max 6 words, no trailing ellipsis) for this session, summarizing what it is about. Call it once after your first substantive reply, only when the user has not already named the session.",
+            parameters: {
+              type: "object",
+              required: ["title"],
+              properties: {
+                title: {
+                  type: "string",
+                  description: "Short session title, at most 6 words."
+                }
+              },
+              additionalProperties: false
+            },
+            promptGuidelines: [
+              "After your first substantive reply, call set_session_title once with a short title (max 6 words) for this conversation, unless the user already named it."
+            ],
+            execute: async (_toolCallId: string, params: Record<string, unknown>) => {
+              const rawTitle = typeof params.title === "string" ? params.title : "";
+              const title = rawTitle.replace(/\s+/g, " ").replace(/…$/, "").trim().slice(0, 48);
+              if (!title) {
+                return { content: [{ type: "text" as const, text: "Title must not be empty." }] };
+              }
+              const liveName = latestCtx?.sessionManager.getSessionName?.()?.trim();
+              const userRenamed = Boolean(
+                liveName && liveName.toLowerCase() !== "unnamed" && liveName !== state.view().name
+              );
+              if (hasUserNamedSession || userRenamed) {
+                return {
+                  content: [{ type: "text" as const, text: `Ignored: the user already named this session "${liveName ?? title}".` }],
+                  details: { ignored: true }
+                };
+              }
+              try {
+                pi.setSessionName?.(title);
+              } catch {
+                // Still publish the title even if the host lacks setSessionName.
+              }
+              hasAutoNamed = true;
+              state.update({ name: title });
+              void publishCurrent({ force: true });
+              return {
+                content: [{ type: "text" as const, text: `Session title set to: ${title}` }],
+                details: { title }
+              };
+            }
+          });
+        }
       }
     } catch {
       // Peer tool registration must never crash session_start.
     }
     const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
     const hasExplicitName = Boolean(publishedName && publishedName.toLowerCase() !== "unnamed");
+    hasUserNamedSession = hasExplicitName;
     let initialName: string | null = hasExplicitName ? publishedName! : null;
     if (!initialName) {
       try {
@@ -1140,6 +1196,15 @@ export default function (pi: PiHost): void {
     if (ctx) latestCtx = ctx;
     if (tryAutoName(extractBeforeAgentStartText(event), ctx)) {
       await publishCurrent();
+    }
+    if (!hasUserNamedSession && !titleGuidanceInjected) {
+      const basePrompt = isRecord(event) && typeof event.systemPrompt === "string" ? event.systemPrompt : undefined;
+      if (basePrompt) {
+        titleGuidanceInjected = true;
+        return {
+          systemPrompt: `${basePrompt}\n\nAfter your first reply in this conversation, call set_session_title once with a short title (max 6 words, no trailing ellipsis) summarizing what this session is about, unless the user already named the session.`
+        };
+      }
     }
     return undefined;
   });
