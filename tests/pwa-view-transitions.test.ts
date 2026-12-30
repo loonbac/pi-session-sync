@@ -88,3 +88,20 @@ test("every expandable or navigational surface animates instead of cutting", () 
   assert.ok(approvalCard.includes("anim-panel-enter btn-spring mx-auto block"), "pill Abrir la pregunta entra animada");
   assert.ok(main.includes("withViewTransition(() => {\n      setTokenDraft"), "gate de token a app transiciona");
 });
+
+test("every loading surface has a skeleton instead of plain loading text", () => {
+  const workspaces = clientSource("components/WorkspacesSection.tsx");
+  const chat = clientSource("chat.tsx");
+  const picker = clientSource("components/WorkspacePicker.tsx");
+  const engram = clientSource("components/EngramView.tsx");
+  assert.ok(workspaces.includes("anim-skeleton absolute inset-0"), "workspaces/sesiones previas con skeleton");
+  assert.ok(!workspaces.includes("Cargando workspaces…"), "sin texto suelto Cargando workspaces");
+  assert.ok(!workspaces.includes("Cargando sesiones previas…"), "sin texto suelto Cargando sesiones previas");
+  assert.ok(chat.includes("anim-skeleton absolute inset-0"), "chat con skeleton de hilo y de sesiones previas");
+  assert.ok(!chat.includes("Cargando sesiones anteriores…"), "sin texto suelto Cargando sesiones anteriores");
+  assert.ok(picker.includes("anim-skeleton absolute inset-0"), "picker con skeleton de carpetas");
+  assert.ok(!picker.includes("Cargando carpetas…"), "sin texto suelto Cargando carpetas");
+  assert.ok(engram.includes("anim-skeleton absolute inset-0"), "Engram con skeleton en las tres cargas");
+  assert.ok(!engram.includes("Cargando memorias…"), "sin texto suelto Cargando memorias");
+  assert.ok(!engram.includes("Cargando memoria…"), "sin texto suelto Cargando memoria");
+});
