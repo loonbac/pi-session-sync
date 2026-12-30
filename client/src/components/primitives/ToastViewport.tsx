@@ -15,7 +15,7 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
       return (
         <span
           aria-hidden="true"
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-tint text-red"
+          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--red)_20%,transparent)] text-red"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="9.5" />
@@ -49,14 +49,26 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
   }
 }
 
-function borderClass(tone: ToastTone): string {
+function cardToneClasses(tone: ToastTone): { card: string; text: string; close: string } {
   switch (tone) {
     case "error":
-      return "border-[color-mix(in_srgb,var(--red)_28%,var(--line))]";
+      return {
+        card: "border-[color-mix(in_srgb,var(--red)_48%,transparent)] bg-[color-mix(in_srgb,var(--red)_16%,var(--surface))]",
+        text: "font-medium text-red",
+        close: "text-red/75 hover:bg-[color-mix(in_srgb,var(--red)_14%,transparent)] hover:text-red"
+      };
     case "success":
-      return "border-[color-mix(in_srgb,var(--green)_28%,var(--line))]";
+      return {
+        card: "border-[color-mix(in_srgb,var(--green)_36%,transparent)] bg-[color-mix(in_srgb,var(--green)_12%,var(--surface))]",
+        text: "text-ink",
+        close: "text-ink-3 hover:bg-hover hover:text-ink"
+      };
     case "info":
-      return "border-line";
+      return {
+        card: "border-line bg-[color-mix(in_srgb,var(--surface)_94%,transparent)]",
+        text: "text-ink",
+        close: "text-ink-3 hover:bg-hover hover:text-ink"
+      };
   }
 }
 
@@ -69,18 +81,20 @@ function ToastCard({ toast }: { toast: ToastItem }) {
     return () => window.clearTimeout(timer);
   }, [toast.id, toast.tone, paused]);
 
+  const toneStyle = cardToneClasses(toast.tone);
+
   return (
     <div
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
-      className={`anim-panel-enter pointer-events-auto flex items-start gap-2.5 rounded-[12px] border ${borderClass(toast.tone)} bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] px-3.5 py-2.5 shadow-raised backdrop-blur-md`}
+      className={`anim-panel-enter pointer-events-auto flex items-start gap-2.5 rounded-[12px] border ${toneStyle.card} px-3.5 py-2.5 shadow-raised backdrop-blur-md`}
     >
       <ToastIcon tone={toast.tone} />
       <p
         role={toast.tone === "error" ? "alert" : "status"}
-        className="min-w-0 flex-1 text-[13px] leading-[1.45] text-ink"
+        className={`min-w-0 flex-1 text-[13px] leading-[1.45] ${toneStyle.text}`}
       >
         {toast.message}
       </p>
@@ -88,7 +102,7 @@ function ToastCard({ toast }: { toast: ToastItem }) {
         type="button"
         onClick={() => dismissToast(toast.id)}
         aria-label="Cerrar notificación"
-        className="-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+        className={`-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] transition-colors ${toneStyle.close}`}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M18 6L6 18M6 6l12 12" />
@@ -99,8 +113,8 @@ function ToastCard({ toast }: { toast: ToastItem }) {
 }
 
 /**
- * Floating notification stack anchored at top-right on desktop and top-center
- * (respecting safe-area-inset-top) on mobile.
+ * Floating notification stack anchored at top-center across desktop and mobile
+ * (respecting safe-area-inset-top).
  */
 export default function ToastViewport() {
   const items = useSyncExternalStore(subscribeToasts, getToasts, getToasts);
@@ -109,7 +123,7 @@ export default function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex flex-col gap-2 sm:left-auto sm:right-4 sm:top-4 sm:w-[360px]"
+      className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto flex max-w-[420px] flex-col gap-2 sm:top-4"
     >
       {items.map((toast) => (
         <ToastCard key={toast.id} toast={toast} />
