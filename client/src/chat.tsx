@@ -1877,7 +1877,7 @@ export default function ChatView({
                     type="button"
                     aria-label="Quitar imagen adjunta"
                     onClick={() => setPendingImage(null)}
-                    className="btn-spring absolute -right-2 -top-2 flex size-7 items-center justify-center rounded-full bg-ink text-surface shadow-card"
+                    className="btn-spring absolute -right-2.5 -top-2.5 flex size-9 items-center justify-center rounded-full bg-ink text-surface shadow-card"
                   >
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
                   </button>

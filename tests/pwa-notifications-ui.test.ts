@@ -64,6 +64,16 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
   const engram = clientSource("components/EngramView.tsx");
   const pluginBanner = clientSource("components/PluginUpdateBanner.tsx");
   const roamCss = clientSource("roam.css");
+  const tokensCss = clientSource("tokens.css");
+  const motionCss = clientSource("motion.css");
+  assert.match(tokensCss, /--ink-3:\s*#666666/, "--ink-3 claro alcanza contraste AA");
+  assert.match(tokensCss, /--ink-3:\s*oklch\(68% 0 0\)/, "--ink-3 oscuro alcanza contraste AA");
+  assert.doesNotMatch(roamCss + tokensCss, /outline:\s*2px solid var\(--accent\)/, "sin bordes azules de foco en ningún lado");
+  assert.match(roamCss, /button:focus-visible,[\s\S]*?background-color:\s*var\(--hover\)/, "el foco de teclado se marca con tinte, sin borde");
+  assert.doesNotMatch(motionCss, /transition-duration:\s*0\.01ms/, "reduced-motion no mata el feedback de estado");
+  assert.match(motionCss, /transition-duration:\s*80ms/, "reduced-motion acota transiciones a 80ms");
+  assert.match(viewport, /size-9 shrink-0/, "el cierre del toast alcanza target táctil usable");
+  assert.match(chat, /size-9 items-center justify-center rounded-full/, "quitar imagen adjunta alcanza target táctil usable");
   assert.match(viewport, /mx-auto/, "ToastViewport se centra arriba en desktop y móvil");
   assert.doesNotMatch(viewport, /sm:right-4/, "ToastViewport no se manda a la esquina derecha");
   assert.match(viewport, /z-\[110\]/, "ToastViewport queda por encima de modales y popovers");
