@@ -18,17 +18,23 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-export function pushToast(message: string, tone: ToastTone = "info", now = Date.now()): string {
+export function formatNoticeText(message: string): string {
   const trimmed = message.trim();
   if (!trimmed) return "";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+export function pushToast(message: string, tone: ToastTone = "info", now = Date.now()): string {
+  const formatted = formatNoticeText(message);
+  if (!formatted) return "";
 
   const existing = toasts.find(
-    (item) => item.message === trimmed && item.tone === tone && now - item.createdAt < DEDUPE_WINDOW_MS
+    (item) => item.message === formatted && item.tone === tone && now - item.createdAt < DEDUPE_WINDOW_MS
   );
   if (existing) return existing.id;
 
   const id = `toast-${nextSeq++}`;
-  const next: ToastItem = { id, message: trimmed, tone, createdAt: now };
+  const next: ToastItem = { id, message: formatted, tone, createdAt: now };
   toasts = [...toasts, next].slice(-MAX_TOASTS);
   notify();
   return id;

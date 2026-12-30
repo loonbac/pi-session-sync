@@ -15,9 +15,9 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
       return (
         <span
           aria-hidden="true"
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--red)_20%,transparent)] text-red"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--red)_20%,transparent)] text-red"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="9.5" />
             <path d="M12 8v4.5M12 16h.01" />
           </svg>
@@ -27,9 +27,9 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
       return (
         <span
           aria-hidden="true"
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-green-tint text-green"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-tint text-green"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M20 6L9 17l-5-5" />
           </svg>
         </span>
@@ -38,9 +38,9 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
       return (
         <span
           aria-hidden="true"
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-inset text-ink-2"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-inset text-ink-2"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="9.5" />
             <path d="M12 16v-4M12 8h.01" />
           </svg>
@@ -53,20 +53,20 @@ function cardToneClasses(tone: ToastTone): { card: string; text: string; close: 
   switch (tone) {
     case "error":
       return {
-        card: "border-[color-mix(in_srgb,var(--red)_48%,transparent)] bg-[color-mix(in_srgb,var(--red)_16%,var(--surface))]",
+        card: "border-[color-mix(in_srgb,var(--red)_48%,transparent)] bg-[color-mix(in_srgb,var(--red)_15%,var(--canvas))]",
         text: "font-medium text-red",
         close: "text-red/75 hover:bg-[color-mix(in_srgb,var(--red)_14%,transparent)] hover:text-red"
       };
     case "success":
       return {
-        card: "border-[color-mix(in_srgb,var(--green)_36%,transparent)] bg-[color-mix(in_srgb,var(--green)_12%,var(--surface))]",
-        text: "text-ink",
+        card: "border-[color-mix(in_srgb,var(--green)_36%,transparent)] bg-[color-mix(in_srgb,var(--green)_12%,var(--canvas))]",
+        text: "font-medium text-ink",
         close: "text-ink-3 hover:bg-hover hover:text-ink"
       };
     case "info":
       return {
-        card: "border-line bg-[color-mix(in_srgb,var(--surface)_94%,transparent)]",
-        text: "text-ink",
+        card: "border-line bg-surface",
+        text: "font-medium text-ink",
         close: "text-ink-3 hover:bg-hover hover:text-ink"
       };
   }
@@ -89,12 +89,12 @@ function ToastCard({ toast }: { toast: ToastItem }) {
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
-      className={`anim-panel-enter pointer-events-auto flex items-start gap-2.5 rounded-[12px] border ${toneStyle.card} px-3.5 py-2.5 shadow-raised backdrop-blur-md`}
+      className={`anim-panel-enter pointer-events-auto flex items-center gap-2.5 rounded-[12px] border ${toneStyle.card} px-3.5 py-2.5 shadow-overlay backdrop-blur-md`}
     >
       <ToastIcon tone={toast.tone} />
       <p
         role={toast.tone === "error" ? "alert" : "status"}
-        className={`min-w-0 flex-1 text-[13px] leading-[1.45] ${toneStyle.text}`}
+        className={`min-w-0 flex-1 text-center text-[13px] leading-[1.45] ${toneStyle.text}`}
       >
         {toast.message}
       </p>
@@ -102,7 +102,7 @@ function ToastCard({ toast }: { toast: ToastItem }) {
         type="button"
         onClick={() => dismissToast(toast.id)}
         aria-label="Cerrar notificación"
-        className={`-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] transition-colors ${toneStyle.close}`}
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] transition-colors ${toneStyle.close}`}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M18 6L6 18M6 6l12 12" />

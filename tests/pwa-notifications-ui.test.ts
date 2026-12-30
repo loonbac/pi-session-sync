@@ -24,6 +24,7 @@ test("toast store enqueues, deduplicates rapid duplicates, caps at 4, and dismis
   try {
     const id1 = pushToast("ya hay una sesión viva en este workspace", "error", 1_000);
     assert.ok(id1.length > 0);
+    assert.equal(getToasts()[0]?.message, "Ya hay una sesión viva en este workspace");
     // Identical toast within 1.5s is deduplicated.
     const dup = pushToast("ya hay una sesión viva en este workspace", "error", 1_500);
     assert.equal(dup, id1);
@@ -41,7 +42,7 @@ test("toast store enqueues, deduplicates rapid duplicates, caps at 4, and dismis
     const id5 = pushToast("msg 5", "info", 2_300);
     assert.deepEqual(
       getToasts().map((t) => t.message),
-      ["msg 2", "msg 3", "msg 4", "msg 5"]
+      ["Msg 2", "Msg 3", "Msg 4", "Msg 5"]
     );
 
     dismissToast(id5);
@@ -63,6 +64,8 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
   assert.match(viewport, /mx-auto/, "ToastViewport se centra arriba en desktop y móvil");
   assert.doesNotMatch(viewport, /sm:right-4/, "ToastViewport no se manda a la esquina derecha");
   assert.match(viewport, /bg-\[color-mix\(in_srgb,var\(--red\)/, "los toasts de error usan fondo rojizo");
+  assert.match(viewport, /items-center/, "el toast alinea verticalmente ícono, texto y cierre");
+  assert.match(viewport, /text-center/, "el texto del toast va centrado");
   assert.match(workspaces, /pushToast\(/, "WorkspacesSection envía errores de acción al toast flotante");
   assert.match(workspaces, /<InlineAlert/, "WorkspacesSection usa InlineAlert para errores de contexto");
   assert.match(picker, /<InlineAlert/, "WorkspacePicker usa InlineAlert");
