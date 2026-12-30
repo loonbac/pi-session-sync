@@ -9,6 +9,7 @@ import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
 import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { createQuotaTracker } from "../sync/quota-tracker.js";
 import { createPluginUpdater, type PluginUpdater } from "../sync/plugin-updater.js";
+import { createPendingMessageStore } from "../sync/pending-messages.js";
 import { createEngramReader, type EngramReader } from "../sync/engram.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
@@ -115,6 +116,9 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           }
         });
       const engramReader = options.engramReader ?? createEngramReader();
+      const pendingMessages = createPendingMessageStore({
+        file: join(config.stateDir, "pending-messages.json")
+      });
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
@@ -124,6 +128,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         quotaTracker,
         pluginUpdater,
         engramReader,
+        pendingMessages,
         // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
         // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,
         // así que cada hijo hereda la publicación de vuelta a este daemon.
