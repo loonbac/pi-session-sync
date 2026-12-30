@@ -42,9 +42,35 @@ export function deriveSessionTitle(rawPrompt: string): string | null {
   if (!cleaned || /^\/[a-z0-9:_-]+(?:\s+.*)?$/i.test(cleaned)) {
     return null;
   }
-  if (cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
+  // Strip leading filler ("quiero que…", "por favor", "can you…") and cap at
+  // six words so the fallback title reads like a name, not a sentence fragment.
+  const LEADING_FILLERS = [
+    /^(?:por favor[\s,]+)/i,
+    /^(?:quiero que\s+)/i,
+    /^(?:necesito que\s+)/i,
+    /^(?:me gustaría que\s+)/i,
+    /^(?:quisiera que\s+)/i,
+    /^(?:puedes\s+)/i,
+    /^(?:podrías\s+)/i,
+    /^(?:please\s+)/i,
+    /^(?:can you\s+)/i,
+    /^(?:i (?:want|need) you to\s+)/i
+  ];
+  let previous = "";
+  while (cleaned !== previous) {
+    previous = cleaned;
+    for (const filler of LEADING_FILLERS) cleaned = cleaned.replace(filler, "").trimStart();
+  }
+  if (!cleaned || cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
+  const allWords = cleaned.split(" ");
+  let suffix = "";
+  if (allWords.length > 6) {
+    cleaned = allWords.slice(0, 6).join(" ");
+    suffix = "…";
+  }
   const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  if (capitalized.length <= MAX_DERIVED_TITLE_CHARS) return capitalized;
+  if (capitalized.length + suffix.length <= MAX_DERIVED_TITLE_CHARS) return capitalized + suffix;
+  cleaned = capitalized;
   const slice = capitalized.slice(0, MAX_DERIVED_TITLE_CHARS - 1);
   const lastSpace = slice.lastIndexOf(" ");
   const cut = lastSpace >= 16 ? slice.slice(0, lastSpace) : slice;

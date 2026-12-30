@@ -12,6 +12,10 @@ describe("deriveSessionTitle", () => {
       deriveSessionTitle("[Image#1] mira este error en el sidebar cuando cierro la sesión de port en producción"),
       "Mira este error en el sidebar…"
     );
+    assert.equal(
+      deriveSessionTitle("quiero que revises cuando sale una nueva versión de blood y cuando salga hagas revisión mínima"),
+      "Revises cuando sale una nueva…"
+    );
   });
 
   it("ignores bare slash commands and empty prompts", () => {
@@ -78,8 +82,12 @@ describe("extension session naming lifecycle", () => {
     const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
     let currentSessionName: string | undefined = undefined;
     const setNameCalls: string[] = [];
+    const registeredTools: Array<{ name: string; execute: (id: string, params: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; details?: Record<string, unknown> }> }> = [];
 
     const pi = {
+      registerTool(tool: (typeof registeredTools)[number]) {
+        registeredTools.push(tool);
+      },
       setSessionName(name: string) {
         setNameCalls.push(name);
         currentSessionName = name;
@@ -111,6 +119,14 @@ describe("extension session naming lifecycle", () => {
       }
     };
 
+    const emitFirst = async (eventName: string, payload: unknown = {}): Promise<unknown> => {
+      for (const fn of handlers.get(eventName) ?? []) {
+        const result = await fn(payload, ctx);
+        if (result !== undefined) return result;
+      }
+      return undefined;
+    };
+
     try {
       registerExtension(pi as never);
       await emit("session_start");
@@ -125,10 +141,12 @@ describe("extension session naming lifecycle", () => {
       await new Promise((r) => setTimeout(r, 40));
       assert.equal(setNameCalls.length, 0);
 
-      await emit("before_agent_start", {
+      const guidance = (await emitFirst("before_agent_start", {
         messageType: "custom",
+        systemPrompt: "Base prompt.",
         message: { content: "Session message from pi-sync-daemon (correlation bbb): revisar por qué falla el watcher de blood" }
-      });
+      })) as { systemPrompt?: string } | undefined;
+      assert.match(guidance?.systemPrompt ?? "", /set_session_title/, "el primer turno guía al agente a titular la sesión");
       await new Promise((r) => setTimeout(r, 40));
       assert.deepEqual(setNameCalls, ["Revisar por qué falla el…"]);
       assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el…");
@@ -138,11 +156,25 @@ describe("extension session naming lifecycle", () => {
       await new Promise((r) => setTimeout(r, 40));
       assert.equal(setNameCalls.length, 1);
 
+      // The agent replaces the derived placeholder with a short generated title via the tool.
+      const titleTool = registeredTools.find((tool) => tool.name === "set_session_title");
+      assert.ok(titleTool, "set_session_title queda registrada en session_start");
+      await titleTool.execute("tool-1", { title: "Watcher de Blood" });
+      await new Promise((r) => setTimeout(r, 40));
+      assert.ok(setNameCalls.includes("Watcher de Blood"));
+      assert.equal(published[published.length - 1]?.name, "Watcher de Blood");
+
       // Manual rename via Pi (/name) is picked up on next publish.
       currentSessionName = "Blood watcher v2";
       await emit("agent_start");
       await new Promise((r) => setTimeout(r, 40));
       assert.equal(published[published.length - 1]?.name, "Blood watcher v2");
+
+      // After a manual rename, the agent title tool must stay out of the way.
+      const callsBefore = setNameCalls.length;
+      await titleTool.execute("tool-2", { title: "Otro título" });
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(setNameCalls.length, callsBefore, "tras renombrar a mano, la tool no pisa el nombre");
 
       await emit("session_shutdown");
     } finally {
