@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import BotIcon, { type BotIconState } from "../BotIcon";
 import type { SubagentTreeNode } from "../../lib/subagent-tree";
 
@@ -237,6 +237,35 @@ export default function TaskRows({
   onCloseRow?: (key: string) => void;
 }) {
   const tick = useTick(TICKS);
+  const [holdingKey, setHoldingKey] = useState<string | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    },
+    []
+  );
+
+  const startHoldClose = (key: string) => {
+    suppressClickRef.current = false;
+    setHoldingKey(key);
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = setTimeout(() => {
+      suppressClickRef.current = true;
+      setHoldingKey(null);
+      onCloseRow?.(key);
+    }, 650);
+  };
+
+  const cancelHoldClose = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHoldingKey(null);
+  };
   const row2: "pending" | "failed" | "done" = tick < 3 ? "pending" : tick === 3 ? "failed" : "done";
   const copy = { ...DEFAULT_LABELS, ...labels };
 
@@ -257,19 +286,38 @@ export default function TaskRows({
         const isSelected = selectedKey === row.key;
         const button = (
           <button
-            key={showClose ? undefined : row.key}
+            key={row.key}
             type="button"
-            onClick={() => onToggleRow?.(row.key, true)}
-            className={`roam-line roam-session${row.botState || isChildRow ? " has-lead" : ""}${isParentRow ? " roam-session-parent" : ""}${isChildRow ? " roam-session-child" : ""}${isSelected ? " is-selected" : ""}${showClose ? " flex-1 min-w-0 pr-1" : ""}`}
+            onClick={() => {
+              if (suppressClickRef.current) {
+                suppressClickRef.current = false;
+                return;
+              }
+              onToggleRow?.(row.key, true);
+            }}
+            onPointerDown={showClose ? () => startHoldClose(row.key) : undefined}
+            onPointerUp={showClose ? cancelHoldClose : undefined}
+            onPointerLeave={showClose ? cancelHoldClose : undefined}
+            onPointerCancel={showClose ? cancelHoldClose : undefined}
+            title={showClose ? "Mantén presionado para cerrar la sesión" : undefined}
+            className={`roam-line roam-session${row.botState || isChildRow ? " has-lead" : ""}${isParentRow ? " roam-session-parent" : ""}${isChildRow ? " roam-session-child" : ""}${isSelected ? " is-selected" : ""}`}
             aria-current={isSelected ? "page" : undefined}
           >
+            {showClose && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-hover"
+                style={{
+                  width: holdingKey === row.key ? "100%" : "0%",
+                  transition: holdingKey === row.key ? "width 650ms linear" : "none"
+                }}
+              />
+            )}
             {leadFor(row)}
             <span className="roam-name">{row.label}</span>
             <span className="roam-end">
               <StatusMark row={row} row2={row2} />
               {pillFor(row)}
-              {row.host && <span className="roam-host-badge">{row.host}</span>}
-              {row.amount && <span className="roam-end-text">{row.amount}</span>}
             </span>
             {row.details && row.details.length > 0 && (
               <span className="sr-only">
@@ -282,36 +330,7 @@ export default function TaskRows({
             )}
           </button>
         );
-        if (!showClose) return button;
-        return (
-          <div
-            key={row.key}
-            className={`roam-session-row flex w-full items-center pr-1${isSelected ? " is-selected" : ""}`}
-          >
-            {button}
-            <button
-              type="button"
-              onClick={() => onCloseRow?.(row.key)}
-              aria-label={`Cerrar sesión ${row.label}`}
-              title="Cerrar sesión"
-              className="btn-spring inline-flex size-11 sm:size-8 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        );
+        return button;
       })}
     </div>
   );

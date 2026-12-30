@@ -104,14 +104,14 @@ test("chat.tsx accepts hostBadge and renders it in the mobile header next to the
   );
 });
 
-test("TaskRows renders the host badge subtly inside the row metadata", () => {
+test("TaskRows rows keep the title full-width: no host badge, no elapsed counter, hold-to-close instead of X", () => {
   const rows = source("components/primitives/TaskRows.tsx");
-  assert.match(rows, /host\?: string;/, "TaskRow declara host opcional");
-  assert.match(
-    rows,
-    /<span className="roam-end">[\s\S]{0,200}\{row\.host && <span className="roam-host-badge">\{row\.host\}<\/span>\}/,
-    "la fila de sesión pinta .roam-host-badge en el bloque de metadatos"
-  );
+  assert.match(rows, /host\?: string;/, "TaskRow declara host opcional (lo usa el header del chat, no la fila)");
+  assert.doesNotMatch(rows, /row\.host &&/, "la fila ya no pinta el badge de host: el título ocupa todo el ancho");
+  assert.doesNotMatch(rows, /row\.amount/, "la fila ya no pinta el contador de tiempo transcurrido");
+  assert.doesNotMatch(rows, /Cerrar sesión/, "sin botón X de cerrar en la fila");
+  assert.match(rows, /startHoldClose/, "la fila cerrable se cierra manteniendo presionado");
+  assert.match(rows, /Mantén presionado para cerrar/, "el cierre por presión sostenida se anuncia en el title");
 });
 
 test("roam.css styles .roam-host-badge with theme tokens matching .roam-subagent-badge proportions", () => {
