@@ -8,6 +8,7 @@ import { useVisualHeight } from "./lib/use-visual-height";
 import TaskRows, { resolveHostBadge, type TaskRow } from "./components/primitives/TaskRows";
 import InlineAlert from "./components/primitives/InlineAlert";
 import ToastViewport from "./components/primitives/ToastViewport";
+import { pushToast } from "./lib/toast";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
@@ -960,7 +961,7 @@ function App() {
                   onKeyDown={(event) => {
                     if (event.key === "Enter") saveToken();
                   }}
-                  placeholder="pégalo aquí"
+                  placeholder="Pégalo aquí"
                   className="mt-1.5 min-h-11 w-full bg-transparent text-[16px] leading-[1.4] text-ink caret-accent outline-none placeholder:text-ink-3"
                 />
               </div>
@@ -1031,7 +1032,7 @@ function App() {
         delete next[sessionId];
         return next;
       });
-      setError(STARTING_TIMEOUT_ERROR);
+      pushToast(STARTING_TIMEOUT_ERROR, "error");
     }, STARTING_TIMEOUT_MS);
     setSelectedId(sessionId);
     void refresh();
@@ -1045,7 +1046,7 @@ function App() {
         body: JSON.stringify({ sessionId: targetSessionId })
       });
       if (!response.ok && response.status !== 204) {
-        setError(await readCallFailure(response, "no se pudo cerrar la sesión"));
+        pushToast(await readCallFailure(response, "no se pudo cerrar la sesión"), "error");
         return;
       }
       setStartingSessions((current) => {
@@ -1058,7 +1059,7 @@ function App() {
       setWorkspacesRefresh((current) => current + 1);
       void refresh();
     } catch {
-      setError("sin conexión — no se pudo cerrar la sesión");
+      pushToast("sin conexión — no se pudo cerrar la sesión", "error");
     }
   };
 

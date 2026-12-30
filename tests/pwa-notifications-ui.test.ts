@@ -61,11 +61,19 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
 
   assert.match(main, /<ToastViewport\s*\/>/, "main.tsx monta ToastViewport");
   const viewport = clientSource("components/primitives/ToastViewport.tsx");
+  const engram = clientSource("components/EngramView.tsx");
+  const pluginBanner = clientSource("components/PluginUpdateBanner.tsx");
+  const roamCss = clientSource("roam.css");
   assert.match(viewport, /mx-auto/, "ToastViewport se centra arriba en desktop y móvil");
   assert.doesNotMatch(viewport, /sm:right-4/, "ToastViewport no se manda a la esquina derecha");
+  assert.match(viewport, /z-\[110\]/, "ToastViewport queda por encima de modales y popovers");
   assert.match(viewport, /bg-\[color-mix\(in_srgb,var\(--red\)/, "los toasts de error usan fondo rojizo");
   assert.match(viewport, /items-center/, "el toast alinea verticalmente ícono, texto y cierre");
   assert.match(viewport, /text-center/, "el texto del toast va centrado");
+  assert.match(engram, /<InlineAlert/, "EngramView usa InlineAlert en estado de error");
+  assert.match(pluginBanner, /bg-\[color-mix\(in_srgb,var\(--red\)/, "PluginUpdateBanner distingue visualmente el estado error");
+  assert.match(main, /pushToast\(STARTING_TIMEOUT_ERROR/, "main.tsx enruta errores de acción a pushToast");
+  assert.match(roamCss, /button:focus-visible/, "roam.css define foco visible de teclado en botones");
   assert.match(workspaces, /pushToast\(/, "WorkspacesSection envía errores de acción al toast flotante");
   assert.match(workspaces, /<InlineAlert/, "WorkspacesSection usa InlineAlert para errores de contexto");
   assert.match(picker, /<InlineAlert/, "WorkspacePicker usa InlineAlert");

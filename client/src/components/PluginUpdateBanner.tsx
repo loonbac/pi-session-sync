@@ -253,16 +253,22 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
       return (
         <div
           role="alert"
-          className="roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-line bg-surface p-2.5"
+          className="roam-plugin-banner mx-2.5 mb-1.5 rounded-[10px] border border-[color-mix(in_srgb,var(--red)_42%,transparent)] bg-[color-mix(in_srgb,var(--red)_10%,var(--surface))] p-2.5"
         >
-          <p className="text-[13px] font-medium text-ink">No se pudieron actualizar los plugins</p>
+          <div className="flex items-center gap-1.5 text-red">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="M12 8v4.5M12 16h.01" />
+            </svg>
+            <p className="text-[13px] font-medium">No se pudieron actualizar los plugins</p>
+          </div>
           <p className="mt-1 text-[12px] leading-[1.4] text-ink-2" title={state.error}>
             {state.error}
           </p>
           <button
             type="button"
             onClick={onUpdate}
-            className="btn-spring mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-control border border-line px-3 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink"
+            className="btn-spring mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-control border border-[color-mix(in_srgb,var(--red)_35%,transparent)] px-3 text-[13px] font-medium text-red hover:bg-red-tint"
           >
             Reintentar
           </button>

@@ -123,7 +123,7 @@ export default function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto flex max-w-[420px] flex-col gap-2 sm:top-4"
+      className="pointer-events-none fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[110] mx-auto flex max-w-[420px] flex-col gap-2 sm:top-4"
     >
       {items.map((toast) => (
         <ToastCard key={toast.id} toast={toast} />
