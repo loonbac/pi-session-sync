@@ -1444,11 +1444,19 @@ export default function ChatView({
                 </p>
               </div>
             </div>
-            <div className="relative pr-6 sm:pr-12" aria-hidden="true">
-              <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
-              <p className="invisible relative px-1 py-1 text-[17px] leading-[1.5]">
-                Respuesta del asistente con varias líneas de texto para reservar el alto real del hilo mientras carga la conversación completa desde la sesión, sin saltos de layout al llegar el contenido
-              </p>
+            <div className="flex flex-col gap-1.5 pr-6 sm:pr-12" aria-hidden="true">
+              <div className="relative">
+                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Primera línea completa de la respuesta del asistente ocupando su lugar</p>
+              </div>
+              <div className="relative">
+                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Segunda línea también completa con más texto invisible de relleno</p>
+              </div>
+              <div className="relative w-1/2">
+                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">corta</p>
+              </div>
             </div>
             <div className="flex justify-end pl-6 sm:pl-12" aria-hidden="true">
               <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
@@ -1524,9 +1532,12 @@ export default function ChatView({
                         {[0, 1].map((row) => (
                           <div key={row} className="relative overflow-hidden rounded-[8px]" aria-hidden="true">
                             <div className="anim-skeleton absolute inset-0" />
-                            <div className="relative px-2.5 py-2">
-                              <p className="invisible text-[13px] font-medium leading-snug">sesión previa</p>
-                              <p className="invisible text-[12px] leading-relaxed">hace un momento</p>
+                            <div className="relative flex flex-col gap-0.5 px-2.5 py-1.5">
+                              <div className="flex w-full items-baseline gap-2">
+                                <p className="invisible min-w-0 flex-1 truncate text-[13px] font-medium leading-snug">sesión previa</p>
+                                <p className="invisible shrink-0 text-[11px] leading-snug">30 dic</p>
+                              </div>
+                              <p className="invisible line-clamp-2 text-[12px] leading-[1.4]">Extracto invisible del último mensaje de la sesión anterior para reservar su alto real</p>
                             </div>
                           </div>
                         ))}

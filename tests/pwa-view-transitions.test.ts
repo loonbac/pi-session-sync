@@ -104,4 +104,9 @@ test("every loading surface has a skeleton instead of plain loading text", () =>
   assert.ok(engram.includes("anim-skeleton absolute inset-0"), "Engram con skeleton en las tres cargas");
   assert.ok(!engram.includes("Cargando memorias…"), "sin texto suelto Cargando memorias");
   assert.ok(!engram.includes("Cargando memoria…"), "sin texto suelto Cargando memoria");
+  assert.ok(engram.includes("ProjectRowSkeleton"), "skeleton de overview espeja filas de proyecto reales");
+  assert.ok(engram.includes("RecentRowSkeleton"), "skeleton de overview espeja filas de recientes reales");
+  assert.ok(engram.includes("Buscar memorias…"), "skeleton incluye la barra de búsqueda real del overview");
+  assert.ok(workspaces.includes("size-11 shrink-0"), "skeleton de workspace espeja sus dos botones de acción");
+  assert.ok(picker.includes("invisible relative shrink-0 rounded-full"), "skeleton del picker espeja el badge git");
 });

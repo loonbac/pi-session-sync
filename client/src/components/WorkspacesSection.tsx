@@ -204,9 +204,11 @@ export default function WorkspacesSection({
           {[0, 1, 2].map((row) => (
             <div key={row} className="relative overflow-hidden rounded-[10px] border border-line bg-surface" aria-hidden="true">
               <div className="anim-skeleton absolute inset-0" />
-              <div className="relative px-3 py-2.5">
-                <p className="invisible text-[13.5px] font-medium leading-snug">workspace</p>
-                <p className="invisible text-[12px] leading-relaxed">ruta del workspace</p>
+              <div className="relative flex items-center gap-1 px-2.5 py-1.5">
+                <span className="invisible size-7 shrink-0" />
+                <p className="invisible min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">workspace</p>
+                <span className="invisible size-11 shrink-0" />
+                <span className="invisible size-11 shrink-0" />
               </div>
             </div>
           ))}
@@ -343,9 +345,12 @@ export default function WorkspacesSection({
                       {[0, 1].map((row) => (
                         <div key={row} className="relative overflow-hidden rounded-[8px]" aria-hidden="true">
                           <div className="anim-skeleton absolute inset-0" />
-                          <div className="relative px-2.5 py-2">
-                            <p className="invisible text-[13px] font-medium leading-snug">sesión previa</p>
-                            <p className="invisible text-[12px] leading-relaxed">hace un momento</p>
+                          <div className="relative flex flex-col gap-0.5 px-2.5 py-1.5">
+                            <div className="flex w-full items-baseline gap-2">
+                              <p className="invisible min-w-0 flex-1 truncate text-[13px] font-medium leading-snug">sesión previa</p>
+                              <p className="invisible shrink-0 text-[11px] leading-snug">30 dic</p>
+                            </div>
+                            <p className="invisible line-clamp-2 text-[12px] leading-[1.4]">Extracto invisible del último mensaje de la sesión anterior para reservar su alto real</p>
                           </div>
                         </div>
                       ))}
