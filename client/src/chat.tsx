@@ -1748,11 +1748,11 @@ export default function ChatView({
                 {menuRowBox && composerMenuItems.length > 0 && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 rounded-[7px] bg-hover"
+                    className="pointer-events-none absolute inset-x-0 top-0 rounded-[7px] bg-hover"
                     style={{
-                      top: menuRowBox.top,
                       height: menuRowBox.height,
-                      transition: "top 180ms cubic-bezier(0.23,1,0.32,1), height 180ms cubic-bezier(0.23,1,0.32,1)"
+                      transform: `translateY(${menuRowBox.top}px)`,
+                      transition: "transform 180ms cubic-bezier(0.23,1,0.32,1)"
                     }}
                   />
                 )}
