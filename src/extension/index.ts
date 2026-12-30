@@ -85,14 +85,20 @@ interface PiHost {
 }
 
 const MAX_DERIVED_TITLE_CHARS = 48;
+const TRIVIAL_GREETING_RE = /^(?:hola|hi|hey|hello|buenas|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|ok|okay|si|s[ií]|dale|listo)[!?.…]*$/i;
 
 /**
- * Derives a short, readable session title from a user's first prompt so
- * multiple sessions in the same workspace are immediately distinguishable.
- * Returns null for empty prompts or bare slash commands.
+ * Derives a short, readable session title from a user's first substantive prompt
+ * so multiple sessions in the same workspace are immediately distinguishable.
+ * Returns null for empty prompts, bare slash commands, system notices, or
+ * trivial one-word greetings.
  */
 export function deriveSessionTitle(rawPrompt: string): string | null {
+  if (/^\s*\[System-generated\b/i.test(rawPrompt)) {
+    return null;
+  }
   let cleaned = rawPrompt
+    .replace(/^\s*Session message from pi-sync-daemon\s*\(correlation [^)]+\):\s*/i, "")
     .replace(/\[Peer message from [^\]]+\]\s*/gi, "")
     .replace(/\[Image#\d+\]\s*/gi, "")
     .replace(/\r\n?/g, "\n")
@@ -106,13 +112,32 @@ export function deriveSessionTitle(rawPrompt: string): string | null {
     .find((line) => line.length > 0);
   if (!firstLine) return null;
   cleaned = firstLine.replace(/\s+/g, " ").trim();
-  if (cleaned.length < 2) return null;
+  if (cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
   const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
   if (capitalized.length <= MAX_DERIVED_TITLE_CHARS) return capitalized;
   const slice = capitalized.slice(0, MAX_DERIVED_TITLE_CHARS - 1);
   const lastSpace = slice.lastIndexOf(" ");
   const cut = lastSpace >= 16 ? slice.slice(0, lastSpace) : slice;
   return `${cut.trimEnd()}…`;
+}
+
+function extractBeforeAgentStartText(event: unknown): string {
+  if (!isRecord(event)) return "";
+  if (typeof event.prompt === "string" && event.prompt.trim().length > 0) {
+    return event.prompt;
+  }
+  if (isRecord(event.message)) {
+    if (typeof event.message.content === "string") {
+      return event.message.content;
+    }
+    if (Array.isArray(event.message.content)) {
+      return event.message.content
+        .map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : ""))
+        .filter(Boolean)
+        .join("\n");
+    }
+  }
+  return "";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -881,6 +906,7 @@ export default function (pi: PiHost): void {
         if (typeof pi.sendUserMessage !== "function") {
           return { ok: false, error: "no_send_handler" };
         }
+        tryAutoName(text);
         await pi.sendUserMessage([{ type: "text", text }], { deliverAs: "followUp" });
         return true;
       }
@@ -1055,13 +1081,35 @@ export default function (pi: PiHost): void {
     }
     const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
     const hasExplicitName = Boolean(publishedName && publishedName.toLowerCase() !== "unnamed");
-    hasAutoNamed = hasExplicitName;
+    let initialName: string | null = hasExplicitName ? publishedName! : null;
+    if (!initialName) {
+      try {
+        const sessionsDir = join(homedir(), ".pi", "agent", "sessions");
+        const existingEntries = readThreadEntries(sessionsDir, sessionId);
+        for (const entry of existingEntries ?? []) {
+          if (entry.role !== "user") continue;
+          const fromTranscript = deriveSessionTitle(entry.text);
+          if (fromTranscript) {
+            initialName = fromTranscript;
+            try {
+              pi.setSessionName?.(fromTranscript);
+            } catch {
+              // ignore
+            }
+            break;
+          }
+        }
+      } catch {
+        // Transcript may not exist yet for fresh sessions.
+      }
+    }
+    hasAutoNamed = Boolean(initialName);
     const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
     const isSubagent = process.env.GENTLE_PI_AGENTS_CHILD === "1";
     const envParentSessionId = process.env.GENTLE_PI_PARENT_SESSION_ID?.trim() || undefined;
     state.startSession({
       sessionId,
-      name: hasExplicitName ? publishedName! : fallbackName,
+      name: initialName ?? fallbackName,
       cwd: ctx.cwd,
       provider: ctx.model?.provider ?? "unknown",
       model: ctx.model?.id ?? "unknown",
@@ -1091,17 +1139,15 @@ export default function (pi: PiHost): void {
     await publishCurrent();
   });
 
-  pi.on("before_agent_start", async (event: unknown, ctx?: ExtensionContextView) => {
-    if (ctx) latestCtx = ctx;
-    if (hasAutoNamed || !sessionId) return undefined;
+  const tryAutoName = (rawText: string, ctx?: ExtensionContextView): boolean => {
+    if (hasAutoNamed || !sessionId) return false;
     const currentExplicit = (ctx ?? latestCtx)?.sessionManager.getSessionName?.()?.trim();
     if (currentExplicit && currentExplicit.toLowerCase() !== "unnamed") {
       hasAutoNamed = true;
-      return undefined;
+      return false;
     }
-    const prompt = isRecord(event) && typeof event.prompt === "string" ? event.prompt : "";
-    const derived = deriveSessionTitle(prompt);
-    if (!derived) return undefined;
+    const derived = deriveSessionTitle(rawText);
+    if (!derived) return false;
     hasAutoNamed = true;
     try {
       pi.setSessionName?.(derived);
@@ -1109,7 +1155,14 @@ export default function (pi: PiHost): void {
       // Host may not support setSessionName; still publish the derived title.
     }
     state.update({ name: derived });
-    await publishCurrent();
+    return true;
+  };
+
+  pi.on("before_agent_start", async (event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
+    if (tryAutoName(extractBeforeAgentStartText(event), ctx)) {
+      await publishCurrent();
+    }
     return undefined;
   });
 

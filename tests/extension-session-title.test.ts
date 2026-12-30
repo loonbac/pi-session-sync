@@ -24,6 +24,21 @@ describe("deriveSessionTitle", () => {
     const prompt = "[Peer message from port on Korosoft (session: abc)]\nActualizar el watcher de blood";
     assert.equal(deriveSessionTitle(prompt), "Actualizar el watcher de blood");
   });
+
+  it("strips pi-sync-daemon transport prefix and ignores system notices and trivial greetings", () => {
+    assert.equal(
+      deriveSessionTitle("Session message from pi-sync-daemon (correlation a36c500ab832): hola!"),
+      null
+    );
+    assert.equal(
+      deriveSessionTitle("Session message from pi-sync-daemon (correlation 0d97e12f): revisar cuando sale blood"),
+      "Revisar cuando sale blood"
+    );
+    assert.equal(
+      deriveSessionTitle("[System-generated Gentle Agents notification, not written by the user] Subagent output"),
+      null
+    );
+  });
 });
 
 describe("extension session naming lifecycle", () => {
@@ -100,8 +115,19 @@ describe("extension session naming lifecycle", () => {
       await emit("session_start");
       assert.equal(published[published.length - 1]?.name, "port");
 
-      // First user prompt derives a readable title and sets it on Pi.
-      await emit("before_agent_start", { prompt: "revisar por qué falla el watcher de blood" });
+      // First user prompt arrives as custom pi-sync-daemon message (like web PWA /send):
+      // trivial greeting is skipped, next substantive custom message sets the title.
+      await emit("before_agent_start", {
+        messageType: "custom",
+        message: { content: "Session message from pi-sync-daemon (correlation aaa): hola!" }
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(setNameCalls.length, 0);
+
+      await emit("before_agent_start", {
+        messageType: "custom",
+        message: { content: "Session message from pi-sync-daemon (correlation bbb): revisar por qué falla el watcher de blood" }
+      });
       await new Promise((r) => setTimeout(r, 40));
       assert.deepEqual(setNameCalls, ["Revisar por qué falla el watcher de blood"]);
       assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el watcher de blood");
