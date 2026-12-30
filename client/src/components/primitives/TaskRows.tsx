@@ -294,7 +294,7 @@ export default function TaskRows({
               onClick={() => onCloseRow?.(row.key)}
               aria-label={`Cerrar sesión ${row.label}`}
               title="Cerrar sesión"
-              className="btn-spring inline-flex size-8 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
+              className="btn-spring inline-flex size-11 sm:size-8 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
             >
               <svg
                 width="14"
