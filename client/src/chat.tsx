@@ -18,6 +18,7 @@ import GlideMenu from "./components/primitives/GlideMenu";
 import InlineAlert from "./components/primitives/InlineAlert";
 import ThinkingState, { type ThinkingRow } from "./components/primitives/ThinkingState";
 import { pushToast } from "./lib/toast";
+import { withViewTransition } from "./lib/view-transition";
 import { parsePromptToken, replacePromptToken } from "./lib/prompt-token";
 import { isPinnedToBottom } from "./lib/pinned-scroll";
 import { groupAssistantEntries } from "./lib/thread-grouping";
@@ -407,6 +408,8 @@ export default function ChatView({
       try {
         const fresh = await fetchThread(token, sessionId, initial ? undefined : cursor.current);
         if (!mountedRef.current) return;
+        const applyFresh = () => {
+        if (!mountedRef.current) return;
         setTodos(fresh.todos);
         const { partial, committed, nextCursor } = partitionThreadEntries(fresh.entries);
         if (nextCursor) {
@@ -425,6 +428,9 @@ export default function ChatView({
         }
         setPartialEntry(partial);
         setError("");
+        if (initial) setInitialLoading(false);
+        };
+        if (initial) withViewTransition(applyFresh); else applyFresh();
       } catch {
         if (mountedRef.current && activityRef.current !== "starting") setError("sin conexión — reintentando…");
       } finally {
@@ -1422,7 +1428,7 @@ export default function ChatView({
         className="flex min-h-0 flex-1 flex-col touch-pan-y overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
-        <div ref={contentRef} className="mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
+        <div ref={contentRef} className="vt-skeleton-surface mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
         {error !== "" && (
           <p role="status" className="anim-panel-enter text-center text-[12px] text-ink-3">
             {error}
@@ -1430,16 +1436,27 @@ export default function ChatView({
         )}
         {initialLoading && !isStarting && renderedEntries.length === 0 && (
           <div className="flex flex-col gap-3 py-2" aria-label="Cargando conversación" role="status">
-            <div className="flex justify-end pl-12">
-              <div className="anim-skeleton h-10 w-44 rounded-[14px]" />
+            <div className="flex justify-end pl-6 sm:pl-12" aria-hidden="true">
+              <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
+                <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
+                <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">
+                  Mensaje anterior del usuario ocupando su lugar real
+                </p>
+              </div>
             </div>
-            <div className="flex flex-col gap-2 pr-12">
-              <div className="anim-skeleton h-4 w-3/4 rounded-[6px]" />
-              <div className="anim-skeleton h-4 w-11/12 rounded-[6px]" />
-              <div className="anim-skeleton h-4 w-1/2 rounded-[6px]" />
+            <div className="relative pr-6 sm:pr-12" aria-hidden="true">
+              <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
+              <p className="invisible relative px-1 py-1 text-[17px] leading-[1.5]">
+                Respuesta del asistente con varias líneas de texto para reservar el alto real del hilo mientras carga la conversación completa desde la sesión, sin saltos de layout al llegar el contenido
+              </p>
             </div>
-            <div className="flex justify-end pl-12">
-              <div className="anim-skeleton h-10 w-56 rounded-[14px]" />
+            <div className="flex justify-end pl-6 sm:pl-12" aria-hidden="true">
+              <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
+                <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
+                <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">
+                  Último mensaje
+                </p>
+              </div>
             </div>
           </div>
         )}
