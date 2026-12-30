@@ -193,7 +193,10 @@ export default function WorkspacePicker({
                 <div key={row} className="relative flex min-h-11 items-center gap-2.5 rounded-control px-2.5 py-1.5" aria-hidden="true">
                   <div className="anim-skeleton absolute inset-0 rounded-control" />
                   <span className="invisible relative size-5 shrink-0" />
-                  <span className="invisible relative text-[15px] leading-snug">carpeta</span>
+                  <span className="invisible relative min-w-0 flex-1 truncate text-[15px] leading-snug">carpeta</span>
+                  {row % 2 === 0 && (
+                    <span className="invisible relative shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-snug">git</span>
+                  )}
                 </div>
               ))}
             </div>

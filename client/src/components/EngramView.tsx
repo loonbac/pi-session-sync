@@ -134,6 +134,34 @@ function MemoryRowSkeleton() {
   );
 }
 
+/** Overview project row skeleton: single-line name + count + chevron, like the real row. */
+function ProjectRowSkeleton() {
+  return (
+    <div className="relative" aria-hidden="true">
+      <div className="anim-skeleton absolute inset-0" />
+      <div className="relative flex items-center gap-3 px-4 py-3">
+        <p className="invisible min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">proyecto</p>
+        <p className="invisible shrink-0 text-[13px] leading-snug">127</p>
+        <span className="invisible size-[14px] shrink-0" />
+      </div>
+    </div>
+  );
+}
+
+/** Overview recents row skeleton: single-line title + project/date meta at right. */
+function RecentRowSkeleton() {
+  return (
+    <div className="relative" aria-hidden="true">
+      <div className="anim-skeleton absolute inset-0" />
+      <div className="relative flex items-center gap-3 px-4 py-2.5">
+        <p className="invisible min-w-0 flex-1 truncate text-[13.5px] leading-snug">título de la memoria reciente</p>
+        <p className="invisible hidden shrink-0 text-[12px] leading-snug sm:inline">proyecto</p>
+        <p className="invisible shrink-0 text-[12px] leading-snug">30 dic 2026</p>
+      </div>
+    </div>
+  );
+}
+
 function MemoryListSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-label={label} className="divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-surface">
@@ -360,13 +388,36 @@ export default function EngramView({
       {loadState.kind === "loading" && (
         <div className="min-h-0 flex-1 overflow-y-auto" role="status" aria-label="Cargando memorias">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-7">
-            <div className="relative w-fit" aria-hidden="true">
-              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-              <p className="invisible relative px-2 py-0.5 text-[13px] leading-[1.45]">
-                127 memorias · 11 proyectos
-              </p>
+            <div className="flex flex-wrap items-baseline justify-between gap-2" aria-hidden="true">
+              <div className="relative">
+                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                <p className="invisible relative px-2 py-0.5 text-[13px] leading-[1.45]">
+                  127 memorias · 11 proyectos · +10 esta semana
+                </p>
+              </div>
+              <p className="invisible text-[12.5px] leading-[1.45]">Actualizar</p>
             </div>
-            <MemoryListSkeleton label="Cargando memorias" />
+            <div className="relative flex h-9 items-center rounded-[10px] border border-line bg-surface px-3.5" aria-hidden="true">
+              <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
+              <p className="invisible relative text-[13.5px] leading-snug">Buscar memorias…</p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <h2 className="text-[12px] font-medium uppercase tracking-wide text-ink-3">Proyectos</h2>
+              <div className="divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-surface">
+                <ProjectRowSkeleton />
+                <ProjectRowSkeleton />
+                <ProjectRowSkeleton />
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <h2 className="text-[12px] font-medium uppercase tracking-wide text-ink-3">Recientes</h2>
+              <div className="divide-y divide-line overflow-hidden rounded-[12px] border border-line bg-surface">
+                <RecentRowSkeleton />
+                <RecentRowSkeleton />
+                <RecentRowSkeleton />
+                <RecentRowSkeleton />
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -690,16 +741,30 @@ export default function EngramView({
 
                       {detailLoading ? (
                         <article className="flex flex-col gap-5 rounded-[14px] border border-line bg-surface px-5 py-6 sm:px-7" role="status" aria-label="Cargando memoria">
+                          <header className="flex flex-col gap-2 border-b border-line pb-4" aria-hidden="true">
+                            <div className="relative">
+                              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                              <p className="invisible relative px-1.5 py-0.5 text-[12px] leading-[1.45]">
+                                decision · port · 30 dic 2026
+                              </p>
+                            </div>
+                            <div className="relative">
+                              <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
+                              <h1 className="invisible relative px-2 py-1 text-[20px] font-semibold leading-snug tracking-[-0.02em]">
+                                Título de la memoria ocupando su lugar real mientras abre el detalle
+                              </h1>
+                            </div>
+                            <div className="relative w-fit">
+                              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                              <p className="invisible relative px-1.5 py-0.5 font-mono text-[12px] leading-[1.45]">
+                                clave-del-tema
+                              </p>
+                            </div>
+                          </header>
                           <div className="relative" aria-hidden="true">
                             <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
-                            <p className="invisible relative px-2 py-1 text-[19px] font-semibold leading-snug">
-                              Título de la memoria ocupando su lugar real mientras abre el detalle completo
-                            </p>
-                          </div>
-                          <div className="relative" aria-hidden="true">
-                            <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
-                            <p className="invisible relative px-2 py-1 text-[14px] leading-[1.6]">
-                              Cuerpo invisible de la memoria con varias líneas de texto para reservar el alto real del artículo y que el detalle no salte al terminar de cargar desde Engram en esta misma vista
+                            <p className="invisible relative px-2 py-1 text-[14.5px] leading-[1.7]">
+                              Cuerpo invisible de la memoria con varias líneas de texto para reservar el alto real del artículo y que el detalle no salte al terminar de cargar desde Engram en esta misma vista, conservando el ritmo de lectura del contenido real
                             </p>
                           </div>
                         </article>
