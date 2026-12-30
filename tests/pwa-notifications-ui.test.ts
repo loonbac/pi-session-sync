@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  clearToasts,
+  dismissToast,
+  getToasts,
+  pushToast,
+  subscribeToasts
+} from "../client/src/lib/toast.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const clientSource = (rel: string) => readFileSync(join(here, "..", "client", "src", rel), "utf8");
+
+test("toast store enqueues, deduplicates rapid duplicates, caps at 4, and dismisses cleanly", () => {
+  clearToasts();
+  let notifications = 0;
+  const unsubscribe = subscribeToasts(() => {
+    notifications += 1;
+  });
+
+  try {
+    const id1 = pushToast("ya hay una sesión viva en este workspace", "error", 1_000);
+    assert.ok(id1.length > 0);
+    // Identical toast within 1.5s is deduplicated.
+    const dup = pushToast("ya hay una sesión viva en este workspace", "error", 1_500);
+    assert.equal(dup, id1);
+    assert.equal(getToasts().length, 1);
+    assert.equal(notifications, 1);
+
+    // Empty/whitespace messages are ignored.
+    assert.equal(pushToast("   ", "info", 2_000), "");
+    assert.equal(getToasts().length, 1);
+
+    // Stack caps at 4 items (drops oldest).
+    pushToast("msg 2", "info", 2_000);
+    pushToast("msg 3", "success", 2_100);
+    pushToast("msg 4", "error", 2_200);
+    const id5 = pushToast("msg 5", "info", 2_300);
+    assert.deepEqual(
+      getToasts().map((t) => t.message),
+      ["msg 2", "msg 3", "msg 4", "msg 5"]
+    );
+
+    dismissToast(id5);
+    assert.equal(getToasts().length, 3);
+  } finally {
+    unsubscribe();
+    clearToasts();
+  }
+});
+
+test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraphs", () => {
+  const main = clientSource("main.tsx");
+  const chat = clientSource("chat.tsx");
+  const workspaces = clientSource("components/WorkspacesSection.tsx");
+  const picker = clientSource("components/WorkspacePicker.tsx");
+
+  assert.match(main, /<ToastViewport\s*\/>/, "main.tsx monta ToastViewport");
+  assert.match(workspaces, /pushToast\(/, "WorkspacesSection envía errores de acción al toast flotante");
+  assert.match(workspaces, /<InlineAlert/, "WorkspacesSection usa InlineAlert para errores de contexto");
+  assert.match(picker, /<InlineAlert/, "WorkspacePicker usa InlineAlert");
+  assert.match(chat, /pushToast\(/, "chat.tsx envía avisos de acción al toast flotante");
+  assert.match(chat, /<InlineAlert/, "chat.tsx usa InlineAlert para errores de contexto");
+
+  // Regression guard: no bare unstyled red alert paragraphs left behind.
+  for (const [name, src] of [
+    ["WorkspacesSection.tsx", workspaces],
+    ["WorkspacePicker.tsx", picker],
+    ["chat.tsx", chat],
+    ["main.tsx", main]
+  ] as const) {
+    assert.doesNotMatch(
+      src,
+      /<p\s+role="alert"\s+className="[^"]*text-red"/,
+      `${name} no debe dejar párrafos <p role="alert"> sueltos sin tarjeta`
+    );
+  }
+});

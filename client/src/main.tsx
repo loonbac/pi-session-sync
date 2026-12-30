@@ -6,6 +6,8 @@ import "./scroll.css";
 import "./roam.css";
 import { useVisualHeight } from "./lib/use-visual-height";
 import TaskRows, { resolveHostBadge, type TaskRow } from "./components/primitives/TaskRows";
+import InlineAlert from "./components/primitives/InlineAlert";
+import ToastViewport from "./components/primitives/ToastViewport";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
@@ -964,13 +966,9 @@ function App() {
               </div>
 
               {authState.error && (
-                <p
-                  data-probe="row"
-                  role="alert"
-                  className="border-t border-line px-4 py-3 text-[14px] leading-[1.5] text-red"
-                >
-                  {authState.error}
-                </p>
+                <div data-probe="row" className="border-t border-line p-3">
+                  <InlineAlert role="alert" message={authState.error} />
+                </div>
               )}
 
               <div data-probe="row" className="border-t border-line p-3">
@@ -1237,9 +1235,13 @@ function App() {
             </label>
           </div>
           {error !== "" && (
-            <p role="status" className="px-3.5 pt-2 text-[13px] text-ink-2">
-              {error}
-            </p>
+            <InlineAlert
+              role="status"
+              tone="error"
+              message={error}
+              onDismiss={() => setError("")}
+              className="mx-2.5 mt-2"
+            />
           )}
           <PluginUpdateBanner state={pluginUpdate} onUpdate={() => void handleApplyPluginUpdates()} />
           <WorkspacesSection
@@ -1432,6 +1434,7 @@ function App() {
           onCreated={() => setWorkspacesRefresh((current) => current + 1)}
         />
       )}
+      <ToastViewport />
     </div>
   );
 }

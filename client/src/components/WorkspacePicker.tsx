@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { useScrollLock } from "../lib/use-scroll-lock";
 import {
@@ -184,9 +185,7 @@ export default function WorkspacePicker({
 
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {error !== "" && (
-            <p role="alert" className="mx-1 my-1 rounded-control bg-red-tint px-3 py-2 text-[13px] leading-[1.45] text-red">
-              {error}
-            </p>
+            <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mx-1 my-1" />
           )}
           {loading && entries.length === 0 && (
             <p className="px-3 py-4 text-[14px] text-ink-3">Cargando carpetas…</p>
