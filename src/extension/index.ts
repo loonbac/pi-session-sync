@@ -72,6 +72,7 @@ interface PiHost {
   getCommands?: () => readonly CommandLikeView[];
   getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
+  setSessionName?: (name: string) => void;
   sendUserMessage?: (
     content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
     options?: { deliverAs?: "steer" | "followUp" }
@@ -81,6 +82,37 @@ interface PiHost {
     on(channel: string, handler: (data: unknown) => void): () => void;
     emit?: (channel: string, data: unknown) => void;
   };
+}
+
+const MAX_DERIVED_TITLE_CHARS = 48;
+
+/**
+ * Derives a short, readable session title from a user's first prompt so
+ * multiple sessions in the same workspace are immediately distinguishable.
+ * Returns null for empty prompts or bare slash commands.
+ */
+export function deriveSessionTitle(rawPrompt: string): string | null {
+  let cleaned = rawPrompt
+    .replace(/\[Peer message from [^\]]+\]\s*/gi, "")
+    .replace(/\[Image#\d+\]\s*/gi, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (!cleaned || /^\/[a-z0-9:_-]+(?:\s+.*)?$/i.test(cleaned)) {
+    return null;
+  }
+  const firstLine = cleaned
+    .split("\n")
+    .map((line) => line.replace(/^[#>*\-\s`]+/, "").trim())
+    .find((line) => line.length > 0);
+  if (!firstLine) return null;
+  cleaned = firstLine.replace(/\s+/g, " ").trim();
+  if (cleaned.length < 2) return null;
+  const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  if (capitalized.length <= MAX_DERIVED_TITLE_CHARS) return capitalized;
+  const slice = capitalized.slice(0, MAX_DERIVED_TITLE_CHARS - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= 16 ? slice.slice(0, lastSpace) : slice;
+  return `${cut.trimEnd()}…`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -236,6 +268,7 @@ export default function (pi: PiHost): void {
   let controlServer: ControlServer | null = null;
   let inboxClient: InboxClient | null = null;
   let latestCtx: ExtensionContextView | null = null;
+  let hasAutoNamed = false;
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
   let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
   let pendingSelect: {
@@ -486,6 +519,10 @@ export default function (pi: PiHost): void {
   };
 
   const publishCurrent = async (options: { force?: boolean } = {}): Promise<void> => {
+    const liveName = latestCtx?.sessionManager.getSessionName?.()?.trim();
+    if (liveName && liveName.toLowerCase() !== "unnamed" && sessionId && liveName !== state.view().name) {
+      state.update({ name: liveName });
+    }
     // En algunos hosts getAllTools/scopedModels no están disponibles en el
     // instante de session_start: se reintentan en los primeros publishes
     // (tope 20) hasta que el diagnóstico y el catálogo queden resueltos.
@@ -1017,12 +1054,14 @@ export default function (pi: PiHost): void {
       // Peer tool registration must never crash session_start.
     }
     const publishedName = ctx.sessionManager.getSessionName?.()?.trim();
+    const hasExplicitName = Boolean(publishedName && publishedName.toLowerCase() !== "unnamed");
+    hasAutoNamed = hasExplicitName;
     const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
     const isSubagent = process.env.GENTLE_PI_AGENTS_CHILD === "1";
     const envParentSessionId = process.env.GENTLE_PI_PARENT_SESSION_ID?.trim() || undefined;
     state.startSession({
       sessionId,
-      name: publishedName && publishedName.toLowerCase() !== "unnamed" ? publishedName : fallbackName,
+      name: hasExplicitName ? publishedName! : fallbackName,
       cwd: ctx.cwd,
       provider: ctx.model?.provider ?? "unknown",
       model: ctx.model?.id ?? "unknown",
@@ -1050,6 +1089,28 @@ export default function (pi: PiHost): void {
     if (!model) return;
     state.update({ provider: model.provider, model: model.id });
     await publishCurrent();
+  });
+
+  pi.on("before_agent_start", async (event: unknown, ctx?: ExtensionContextView) => {
+    if (ctx) latestCtx = ctx;
+    if (hasAutoNamed || !sessionId) return undefined;
+    const currentExplicit = (ctx ?? latestCtx)?.sessionManager.getSessionName?.()?.trim();
+    if (currentExplicit && currentExplicit.toLowerCase() !== "unnamed") {
+      hasAutoNamed = true;
+      return undefined;
+    }
+    const prompt = isRecord(event) && typeof event.prompt === "string" ? event.prompt : "";
+    const derived = deriveSessionTitle(prompt);
+    if (!derived) return undefined;
+    hasAutoNamed = true;
+    try {
+      pi.setSessionName?.(derived);
+    } catch {
+      // Host may not support setSessionName; still publish the derived title.
+    }
+    state.update({ name: derived });
+    await publishCurrent();
+    return undefined;
   });
 
   pi.on("turn_start", (_event?: unknown, ctx?: ExtensionContextView) => {
