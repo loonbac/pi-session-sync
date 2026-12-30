@@ -13,6 +13,7 @@ export interface ModelLikeView {
   provider: string;
   id: string;
   name?: string;
+  contextWindow?: number;
 }
 
 export interface ModelCatalogView {
@@ -41,11 +42,16 @@ export function collectSessionModels(view: ModelCatalogView): SessionModelInfo[]
     const key = `${model.provider}/${model.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    models.push(
-      typeof model.name === "string" && model.name.length > 0
-        ? { provider: model.provider, id: model.id, name: model.name }
-        : { provider: model.provider, id: model.id }
-    );
+    const contextWindow =
+      typeof model.contextWindow === "number" && Number.isFinite(model.contextWindow) && model.contextWindow > 0
+        ? model.contextWindow
+        : undefined;
+    models.push({
+      provider: model.provider,
+      id: model.id,
+      ...(typeof model.name === "string" && model.name.length > 0 ? { name: model.name } : {}),
+      ...(contextWindow !== undefined ? { contextWindow } : {})
+    });
   }
   return models.length > 0 ? models : undefined;
 }

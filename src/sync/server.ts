@@ -5,6 +5,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "no
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
+import { THINKING_LEVELS } from "../shared/types.js";
 import type {
   ControlCommand,
   ControlRequestFrame,
@@ -230,7 +231,10 @@ function parsePublish(value: unknown): SessionPublish | null {
       .map((entry) => ({
         provider: entry.provider as string,
         id: entry.id as string,
-        ...(typeof entry.name === "string" && entry.name.length > 0 ? { name: entry.name } : {})
+        ...(typeof entry.name === "string" && entry.name.length > 0 ? { name: entry.name } : {}),
+        ...(typeof entry.contextWindow === "number" && Number.isFinite(entry.contextWindow) && entry.contextWindow > 0
+          ? { contextWindow: entry.contextWindow }
+          : {})
       }));
     if (models.length > 0) clean.models = models;
   }
@@ -1583,6 +1587,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         image?: { mediaType: string; data: string; text?: string };
         text?: string;
         sender?: InboxSender;
+        thinkingLevel?: string;
       } = {}
     ): Promise<{ id: string }> => {
       const remote = isRemoteSession(targetId);
@@ -1594,6 +1599,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           id: randomUUID(),
           command,
           ...(extras.model ? { model: extras.model } : {}),
+          ...(extras.thinkingLevel ? { thinkingLevel: extras.thinkingLevel } : {}),
           ...(extras.image ? { image: extras.image } : {}),
           ...(extras.text !== undefined ? { text: extras.text } : {}),
           ...(extras.sender ? { sender: extras.sender } : {})
@@ -1959,6 +1965,51 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
+    if (path === "/thinking") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          if (
+            !isRecord(value) ||
+            typeof value.sessionId !== "string" || value.sessionId.length === 0 || value.sessionId.length > 128 ||
+            typeof value.level !== "string" ||
+            !(THINKING_LEVELS as readonly string[]).includes(value.level)
+          ) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const wanted = value.sessionId;
+          const level = value.level;
+          if (!registry.has(wanted)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          if (!isRemoteSession(wanted) && !registry.controlEndpoint(wanted) && !sessionInbox.has(wanted)) {
+            res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "no-control-channel" }));
+            return;
+          }
+          dispatchControl(wanted, "set-thinking-level", { thinkingLevel: level }).then(
+            () => {
+              res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, level }));
+            },
+            respondControlError
+          );
+          return;
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+      );
+      return;
+    }
+
     res.writeHead(404).end("Not Found");
   };
 
@@ -1986,7 +2037,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
       (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path.startsWith("/engram/"))) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")

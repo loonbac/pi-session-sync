@@ -78,6 +78,24 @@ export interface ChatEntry {
   images?: Array<{ mediaType: string; data: string }>;
   command?: { label?: string; status?: string; exitCode?: number; outputPath?: string; command?: string };
   tools?: Array<{ id: string; name: string; arguments: Record<string, unknown>; output?: string; isError?: boolean; images?: Array<{ mediaType: string; data: string }> }>;
+  usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number };
+  model?: string;
+}
+
+const EFFORT_LEVELS: Array<{ value: string; label: string }> = [
+  { value: "off", label: "Apagado" },
+  { value: "minimal", label: "Mínimo" },
+  { value: "low", label: "Bajo" },
+  { value: "medium", label: "Medio" },
+  { value: "high", label: "Alto" },
+  { value: "xhigh", label: "Muy alto" },
+  { value: "max", label: "Máximo" }
+];
+
+function formatTokenCount(count: number): string {
+  if (count < 1000) return `${Math.round(count)}`;
+  const thousands = count / 1000;
+  return `${thousands >= 100 ? Math.round(thousands) : thousands.toFixed(1).replace(/\.0$/, "")}k`;
 }
 
 async function fetchThread(token: string, sessionId: string, since?: string): Promise<{ entries: ChatEntry[]; todos: TodoTask[] }> {
@@ -254,7 +272,7 @@ export default function ChatView({
   embedded?: boolean;
   provider?: string;
   model?: string;
-  models?: Array<{ provider: string; id: string; name?: string }>;
+  models?: Array<{ provider: string; id: string; name?: string; contextWindow?: number }>;
   commands?: Array<{ name: string; description?: string; source: string }>;
   peerSessions?: Array<{ sessionId: string; name: string }>;
   source?: "published" | "attached" | "transcript";
@@ -305,6 +323,12 @@ export default function ChatView({
   const [filesError, setFilesError] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
+  const [contextOpen, setContextOpen] = useState(false);
+  const [effortOverride, setEffortOverride] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (thinkingLevel) setEffortOverride(null);
+  }, [thinkingLevel]);
 
   useEffect(() => {
     if (stopState === "failed") {
@@ -1352,6 +1376,41 @@ export default function ChatView({
     return found?.name ?? model ?? "modelo";
   })();
 
+  const contextUsage = (() => {
+    const last = [...renderedEntries].reverse().find((entry) => entry.role === "assistant" && entry.usage);
+    if (!last?.usage) return null;
+    const used = last.usage.input + last.usage.cacheRead + last.usage.cacheWrite;
+    const windowTokens = models?.find((candidate) => candidate.provider === provider && candidate.id === model)
+      ?.contextWindow;
+    const pct = windowTokens ? Math.min(100, Math.round((used / windowTokens) * 100)) : null;
+    return { used, window: windowTokens, pct, usage: last.usage, modelName: last.model ?? currentModelName };
+  })();
+  const currentEffort = effortOverride ?? thinkingLevel ?? null;
+  const contextBarColor = !contextUsage || contextUsage.pct === null
+    ? "var(--line-strong)"
+    : contextUsage.pct >= 90
+      ? "var(--red)"
+      : contextUsage.pct >= 70
+        ? "var(--orange)"
+        : "var(--accent)";
+
+  const applyEffort = async (level: string) => {
+    setEffortOverride(level);
+    setContextOpen(false);
+    try {
+      const response = await fetch("./thinking", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ sessionId, level })
+      });
+      if (!response.ok) throw new Error(`http ${response.status}`);
+      pushToast(`Esfuerzo actualizado: ${EFFORT_LEVELS.find((item) => item.value === level)?.label ?? level}`, "success");
+    } catch {
+      setEffortOverride(null);
+      pushToast("No se pudo cambiar el esfuerzo (esa sesión no tiene canal de control abierto)", "error");
+    }
+  };
+
   return (
     <div
       ref={rootRef}
@@ -1839,6 +1898,88 @@ export default function ChatView({
           )}
 
           {/* compact gliding model menu */}
+          {contextOpen && contextUsage && (
+            <div
+              className="anim-panel-enter absolute inset-x-0 bottom-full z-20 mb-2 max-h-[70vh] overflow-y-auto rounded-[12px] border border-line bg-surface p-3.5 shadow-raised"
+              role="dialog"
+              aria-label="Contexto y esfuerzo del modelo"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="text-[13px] font-semibold text-ink">Contexto usado</h3>
+                <button
+                  type="button"
+                  aria-label="Cerrar contexto"
+                  onClick={() => setContextOpen(false)}
+                  className="btn-spring flex size-8 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                </button>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-hover">
+                <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${contextUsage.pct ?? 0}%`, background: contextBarColor }} />
+              </div>
+              <dl className="mt-2.5 flex flex-col gap-1 text-[12.5px] leading-[1.5] text-ink-2">
+                <div className="flex justify-between gap-3">
+                  <dt>Usado</dt>
+                  <dd className="tabular-nums text-ink">
+                    {formatTokenCount(contextUsage.used)}
+                    {contextUsage.window ? ` de ${formatTokenCount(contextUsage.window)} tokens` : " tokens"}
+                    {contextUsage.pct !== null ? ` (${contextUsage.pct}%)` : ""}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Último turno</dt>
+                  <dd className="tabular-nums text-ink">
+                    entrada {formatTokenCount(contextUsage.usage.input)} · salida {formatTokenCount(contextUsage.usage.output)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Caché</dt>
+                  <dd className="tabular-nums text-ink">
+                    lectura {formatTokenCount(contextUsage.usage.cacheRead)} · escritura {formatTokenCount(contextUsage.usage.cacheWrite)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Modelo</dt>
+                  <dd className="min-w-0 truncate text-ink">{contextUsage.modelName}</dd>
+                </div>
+              </dl>
+              {!contextUsage.window && (
+                <p className="mt-2 text-[12px] leading-[1.45] text-ink-3">
+                  El modelo actual no declara su ventana de contexto; se muestra solo el uso del último turno.
+                </p>
+              )}
+              <div className="mt-4 border-t border-line pt-3">
+                <h3 className="mb-2 text-[13px] font-semibold text-ink">Esfuerzo de razonamiento</h3>
+                <div className="flex flex-col gap-1" role="listbox" aria-label="Esfuerzo de razonamiento">
+                  {EFFORT_LEVELS.map((level) => {
+                    const selected = currentEffort === level.value;
+                    return (
+                      <button
+                        key={level.value}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        disabled={!isReachable}
+                        onClick={() => void applyEffort(level.value)}
+                        className={`btn-row-spring flex min-h-11 w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[13px] disabled:opacity-40 ${selected ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover"}`}
+                      >
+                        <span>{level.label}</span>
+                        {selected && (
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent"><path d="M20 6L9 17l-5-5" /></svg>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {currentEffort && (
+                  <p className="mt-2 text-[12px] text-ink-3">
+                    Actual: {EFFORT_LEVELS.find((item) => item.value === currentEffort)?.label ?? currentEffort}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           {modelMenuOpen && (
             <div
               className="fixed z-[100] w-52 overflow-y-auto overscroll-contain rounded-[10px] border border-line bg-surface p-1 shadow-overlay"
@@ -1989,6 +2130,7 @@ export default function ChatView({
                     if (event.key === "Escape") {
                       event.preventDefault();
                       closeComposerMenus();
+                      setContextOpen(false);
                       return;
                     }
                   }
@@ -2010,12 +2152,37 @@ export default function ChatView({
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => {
                     setComposerMenu({ kind: "closed" });
+                    setContextOpen(false);
                     setModelMenuOpen((open) => !open);
                   }}
                   className="btn-spring col-start-2 row-start-2 flex h-11 sm:h-7 max-w-44 shrink-0 items-center gap-1 justify-self-start rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <span className="truncate">{currentModelName}</span>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
+                </button>
+              )}
+
+              {contextUsage && (
+                <button
+                  type="button"
+                  aria-expanded={contextOpen}
+                  aria-label="Contexto y esfuerzo del modelo"
+                  title="Contexto y esfuerzo"
+                  disabled={!isReachable}
+                  onClick={() => {
+                    setContextOpen((open) => !open);
+                    setModelMenuOpen(false);
+                    setComposerMenu({ kind: "closed" });
+                  }}
+                  className="btn-spring col-start-3 row-start-2 flex h-11 sm:h-7 max-w-[9.5rem] shrink-0 items-center gap-1.5 justify-self-start rounded-[8px] px-2 text-[12px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                >
+                  <span className="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-hover">
+                    <span className="block h-full rounded-full" style={{ width: `${contextUsage.pct ?? 0}%`, background: contextBarColor }} />
+                  </span>
+                  <span className="truncate tabular-nums">
+                    Ctx {formatTokenCount(contextUsage.used)}
+                    {contextUsage.pct !== null ? ` · ${contextUsage.pct}%` : ""}
+                  </span>
                 </button>
               )}
 

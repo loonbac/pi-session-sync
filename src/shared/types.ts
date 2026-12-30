@@ -9,7 +9,11 @@ export type SessionActivity = "starting" | "thinking" | "tooling" | "editing" | 
 
 export type SessionSource = "published" | "attached" | "transcript";
 
-export type ControlCommand = "abort" | "set-model" | "compact" | "reload" | "send-image" | "answer" | "send" | "read-thread";
+export type ControlCommand = "abort" | "set-model" | "set-thinking-level" | "compact" | "reload" | "send-image" | "answer" | "send" | "read-thread";
+
+/** Pi thinking/reasoning levels, in increasing effort order. */
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ThinkingLevelValue = (typeof THINKING_LEVELS)[number];
 
 export interface InboxSender {
   sessionId: string;
@@ -24,6 +28,8 @@ export interface ControlRequestFrame {
   command: ControlCommand;
   /** Only for set-model: the model to switch this session to. */
   model?: { provider: string; id: string };
+  /** Only for set-thinking-level: the effort level to apply. */
+  thinkingLevel?: string;
   /** Only for send-image: base64 image plus an optional caption. */
   image?: { mediaType: string; data: string; text?: string };
   /** Only for answer/send: the text payload to deliver to the session. */
@@ -46,6 +52,8 @@ export interface SessionModelInfo {
   provider: string;
   id: string;
   name?: string;
+  /** Advertised context window in tokens, when the model metadata carries it. */
+  contextWindow?: number;
 }
 
 export interface ControlResponseFrame {

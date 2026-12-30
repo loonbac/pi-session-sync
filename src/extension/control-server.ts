@@ -13,7 +13,8 @@ export interface ControlServerOptions {
     command: ControlCommand,
     model?: { provider: string; id: string },
     image?: { mediaType: string; data: string; text?: string },
-    text?: string
+    text?: string,
+    thinkingLevel?: string
   ) => Promise<CommandHandlerResult> | CommandHandlerResult;
   dir?: string;
 }
@@ -21,6 +22,7 @@ export interface ControlServerOptions {
 const ADMITTED_COMMANDS: ReadonlySet<string> = new Set([
   "abort",
   "set-model",
+  "set-thinking-level",
   "compact",
   "reload",
   "send-image",
@@ -196,6 +198,15 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         return;
       }
 
+      const thinkingLevel =
+        typeof frame.thinkingLevel === "string" && frame.thinkingLevel.trim().length > 0 && frame.thinkingLevel.length <= 32
+          ? frame.thinkingLevel.trim()
+          : undefined;
+      if (frame.command === "set-thinking-level" && thinkingLevel === undefined) {
+        reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "invalid_frame" });
+        return;
+      }
+
       const answerText =
         typeof frame.text === "string" && frame.text.trim().length > 0 && frame.text.length <= 8192
           ? frame.text
@@ -210,7 +221,8 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
           frame.command as ControlCommand,
           model ?? undefined,
           image ?? undefined,
-          answerText ?? undefined
+          answerText ?? undefined,
+          thinkingLevel
         );
         if (result === false) {
           reply({ version: 1, kind: "control-result", id: frame.id, ok: false, error: "rejected" });
