@@ -512,11 +512,12 @@ summary:focus-visible,
 }
 
 /**
- * The OS setting wins over every animation in the app: when the phone asks
- * for reduced motion, transitions and animations collapse to instant (the
- * 0.01ms keeps keyframe end-states applied instead of freezing mid-way) and
- * smooth scrolling goes back to instant jumps. State never depends on
- * movement, so nothing is lost.
+ * The OS setting wins over decorative motion: looping/ambient animations
+ * complete instantly (the 0.01ms keeps keyframe end-states applied instead
+ * of freezing mid-way) and smooth scrolling goes back to instant jumps.
+ * Short state-feedback transitions survive at a capped 80ms so pressed,
+ * focused and selected states still read as a change. State never depends
+ * on movement, so nothing is lost.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -524,7 +525,7 @@ summary:focus-visible,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 80ms !important;
     scroll-behavior: auto !important;
   }
 }

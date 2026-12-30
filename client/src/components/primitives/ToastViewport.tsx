@@ -102,7 +102,7 @@ function ToastCard({ toast }: { toast: ToastItem }) {
         type="button"
         onClick={() => dismissToast(toast.id)}
         aria-label="Cerrar notificación"
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] transition-colors ${toneStyle.close}`}
+        className={`-mr-1 flex size-9 shrink-0 items-center justify-center rounded-[6px] transition-colors ${toneStyle.close}`}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M18 6L6 18M6 6l12 12" />

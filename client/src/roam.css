@@ -1013,3 +1013,12 @@
 :focus-visible {
   outline: none;
 }
+
+/* Keyboard focus stays visible without any blue border: a neutral tinted
+ * background marks the focused control (hover affordance, stronger step). */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: none;
+  background-color: var(--hover);
+}
