@@ -126,7 +126,7 @@ export default function ToolChips({
                             ? row.detail.filter((line) => !/^Successfully (replaced|wrote)\b/i.test(line.text.trim()))
                             : row.detail;
                           if (visibleDetail.length === 0 && !row.codeBlock && (!row.images || row.images.length === 0)) {
-                            return <span className="text-[14px] leading-[1.6] text-ink-3">sin salida</span>;
+                            return <span className="text-[14px] leading-[1.6] text-ink-3">Sin salida</span>;
                           }
                           return visibleDetail.map((line, i) => (
                             <span key={i} className={`whitespace-pre-wrap [overflow-wrap:anywhere] text-[14px] leading-[1.6] ${row.detailMono ? "font-mono" : ""} ${line.tone === "add" ? "text-green" : line.tone === "del" ? "text-red" : "text-ink-2"}`}>

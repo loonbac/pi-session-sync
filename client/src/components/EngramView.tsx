@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { renderMarkdown } from "../lib/markdown";
 import ThemeToggle from "./ThemeToggle";
@@ -347,12 +348,12 @@ export default function EngramView({
       )}
 
       {loadState.kind === "error" && (
-        <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-          <p className="text-[14px] font-medium text-red">{loadState.message}</p>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <InlineAlert role="alert" message={loadState.message} className="max-w-md text-left" />
           <button
             type="button"
             onClick={() => setRefreshTick((n) => n + 1)}
-            className="btn-spring mt-2 rounded-[8px] border border-line bg-surface px-3 py-1.5 text-[13px] text-ink hover:bg-hover"
+            className="btn-spring rounded-[8px] border border-line bg-surface px-3.5 py-2 text-[13px] font-medium text-ink hover:bg-hover"
           >
             Reintentar
           </button>
