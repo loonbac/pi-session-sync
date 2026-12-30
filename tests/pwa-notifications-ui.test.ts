@@ -74,6 +74,8 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
   assert.match(pluginBanner, /bg-\[color-mix\(in_srgb,var\(--red\)/, "PluginUpdateBanner distingue visualmente el estado error");
   assert.match(main, /pushToast\(STARTING_TIMEOUT_ERROR/, "main.tsx enruta errores de acción a pushToast");
   assert.match(roamCss, /button:focus-visible/, "roam.css define foco visible de teclado en botones");
+  assert.match(roamCss, /\.roam-session-row\.is-selected/, "la fila seleccionada cubre también el botón de cerrar");
+  assert.match(roamCss, /\.roam-line\.roam-session\.has-lead\s*\{[\s\S]*?grid-template-columns:\s*28px minmax\(0, 1fr\) auto;/, "la columna de metadatos no trunca la edad a 3...");
   assert.match(workspaces, /pushToast\(/, "WorkspacesSection envía errores de acción al toast flotante");
   assert.match(workspaces, /<InlineAlert/, "WorkspacesSection usa InlineAlert para errores de contexto");
   assert.match(picker, /<InlineAlert/, "WorkspacePicker usa InlineAlert");
