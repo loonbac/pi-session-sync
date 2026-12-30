@@ -1428,7 +1428,7 @@ export default function ChatView({
         className="flex min-h-0 flex-1 flex-col touch-pan-y overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
-        <div ref={contentRef} className="vt-skeleton-surface mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
+        <div ref={contentRef} className="mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
         {error !== "" && (
           <p role="status" className="anim-panel-enter text-center text-[12px] text-ink-3">
             {error}
