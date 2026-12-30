@@ -28,6 +28,7 @@ import { validatePushSubscription, type WebPushService } from "./web-push.js";
 import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
 import type { QuotaTracker } from "./quota-tracker.js";
 import type { PluginUpdater } from "./plugin-updater.js";
+import type { PendingMessageStore } from "./pending-messages.js";
 
 const IDLE_PLUGIN_UPDATE_STATE: PluginUpdateState = {
   kind: "idle",
@@ -84,6 +85,8 @@ export interface SyncServerOptions {
   pluginUpdater?: PluginUpdater;
   /** Optional read-only Engram SQLite reader for `/engram/*`. */
   engramReader?: EngramReader;
+  /** Optional durable per-session pending queue for offline `/send` (`queueIfOffline: true`). */
+  pendingMessages?: PendingMessageStore;
   /** Hostname label reported by this hub (`daemonHost` in `/sessions`). Defaults to `resolveSyncConfig().hostLabel`. */
   daemonHost?: string;
 }
@@ -475,6 +478,40 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const quotaClients = new Set<http.ServerResponse>();
   const pluginClients = new Set<http.ServerResponse>();
   const pluginUpdater = options.pluginUpdater;
+  const pendingMessages = options.pendingMessages;
+  const drainingSessions = new Set<string>();
+  const drainPendingMessages = async (sessionId: string): Promise<void> => {
+    if (!pendingMessages || drainingSessions.has(sessionId)) return;
+    drainingSessions.add(sessionId);
+    try {
+      for (const item of pendingMessages.list(sessionId)) {
+        const endpoint = registry.controlEndpoint(sessionId);
+        if (sessionInbox.has(sessionId)) {
+          const frame: ControlRequestFrame = {
+            version: 1,
+            kind: "control",
+            id: randomUUID(),
+            command: "send",
+            text: item.message,
+            ...(item.sender ? { sender: item.sender } : {})
+          };
+          await sessionInbox.dispatch(sessionId, frame);
+        } else if (endpoint) {
+          await forwardControl(endpoint, "send", {
+            text: item.message,
+            ...(item.sender ? { sender: item.sender } : {})
+          });
+        } else {
+          break;
+        }
+        pendingMessages.remove(item.id);
+      }
+    } catch {
+      // Leave undelivered messages persisted on disk for the next reconnect of this session.
+    } finally {
+      drainingSessions.delete(sessionId);
+    }
+  };
   const clientCleanups = new WeakMap<http.ServerResponse, () => void>();
   let lastBroadcastBody = "";
   let broadcastTimer: NodeJS.Timeout | null = null;
@@ -659,6 +696,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         return;
       }
       sessionInbox.attach(targetSessionId, req, res);
+      if (pendingMessages && pendingMessages.count(targetSessionId) > 0) {
+        setImmediate(() => {
+          void drainPendingMessages(targetSessionId);
+        });
+      }
       return;
     }
 
@@ -1474,6 +1516,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           notifier?.onPublish(payload);
           quotaTracker?.observeSessions(registry.aggregate().sessions);
           scheduleBroadcast();
+          if (pendingMessages && pendingMessages.count(payload.sessionId) > 0) {
+            setImmediate(() => {
+              void drainPendingMessages(payload.sessionId);
+            });
+          }
           res.writeHead(204).end();
         },
         () => {
@@ -1580,6 +1627,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           }
           const target = value.sessionId;
           const message = value.message;
+          const queueIfOffline = value.queueIfOffline === true;
+          if (queueIfOffline) {
+            if (!SESSION_ID_PATTERN.test(target)) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_session_id" }));
+              return;
+            }
+            if (message.trim().length === 0) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "empty" }));
+              return;
+            }
+          }
           const sender: InboxSender | undefined =
             typeof value.senderSessionId === "string" && value.senderSessionId.trim().length > 0
               ? {
@@ -1593,6 +1651,19 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                 }
               : undefined;
 
+          const tryQueueOffline = (): boolean => {
+            if (!queueIfOffline || !pendingMessages) return false;
+            const record = pendingMessages.enqueue({
+              sessionId: target,
+              message,
+              ...(sender ? { sender } : {})
+            });
+            res.writeHead(202, { "content-type": "application/json" }).end(
+              JSON.stringify({ id: record.id, queued: true, sessionId: target })
+            );
+            return true;
+          };
+
           if (isRemoteSession(target)) {
             if (message.trim().length === 0) {
               res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "empty" }));
@@ -1602,7 +1673,12 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
               (result) => {
                 res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
               },
-              respondControlError
+              (error: unknown) => {
+                if (error instanceof InboxDispatchError && error.code === "not_connected" && tryQueueOffline()) {
+                  return;
+                }
+                respondControlError(error);
+              }
             );
             return;
           }
@@ -1628,8 +1704,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                   (result) => {
                     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: result.id }));
                   },
-                  respondControlError
+                  (dispatchErr: unknown) => {
+                    const isOffline =
+                      (dispatchErr instanceof InboxDispatchError && dispatchErr.code === "not_connected") ||
+                      (dispatchErr instanceof ControlError && dispatchErr.code === "no_socket");
+                    if (isOffline && tryQueueOffline()) return;
+                    respondControlError(dispatchErr);
+                  }
                 );
+                return;
+              }
+              if (code === "not_found" && tryQueueOffline()) {
                 return;
               }
               const status =
