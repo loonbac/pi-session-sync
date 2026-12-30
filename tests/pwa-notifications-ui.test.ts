@@ -74,6 +74,9 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
   assert.match(motionCss, /transition-duration:\s*80ms/, "reduced-motion acota transiciones a 80ms");
   assert.match(viewport, /size-9 shrink-0/, "el cierre del toast alcanza target táctil usable");
   assert.match(chat, /size-9 items-center justify-center rounded-full/, "quitar imagen adjunta alcanza target táctil usable");
+  assert.match(chat, /grid-cols-\[44px_auto_minmax\(0,1fr\)_44px_44px\]/, "adapt: columnas táctiles del composer a 44px en móvil");
+  assert.match(chat, /col-start-5 row-start-2 flex size-11 sm:size-7/, "adapt: enviar alcanza 44px en táctil y queda denso en escritorio");
+  assert.match(roamCss, /@media \(pointer: coarse\)[\s\S]*?\.roam-line\s*\{\s*min-height:\s*44px/, "adapt: filas del rail a 44px con puntero grueso");
   assert.match(viewport, /mx-auto/, "ToastViewport se centra arriba en desktop y móvil");
   assert.doesNotMatch(viewport, /sm:right-4/, "ToastViewport no se manda a la esquina derecha");
   assert.match(viewport, /z-\[110\]/, "ToastViewport queda por encima de modales y popovers");

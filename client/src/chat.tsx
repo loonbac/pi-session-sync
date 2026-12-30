@@ -1479,7 +1479,7 @@ export default function ChatView({
                   onClick={() => (resumeOpen ? setResumeOpen(false) : void loadPreviousSessions())}
                   disabled={resumingId !== null}
                   aria-expanded={resumeOpen}
-                  className="btn-spring inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-50"
+                  className="btn-spring inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-50"
                 >
                   <svg
                     width="15"
@@ -1886,7 +1886,7 @@ export default function ChatView({
               </div>
             )}
             <div
-              className="relative z-10 grid grid-cols-[32px_auto_minmax(0,1fr)_32px_32px] items-center gap-x-1 gap-y-1.5 sm:grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
+              className="relative z-10 grid grid-cols-[44px_auto_minmax(0,1fr)_44px_44px] items-center gap-x-1 gap-y-1.5 sm:grid-cols-[28px_auto_minmax(0,1fr)_28px_28px]"
             >
               <button
                 type="button"
@@ -1898,7 +1898,7 @@ export default function ChatView({
                   setModelMenuOpen(false);
                   setComposerMenu((current) => (current.kind === "plus" ? { kind: "closed" } : { kind: "plus" }));
                 }}
-                className={`btn-spring col-start-1 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${isPlusOpen ? "bg-hover text-ink" : ""}`}
+                className={`btn-spring col-start-1 row-start-2 flex size-11 sm:size-7 shrink-0 items-center justify-center justify-self-start rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${isPlusOpen ? "bg-hover text-ink" : ""}`}
               >
                 <svg
                   width="15"
@@ -1976,7 +1976,7 @@ export default function ChatView({
                     setComposerMenu({ kind: "closed" });
                     setModelMenuOpen((open) => !open);
                   }}
-                  className="btn-spring col-start-2 row-start-2 flex h-8 sm:h-7 max-w-44 shrink-0 items-center gap-1 justify-self-start rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                  className="btn-spring col-start-2 row-start-2 flex h-11 sm:h-7 max-w-44 shrink-0 items-center gap-1 justify-self-start rounded-[8px] px-2 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <span className="truncate">{currentModelName}</span>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-ink-3"><path d="M6 9l6 6 6-6" /></svg>
@@ -1990,7 +1990,7 @@ export default function ChatView({
                   disabled={stopState === "stopping"}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={() => void stopSession()}
-                  className="btn-spring col-start-4 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                  className="btn-spring col-start-4 row-start-2 flex size-11 sm:size-7 shrink-0 items-center justify-center justify-self-center rounded-[8px] text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
                 </button>
@@ -2002,7 +2002,7 @@ export default function ChatView({
                   disabled={!isReachable}
                   onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                   onClick={toggleDictation}
-                  className={`btn-spring col-start-4 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink"}`}
+                  className={`btn-spring col-start-4 row-start-2 flex size-11 sm:size-7 shrink-0 items-center justify-center justify-self-center rounded-[8px] disabled:opacity-40 ${dictating ? "bg-accent-tint text-accent-ink" : "text-ink-2 hover:bg-hover hover:text-ink"}`}
                 >
                   {dictating ? (
                     <span className="flex h-3.5 items-center gap-[2px]" aria-hidden="true">
@@ -2015,7 +2015,7 @@ export default function ChatView({
                   )}
                 </button>
               ) : (
-                <span className="col-start-4 row-start-2 size-8 sm:size-7" />
+                <span className="col-start-4 row-start-2 size-11 sm:size-7 justify-self-center" />
               )}
 
               <button
@@ -2024,7 +2024,7 @@ export default function ChatView({
                 disabled={!canSend}
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
-                className="btn-spring col-start-5 row-start-2 flex size-8 sm:size-7 shrink-0 items-center justify-center rounded-[8px]"
+                className="btn-spring col-start-5 row-start-2 flex size-11 sm:size-7 shrink-0 items-center justify-center justify-self-center rounded-[8px]"
                 style={{
                   background: canSend ? "var(--ink)" : "var(--line-strong)",
                   color: canSend ? "var(--surface)" : "var(--ink-2)"

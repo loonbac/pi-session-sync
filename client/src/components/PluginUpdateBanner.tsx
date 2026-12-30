@@ -230,7 +230,7 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
           <button
             type="button"
             onClick={onUpdate}
-            className="btn-spring mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-control bg-accent px-3 text-[13px] font-medium text-white hover:brightness-105 active:brightness-95"
+            className="btn-spring mt-2 inline-flex min-h-11 sm:min-h-9 w-full items-center justify-center rounded-control bg-accent px-3 text-[13px] font-medium text-white hover:brightness-105 active:brightness-95"
           >
             Actualizar
           </button>
@@ -268,7 +268,7 @@ export default function PluginUpdateBanner({ state, onUpdate }: PluginUpdateBann
           <button
             type="button"
             onClick={onUpdate}
-            className="btn-spring mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-control border border-[color-mix(in_srgb,var(--red)_35%,transparent)] px-3 text-[13px] font-medium text-red hover:bg-red-tint"
+            className="btn-spring mt-2 inline-flex min-h-11 sm:min-h-9 w-full items-center justify-center rounded-control border border-[color-mix(in_srgb,var(--red)_35%,transparent)] px-3 text-[13px] font-medium text-red hover:bg-red-tint"
           >
             Reintentar
           </button>

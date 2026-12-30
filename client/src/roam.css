@@ -1022,3 +1022,11 @@ a:focus-visible,
   outline: none;
   background-color: var(--hover);
 }
+
+/* Touch adaptation: rail/session rows reach a 44px tap height on coarse
+ * pointers without densifying the mouse layout. */
+@media (pointer: coarse) {
+  .roam-line {
+    min-height: 44px;
+  }
+}
