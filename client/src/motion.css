@@ -529,3 +529,19 @@ summary:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* View Transitions (document.startViewTransition): root cross-fade for view,
+ * session and theme switches. Timing matches the app's ease-out curves;
+ * reduced motion disables it (the JS helper also bypasses the API). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}

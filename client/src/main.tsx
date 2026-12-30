@@ -5,6 +5,7 @@ import "./motion.css";
 import "./scroll.css";
 import "./roam.css";
 import { useVisualHeight } from "./lib/use-visual-height";
+import { withViewTransition } from "./lib/view-transition";
 import TaskRows, { resolveHostBadge, type TaskRow } from "./components/primitives/TaskRows";
 import InlineAlert from "./components/primitives/InlineAlert";
 import ToastViewport from "./components/primitives/ToastViewport";
@@ -432,11 +433,13 @@ function App() {
   const selectedId = mainView.kind === "session" ? mainView.sessionId : null;
   const setSelectedId = useCallback(
     (next: string | null | ((current: string | null) => string | null)) => {
-      setMainView((prev) => {
-        const currentId = prev.kind === "session" ? prev.sessionId : null;
-        const resolved = typeof next === "function" ? next(currentId) : next;
-        if (resolved) return { kind: "session", sessionId: resolved };
-        return prev.kind === "engram" ? prev : { kind: "empty" };
+      withViewTransition(() => {
+        setMainView((prev) => {
+          const currentId = prev.kind === "session" ? prev.sessionId : null;
+          const resolved = typeof next === "function" ? next(currentId) : next;
+          if (resolved) return { kind: "session", sessionId: resolved };
+          return prev.kind === "engram" ? prev : { kind: "empty" };
+        });
       });
     },
     []
@@ -1107,7 +1110,7 @@ function App() {
     return (
       <main className="anim-view-enter flex h-full w-full flex-col overflow-hidden bg-canvas" style={rootStyle}>
         <Suspense fallback={null}>
-          <EngramView token={token} onBack={() => setMainView({ kind: "empty" })} />
+          <EngramView token={token} onBack={() => withViewTransition(() => setMainView({ kind: "empty" }))} />
         </Suspense>
       </main>
     );
@@ -1210,7 +1213,7 @@ function App() {
               type="button"
               className={`roam-line has-lead${mainView.kind === "engram" ? " is-selected" : ""}`}
               aria-current={mainView.kind === "engram" ? "page" : undefined}
-              onClick={() => setMainView({ kind: "engram" })}
+              onClick={() => withViewTransition(() => setMainView({ kind: "engram" }))}
             >
               <span className="roam-lead" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
