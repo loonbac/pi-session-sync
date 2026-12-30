@@ -16,6 +16,7 @@ const TRIVIAL_GREETING_RE =
  */
 export function cleanPreviewText(rawText: string): string {
   const cleaned = rawText
+    .replace(/^\s*<skill\b[^>]*>[\s\S]*?<\/skill>\s*/i, "")
     .replace(/^\s*Session message from pi-sync-daemon\s*\(correlation [^)]+\):\s*/i, "")
     .replace(/\[Peer message from [^\]]+\]\s*/gi, "")
     .replace(/\[Image#\d+\]\s*/gi, "")
@@ -26,6 +27,21 @@ export function cleanPreviewText(rawText: string): string {
     .map((line) => line.replace(/^[#>*\-\s`]+/, "").trim())
     .find((line) => line.length > 0);
   return firstLine ? firstLine.replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * True when a stored session name was auto-derived by us from the first
+ * substantive prompt — either it equals today's derivation, or it is a
+ * truncation (prefix) of that prompt produced by an older derivation rule.
+ * User-chosen names do not look like the start of the first prompt.
+ */
+export function titleLooksAutoDerived(storedName: string, firstSubstantiveText: string): boolean {
+  const stored = storedName.trim();
+  if (!stored || stored.toLowerCase() === "unnamed") return false;
+  if (deriveSessionTitle(firstSubstantiveText) === stored) return true;
+  const storedCore = stored.replace(/…$/, "").trim().toLowerCase();
+  const cleaned = cleanPreviewText(firstSubstantiveText).toLowerCase();
+  return storedCore.length >= 8 && cleaned.length > 0 && cleaned.startsWith(storedCore);
 }
 
 /**

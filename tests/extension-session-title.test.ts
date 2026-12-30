@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import registerExtension from "../src/extension/index.js";
-import { deriveSessionTitle } from "../src/shared/session-title.js";
+import { deriveSessionTitle, titleLooksAutoDerived } from "../src/shared/session-title.js";
 
 describe("deriveSessionTitle", () => {
   it("derives a concise capitalized title from a normal first prompt", () => {
@@ -16,6 +16,18 @@ describe("deriveSessionTitle", () => {
       deriveSessionTitle("quiero que revises cuando sale una nueva versión de blood y cuando salga hagas revisión mínima"),
       "Revises cuando sale una nueva…"
     );
+    assert.equal(
+      deriveSessionTitle('<skill name="impeccable">instrucciones enormes de la skill</skill> arreglar el bug del toast'),
+      "Arreglar el bug del toast"
+    );
+  });
+
+  it("titleLooksAutoDerived recognises legacy truncations but not user-chosen names", () => {
+    const firstPrompt = "quiero que revises cuando sale una nueva version de blood y cuando salga hagas revision minima";
+    assert.equal(titleLooksAutoDerived("Quiero que revises cuando sale una nueva…", firstPrompt), true);
+    assert.equal(titleLooksAutoDerived("Revises cuando sale una nueva…", firstPrompt), true);
+    assert.equal(titleLooksAutoDerived("Watcher de Blood", firstPrompt), false);
+    assert.equal(titleLooksAutoDerived("Mi sesión importante", firstPrompt), false);
   });
 
   it("ignores bare slash commands and empty prompts", () => {
@@ -208,7 +220,7 @@ describe("restarted session with an auto-derived stored name", () => {
           type: "message",
           id: "u1",
           timestamp: "2026-12-30T10:00:05.000Z",
-          message: { role: "user", content: [{ type: "text", text: "revisar por qué falla el watcher de blood" }] }
+          message: { role: "user", content: [{ type: "text", text: "quiero que revises cuando sale una nueva version de blood y cuando salga hagas revision minima" }] }
         },
         {
           type: "message",
@@ -257,7 +269,7 @@ describe("restarted session with an auto-derived stored name", () => {
     process.env.PI_SYNC_SESSIONS_DIR = sessionsDir;
 
     const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
-    let currentSessionName: string | undefined = "Revisar por qué falla el…";
+    let currentSessionName: string | undefined = "Quiero que revises cuando sale una nueva…";
     const setNameCalls: string[] = [];
     const registeredTools: Array<{ name: string; execute: (id: string, params: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; details?: Record<string, unknown> }> }> = [];
     const pi = {
@@ -298,7 +310,7 @@ describe("restarted session with an auto-derived stored name", () => {
     try {
       registerExtension(pi as never);
       for (const fn of handlers.get("session_start") ?? []) await fn({}, ctx);
-      assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el…");
+      assert.equal(published[published.length - 1]?.name, "Revises cuando sale una nueva…", "el título legacy se re-deriva corto al reiniciar");
 
       const guidance = (await emitFirst("before_agent_start", {
         systemPrompt: "Base prompt.",
