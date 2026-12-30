@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { applyTheme, initialTheme, otherTheme, type Theme } from "../lib/theme";
+import { withViewTransition } from "../lib/view-transition";
 
 /** Roam-style icon control: toggles light/dark and remembers the choice. */
 export default function ThemeToggle() {
@@ -13,8 +14,10 @@ export default function ThemeToggle() {
 
   const toggle = () => {
     const next = otherTheme(theme);
-    setTheme(next);
-    applyTheme(next);
+    withViewTransition(() => {
+      setTheme(next);
+      applyTheme(next);
+    });
   };
 
   const dark = theme === "dark";

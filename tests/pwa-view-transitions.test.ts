@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { withViewTransition } from "../client/src/lib/view-transition.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const clientSource = (rel: string) =>
+  readFileSync(join(here, "..", "client", "src", rel), "utf8");
+
+test("withViewTransition runs the update directly when View Transitions are unavailable", () => {
+  let ran = 0;
+  withViewTransition(() => {
+    ran += 1;
+  });
+  assert.equal(ran, 1, "sin document/startViewTransition el update corre igual");
+});
+
+test("View Transition API drives session/view switches and theme, with CSS timing and reduced-motion off", () => {
+  const helper = clientSource("lib/view-transition.ts");
+  assert.ok(helper.includes("startViewTransition"), "usa document.startViewTransition");
+  assert.ok(helper.includes("prefers-reduced-motion: reduce"), "respeta reduced-motion sin transicionar");
+  assert.ok(helper.includes("update()"), "fallback directo si la API no existe");
+
+  const main = clientSource("main.tsx");
+  assert.ok(main.includes("withViewTransition(() => {"), "setSelectedId transiciona el cambio de sesion/vista");
+  assert.ok(main.includes("setMainView((prev) => {"), "el update interno sigue siendo setMainView");
+  assert.ok(
+    main.includes('withViewTransition(() => setMainView({ kind: "engram" }))'),
+    "abrir Engram transiciona"
+  );
+  assert.ok(
+    main.includes('withViewTransition(() => setMainView({ kind: "empty" }))'),
+    "volver de Engram transiciona"
+  );
+
+  const themeToggle = clientSource("components/ThemeToggle.tsx");
+  assert.ok(themeToggle.includes("withViewTransition"), "el toggle de tema transiciona");
+
+  const motion = clientSource("motion.css");
+  assert.ok(motion.includes("::view-transition-old(root)"), "cross-fade raiz estilizado (old)");
+  assert.ok(motion.includes("::view-transition-new(root)"), "cross-fade raiz estilizado (new)");
+  assert.ok(motion.includes("animation-duration: 220ms"), "timing consistente con las curvas de la app");
+});
