@@ -478,10 +478,6 @@ a:focus-visible .animated-underline::after {
   }
 }
 
-.home-reveal {
-  will-change: opacity, transform, filter;
-}
-
 /* The sidebar is one persistent 224px tree clipped by a 52px shell.
  * Every rail glyph remains centered at x=26 in both states. */
 /* ══════════════════════════════════════════════════════════
@@ -549,14 +545,6 @@ a:focus-visible .animated-underline::after {
 [data-sidebar-collapsed="true"] .sidebar-glide-highlight {
   right: auto;
   width: 36px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-reveal {
-    opacity: 1 !important;
-    transform: none !important;
-    filter: none !important;
-  }
 }
 
 

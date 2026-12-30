@@ -215,7 +215,7 @@ export default function ThinkingState({
             <span
               aria-hidden
               className="absolute left-[3px] w-px bg-line"
-              style={{ top: -8, height: lineHeight ? lineHeight - 2 : 0, transition: "height 500ms cubic-bezier(0.23,1,0.32,1)" }}
+              style={{ top: -8, height: lineHeight ? lineHeight - 2 : 0 }}
             />
             <div ref={traceRef} className="flex flex-col gap-1 py-1">
             {v.query && (
@@ -242,7 +242,7 @@ export default function ThinkingState({
                 )}
                 {variant === "Reasoning" ? (
                   <div
-                    className="min-w-0 flex-1 text-[15px] leading-[1.65] text-ink-2 [overflow-wrap:anywhere] [&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_pre]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] sm:[&_pre]:overflow-x-auto sm:[&_pre]:whitespace-pre [&_pre]:rounded-[6px] [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[13px] [&_code]:rounded-[4px] [&_code]:bg-field [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:[overflow-wrap:anywhere] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-2 [&_a]:text-accent [&_a]:underline [&_strong]:font-semibold [&_strong]:text-ink"
+                    className="min-w-0 flex-1 text-[15px] leading-[1.65] text-ink-2 [overflow-wrap:anywhere] [&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_pre]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-x-hidden [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere] sm:[&_pre]:overflow-x-auto sm:[&_pre]:whitespace-pre [&_pre]:rounded-[6px] [&_pre]:bg-field [&_pre]:p-2 [&_pre]:text-[13px] [&_code]:rounded-[4px] [&_code]:bg-field [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:[overflow-wrap:anywhere] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_blockquote]:border-l [&_blockquote]:border-line [&_blockquote]:pl-2 [&_a]:text-accent [&_a]:underline [&_strong]:font-semibold [&_strong]:text-ink"
                     dangerouslySetInnerHTML={{ __html: renderMarkdown(row.primary) }}
                   />
                 ) : (
