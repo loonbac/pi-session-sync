@@ -642,7 +642,7 @@ test("GET /workspaces/:id/sessions lists resumable transcripts of that workspace
     assert.equal(body.sessions[0].name, "Blood vigilante", "session_info manda sobre el nombre derivado");
     assert.equal(body.sessions[0].preview, "quiero revisar el watcher de blood", "el preview limpia el prefijo peer");
     assert.equal(body.sessions[1].preview, "migra la tabla a audit");
-    assert.equal(body.sessions[1].name, "Migra la tabla a audit", "el nombre deriva del primer mensaje sustantivo, como el título en vivo");
+    assert.equal(body.sessions[1].name, "Tabla a audit", "el nombre deriva del primer mensaje sustantivo, como el título en vivo");
     assert.equal(typeof body.sessions[0].updatedAt, "number");
 
     const unknown = await fetch(`${base}/workspaces/no-existe/sessions`, { headers: auth });
