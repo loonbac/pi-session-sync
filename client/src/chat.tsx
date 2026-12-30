@@ -1319,7 +1319,7 @@ export default function ChatView({
   useEffect(() => {
     if (!previewImage) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPreviewImage(null);
+      if (event.key === "Escape") withViewTransition(() => setPreviewImage(null));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1428,7 +1428,7 @@ export default function ChatView({
         className="flex min-h-0 flex-1 flex-col touch-pan-y overflow-x-hidden overflow-y-auto px-3 py-3 sm:px-6"
         style={{ paddingBottom: keyboardHeight }}
       >
-        <div ref={contentRef} className="vt-skeleton-surface mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
+        <div ref={contentRef} className="mx-auto flex min-w-0 w-full max-w-[48rem] flex-col gap-3">
         {error !== "" && (
           <p role="status" className="anim-panel-enter text-center text-[12px] text-ink-3">
             {error}
@@ -1588,7 +1588,7 @@ export default function ChatView({
                       <button
                         key={index}
                         type="button"
-                        onClick={() => setPreviewImage(image)}
+                        onClick={() => withViewTransition(() => setPreviewImage(image))}
                         aria-label={`Ver imagen adjunta ${index + 1}`}
                         className="overflow-hidden rounded-[6px] border border-line transition-[transform,opacity] duration-150 hover:scale-[1.04] hover:opacity-90 active:scale-[0.94]"
                       >
@@ -1655,7 +1655,7 @@ export default function ChatView({
                 <ToolChips
                   steps={entry.tools.map(toolToStep)}
                   active={entryIndex === renderedEntries.length - 1 && isSessionActive(activity)}
-                  onPreviewImage={(image) => setPreviewImage(image)}
+                  onPreviewImage={(image) => withViewTransition(() => setPreviewImage(image))}
                 />
               )}
               {entry.text && entry.text.trim().length > 0 && (
@@ -2068,12 +2068,12 @@ export default function ChatView({
           aria-modal="true"
           aria-label="Imagen adjunta"
           className="anim-backdrop-enter fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setPreviewImage(null)}
+          onClick={() => withViewTransition(() => setPreviewImage(null))}
         >
           <button
             type="button"
             aria-label="Cerrar imagen"
-            onClick={() => setPreviewImage(null)}
+            onClick={() => withViewTransition(() => setPreviewImage(null))}
             className="btn-spring absolute right-4 top-4 flex size-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

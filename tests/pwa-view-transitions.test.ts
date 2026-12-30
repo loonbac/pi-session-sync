@@ -50,12 +50,21 @@ test("View Transition API drives session/view switches and theme, with CSS timin
   assert.ok(motion.includes("vt-theme-circle 950ms"), "el circulo de tema dura lo suficiente para notarse");
 });
 
-test("chat skeleton reserves real geometry with invisible placeholders and reveals via masked View Transition", () => {
+test("chat skeleton reserves real geometry with invisible placeholders and cross-fades in at the root", () => {
   const chat = clientSource("chat.tsx");
   const motion = clientSource("motion.css");
-  assert.ok(chat.includes("vt-skeleton-surface"), "la superficie del hilo es elemento nombrado de VT");
+  assert.ok(!chat.includes("vt-skeleton-surface"), "sin elemento nombrado dentro del contenedor con scroll (ghosting)");
   assert.ok(chat.includes("invisible relative"), "el skeleton usa texto invisible que reserva el alto real");
-  assert.ok(chat.includes("withViewTransition(applyFresh)"), "la carga inicial aplica el hilo dentro de la transicion");
-  assert.ok(motion.includes("view-transition-name: skeleton-surface"), "superficie nombrada skeleton-surface");
-  assert.ok(motion.includes("@keyframes vt-skeleton-reveal"), "revelado con mascara al llegar el contenido");
+  assert.ok(chat.includes("withViewTransition(applyFresh)"), "la carga inicial aplica el hilo dentro de la transicion raiz");
+  assert.ok(!motion.includes("view-transition-name: skeleton-surface"), "sin snapshot nombrado dentro del hilo scrolleable");
+  assert.ok(!motion.includes("@keyframes vt-skeleton-reveal"), "sin mascara sobre elemento nombrado scrolleable");
+});
+
+test("major actions all run under a view transition: picker open/close and image lightbox", () => {
+  const main = clientSource("main.tsx");
+  const chat = clientSource("chat.tsx");
+  assert.ok(main.includes("withViewTransition(() => setPickerOpen(true))"), "abrir workspace picker transiciona");
+  assert.ok(main.includes("withViewTransition(() => setPickerOpen(false))"), "cerrar workspace picker transiciona");
+  assert.ok(chat.includes("withViewTransition(() => setPreviewImage(image))"), "abrir imagen transiciona");
+  assert.ok(chat.includes("withViewTransition(() => setPreviewImage(null))"), "cerrar imagen transiciona");
 });

@@ -1199,7 +1199,7 @@ function App() {
             <button
               type="button"
               className="roam-line has-lead"
-              onClick={() => setPickerOpen(true)}
+              onClick={() => withViewTransition(() => setPickerOpen(true))}
             >
               <span className="roam-lead" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -1440,7 +1440,7 @@ function App() {
       {pickerOpen && (
         <WorkspacePicker
           token={token}
-          onClose={() => setPickerOpen(false)}
+          onClose={() => withViewTransition(() => setPickerOpen(false))}
           onCreated={() => setWorkspacesRefresh((current) => current + 1)}
         />
       )}
