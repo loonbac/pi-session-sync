@@ -324,7 +324,7 @@ export default function WorkspacesSection({
                 </div>
               )}
               {resumeOpen && (
-                <div className="mx-2 border-t border-line pb-2 pt-1.5">
+                <div className="anim-panel-enter mx-2 border-t border-line pb-2 pt-1.5">
                   {resumeError !== "" && (
                     <InlineAlert role="alert" message={resumeError} onDismiss={() => setResumeError("")} className="mb-1.5" />
                   )}

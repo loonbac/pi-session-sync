@@ -127,7 +127,8 @@ export default function TodoTasks({
           {openCount > 0 && <span className="text-ink-3">· {openCount} abierta{openCount === 1 ? "" : "s"}</span>}
         </button>
       </div>
-      {open && (
+      <div className="grid transition-[grid-template-rows,opacity] duration-300" style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0, transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" }}>
+        <div className="overflow-hidden">
         <div className="flex w-full flex-col gap-2">
           {tasks.map((task, index) => {
             const expanded = Boolean(openRows[task.id]);
@@ -170,7 +171,8 @@ export default function TodoTasks({
             );
           })}
         </div>
-      )}
+        </div>
+      </div>
     </div>
   );
 }

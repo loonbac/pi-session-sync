@@ -110,7 +110,8 @@ export default function SubagentResultCard({ result }: { result: SubagentResultN
         </span>
       </button>
 
-      {open && (
+      <div className="grid transition-[grid-template-rows,opacity] duration-300" style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0, transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" }}>
+        <div className="overflow-hidden">
         <div className="border-t border-line px-4 py-3">
           <div className="mb-2 flex items-center gap-2 font-mono text-[11.5px] text-ink-3">
             <span>task {result.taskId}</span>
@@ -124,7 +125,8 @@ export default function SubagentResultCard({ result }: { result: SubagentResultN
             <p className="text-[13.5px] text-ink-3">Sin detalles adicionales.</p>
           )}
         </div>
-      )}
+        </div>
+      </div>
     </div>
   );
 }

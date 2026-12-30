@@ -362,7 +362,7 @@ export default function EngramView({
 
       {loadState.kind === "ready" && (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-7">
+          <div key={`${route.kind}:${activeProject ?? ""}:${activeObsId ?? ""}`} className="anim-view-enter mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-7">
             {(() => {
               switch (route.kind) {
                 case "overview":

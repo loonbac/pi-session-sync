@@ -68,3 +68,23 @@ test("major actions all run under a view transition: picker open/close and image
   assert.ok(chat.includes("withViewTransition(() => setPreviewImage(image))"), "abrir imagen transiciona");
   assert.ok(chat.includes("withViewTransition(() => setPreviewImage(null))"), "cerrar imagen transiciona");
 });
+
+test("every expandable or navigational surface animates instead of cutting", () => {
+  const todos = clientSource("components/TodoTasks.tsx");
+  const subagent = clientSource("components/SubagentResultCard.tsx");
+  const workspaces = clientSource("components/WorkspacesSection.tsx");
+  const engram = clientSource("components/EngramView.tsx");
+  const picker = clientSource("components/WorkspacePicker.tsx");
+  const approvalCard = clientSource("components/primitives/ApprovalCard.tsx");
+  const main = clientSource("main.tsx");
+  const chat = clientSource("chat.tsx");
+  assert.ok(todos.includes('gridTemplateRows: open ? "1fr" : "0fr"'), "lista de tareas colapsa con grid-rows");
+  assert.ok(subagent.includes('gridTemplateRows: open ? "1fr" : "0fr"'), "detalle de subagente colapsa con grid-rows");
+  assert.ok(main.includes('gridTemplateRows: collapsed ? "0fr" : "1fr"'), "grupo del sidebar colapsa con grid-rows");
+  assert.ok(workspaces.includes("anim-panel-enter mx-2 border-t"), "panel Reanudar entra animado");
+  assert.ok(engram.includes("anim-view-enter mx-auto flex w-full max-w-3xl"), "rutas de Engram re-entran animadas");
+  assert.ok(chat.includes('key={activeMenu} className="anim-panel-enter relative"'), "contenido de menus del composer se anima al cambiar");
+  assert.ok(picker.includes("key={listing?.path"), "listado del picker re-entra animado por carpeta");
+  assert.ok(approvalCard.includes("anim-panel-enter btn-spring mx-auto block"), "pill Abrir la pregunta entra animada");
+  assert.ok(main.includes("withViewTransition(() => {\n      setTokenDraft"), "gate de token a app transiciona");
+});

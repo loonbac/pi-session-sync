@@ -193,7 +193,7 @@ export default function WorkspacePicker({
           {!loading && error === "" && entries.length === 0 && (
             <p className="px-3 py-4 text-[14px] text-ink-3">Esta carpeta no tiene subcarpetas.</p>
           )}
-          <ul className="flex flex-col">
+          <ul key={listing?.path ?? "root"} className="anim-panel-enter flex flex-col">
             {entries.map((entry) => (
               <li key={entry.path}>
                 <button

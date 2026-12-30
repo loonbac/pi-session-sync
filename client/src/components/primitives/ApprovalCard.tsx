@@ -251,7 +251,7 @@ export default function ApprovalCard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="btn-spring mx-auto block w-fit rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn hover:bg-hover"
+        className="anim-panel-enter btn-spring mx-auto block w-fit rounded-control bg-surface px-3 py-2 text-[14.5px] font-medium text-ink shadow-btn hover:bg-hover"
       >
         Abrir la pregunta
       </button>

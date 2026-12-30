@@ -1761,7 +1761,7 @@ export default function ChatView({
               className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-80 overflow-y-auto rounded-[10px] border border-line bg-surface p-1 shadow-raised"
               style={{ animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both", transformOrigin: "bottom center" }}
             >
-              <div className="relative">
+              <div key={activeMenu} className="anim-panel-enter relative">
                 {menuRowBox && composerMenuItems.length > 0 && (
                   <span
                     aria-hidden="true"
