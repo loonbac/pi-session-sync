@@ -549,7 +549,7 @@ summary:focus-visible,
 
 :root.vt-origin::view-transition-new(root) {
   z-index: 2;
-  animation: vt-theme-circle 480ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: vt-theme-circle 950ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes vt-theme-circle {
@@ -566,6 +566,46 @@ summary:focus-visible,
   ::view-transition-new(root),
   :root.vt-origin::view-transition-old(root),
   :root.vt-origin::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+/* Chat skeleton reveal: the thread surface is a named view-transition
+ * element; arriving content wipes in under a top-to-bottom mask while the
+ * skeleton snapshot fades out. Invisible placeholder text in the skeleton
+ * reserves the real message geometry, so there is no layout jump. */
+.vt-skeleton-surface {
+  view-transition-name: skeleton-surface;
+}
+
+::view-transition-old(skeleton-surface) {
+  animation: vt-skeleton-out 200ms ease-out both;
+}
+
+::view-transition-new(skeleton-surface) {
+  animation: vt-skeleton-reveal 550ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@keyframes vt-skeleton-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-skeleton-reveal {
+  from {
+    -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 55%);
+    mask-image: linear-gradient(to bottom, black 0%, transparent 55%);
+  }
+  to {
+    -webkit-mask-image: linear-gradient(to bottom, black 100%, transparent 100%);
+    mask-image: linear-gradient(to bottom, black 100%, transparent 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(skeleton-surface),
+  ::view-transition-new(skeleton-surface) {
     animation: none;
   }
 }

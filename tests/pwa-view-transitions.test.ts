@@ -47,4 +47,15 @@ test("View Transition API drives session/view switches and theme, with CSS timin
   assert.ok(motion.includes("@keyframes vt-theme-circle"), "el tema se revela en circulo desde el toggle");
   assert.ok(motion.includes("clip-path: circle(max(120vw, 120vh)"), "el circulo cubre toda la pantalla");
   assert.ok(themeToggle.includes("getBoundingClientRect"), "el toggle pasa su centro como origen");
+  assert.ok(motion.includes("vt-theme-circle 950ms"), "el circulo de tema dura lo suficiente para notarse");
+});
+
+test("chat skeleton reserves real geometry with invisible placeholders and reveals via masked View Transition", () => {
+  const chat = clientSource("chat.tsx");
+  const motion = clientSource("motion.css");
+  assert.ok(chat.includes("vt-skeleton-surface"), "la superficie del hilo es elemento nombrado de VT");
+  assert.ok(chat.includes("invisible relative"), "el skeleton usa texto invisible que reserva el alto real");
+  assert.ok(chat.includes("withViewTransition(applyFresh)"), "la carga inicial aplica el hilo dentro de la transicion");
+  assert.ok(motion.includes("view-transition-name: skeleton-surface"), "superficie nombrada skeleton-surface");
+  assert.ok(motion.includes("@keyframes vt-skeleton-reveal"), "revelado con mascara al llegar el contenido");
 });

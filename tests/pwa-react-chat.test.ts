@@ -97,7 +97,7 @@ test("the composer grows with the text up to a cap, then scrolls inside", () => 
 test("mobile chat prevents horizontal scrolling and uses full screen width", () => {
   const chat = source("chat.tsx");
   assert.match(chat, /touch-pan-y overflow-x-hidden overflow-y-auto/, "el hilo solo permite pan vertical y corta overflow X");
-  assert.match(chat, /ref=\{contentRef\} className="mx-auto flex min-w-0 w-full max-w-\[48rem\]/, "el contenedor de mensajes declara min-w-0");
+  assert.match(chat, /ref=\{contentRef\} className="vt-skeleton-surface mx-auto flex min-w-0 w-full max-w-\[48rem\]/, "el contenedor de mensajes declara min-w-0 y es superficie VT del skeleton");
   assert.match(chat, /\[&_pre\]:overflow-x-hidden \[&_pre\]:whitespace-pre-wrap \[&_pre\]:\[overflow-wrap:anywhere\]/, "los bloques de código se ajustan al ancho móvil");
   assert.match(chat, /pr-0 sm:pr-8/, "los mensajes del asistente aprovechan todo el ancho en móvil");
 
