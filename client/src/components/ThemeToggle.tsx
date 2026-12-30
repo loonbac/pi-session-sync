@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { applyTheme, initialTheme, otherTheme, type Theme } from "../lib/theme";
 import { withViewTransition } from "../lib/view-transition";
 
@@ -12,12 +12,16 @@ export default function ThemeToggle() {
     applyTheme(next);
   }, []);
 
-  const toggle = () => {
+  const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     const next = otherTheme(theme);
-    withViewTransition(() => {
-      setTheme(next);
-      applyTheme(next);
-    });
+    const rect = event.currentTarget.getBoundingClientRect();
+    withViewTransition(
+      () => {
+        setTheme(next);
+        applyTheme(next);
+      },
+      { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    );
   };
 
   const dark = theme === "dark";

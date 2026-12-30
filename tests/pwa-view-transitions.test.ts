@@ -42,4 +42,9 @@ test("View Transition API drives session/view switches and theme, with CSS timin
   assert.ok(motion.includes("::view-transition-old(root)"), "cross-fade raiz estilizado (old)");
   assert.ok(motion.includes("::view-transition-new(root)"), "cross-fade raiz estilizado (new)");
   assert.ok(motion.includes("animation-duration: 220ms"), "timing consistente con las curvas de la app");
+  assert.ok(helper.includes("vt-origin"), "el helper marca el origen para el revelado circular");
+  assert.ok(helper.includes("--vt-x"), "el helper publica el origen en custom properties");
+  assert.ok(motion.includes("@keyframes vt-theme-circle"), "el tema se revela en circulo desde el toggle");
+  assert.ok(motion.includes("clip-path: circle(max(120vw, 120vh)"), "el circulo cubre toda la pantalla");
+  assert.ok(themeToggle.includes("getBoundingClientRect"), "el toggle pasa su centro como origen");
 });
