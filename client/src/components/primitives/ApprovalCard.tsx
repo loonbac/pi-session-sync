@@ -291,7 +291,9 @@ export default function ApprovalCard({
           </button>
         </div>
         <div className="p-3.5">
-          {/* the question itself is the heading */}
+          {/* the question itself is the heading. Intentional exception to the
+              no-layout-animation rule: this single viewport's height must
+              track the sliding question track; cost is one card on change. */}
           <div
             className="overflow-hidden"
             style={{ height: viewportH, transition: animate ? `height ${SLIDE}` : undefined }}

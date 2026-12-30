@@ -81,6 +81,10 @@ test("PWA mounts ToastViewport and replaces bare unstyled inline alert paragraph
   assert.match(roamCss, /\.roam-quota-fill\s*\{[\s\S]*?transition:\s*transform/, "optimize: la barra de cuota anima transform, no width");
   assert.match(chat, /transition:\s*"transform 180ms/, "optimize: el highlight del menú anima transform, no top/height");
   assert.match(main, /lazy\(\(\) => import\("\.\/components\/EngramView"\)\)/, "optimize: EngramView se carga diferido");
+  const thinking = clientSource("components/primitives/ThinkingState.tsx");
+  assert.doesNotMatch(thinking, /border-l-2/, "polish: blockquote sin acento lateral grueso");
+  assert.doesNotMatch(thinking, /transition:\s*"height/, "polish: la línea temporal no anima height");
+  assert.doesNotMatch(tokensCss, /\.home-reveal/, "polish: sin CSS muerto .home-reveal en tokens.css");
   assert.match(roamCss, /@media \(pointer: coarse\)[\s\S]*?\.roam-line\s*\{\s*min-height:\s*44px/, "adapt: filas del rail a 44px con puntero grueso");
   assert.match(viewport, /mx-auto/, "ToastViewport se centra arriba en desktop y móvil");
   assert.doesNotMatch(viewport, /sm:right-4/, "ToastViewport no se manda a la esquina derecha");
