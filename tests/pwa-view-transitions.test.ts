@@ -110,3 +110,12 @@ test("every loading surface has a skeleton instead of plain loading text", () =>
   assert.ok(workspaces.includes("size-11 shrink-0"), "skeleton de workspace espeja sus dos botones de acción");
   assert.ok(picker.includes("invisible relative shrink-0 rounded-full"), "skeleton del picker espeja el badge git");
 });
+
+test("left rail shares one inset grid: actions padded, Workspaces section spaced and aligned", () => {
+  const roamCss = clientSource("roam.css");
+  const workspaces = clientSource("components/WorkspacesSection.tsx");
+  assert.ok(roamCss.includes("padding: 6px 10px 2px"), "acciones del rail con gutter propio, sin sangrar a los bordes");
+  assert.ok(workspaces.includes('className="roam-section mt-3 px-2.5 pb-2"'), "sección Workspaces con aire arriba y mismo inset que las tarjetas");
+  assert.ok(!workspaces.includes('roam-section-title px-0'), "título sin override que lo corre del eje de íconos");
+  assert.ok(!workspaces.includes('roam-section-title px-1'), "título alineado a la columna de íconos (padding base 14px)");
+});
