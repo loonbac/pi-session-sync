@@ -464,5 +464,6 @@ test("unmatched CLI groups share the same bordered workspace card design and onl
   const taskRows = source("components/primitives/TaskRows.tsx");
   assert.match(taskRows, /closable\?:\s*boolean/, "TaskRow declara la propiedad closable");
   assert.match(taskRows, /onCloseRow\?:\s*\(key:\s*string\)\s*=>\s*void/, "TaskRows expone callback de cierre");
-  assert.match(taskRows, /Cerrar sesión \$\{row\.label\}/, "botón accesible de cierre solo para filas closable");
+  assert.match(taskRows, /startHoldClose\(row\.key\)/, "cierre por presión sostenida solo para filas closable");
+  assert.match(taskRows, /Mantén presionado para cerrar la sesión/, "el title anuncia el cierre por presión sostenida");
 });
