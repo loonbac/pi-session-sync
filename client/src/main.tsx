@@ -461,8 +461,10 @@ function App() {
     } catch {
       // Sin almacenamiento se sigue con lo que dure la sesión.
     }
-    setTokenDraft("");
-    setAuthState({ kind: "authenticated", mode: "token", token: value });
+    withViewTransition(() => {
+      setTokenDraft("");
+      setAuthState({ kind: "authenticated", mode: "token", token: value });
+    });
   };
 
   const applySessions = useCallback((aggregate: Aggregate) => {
@@ -1317,7 +1319,8 @@ function App() {
                             <span className="roam-name">{group.name}</span>
                           </button>
                         </div>
-                        {!collapsed && (
+                        <div className="grid transition-[grid-template-rows,opacity] duration-300" style={{ gridTemplateRows: collapsed ? "0fr" : "1fr", opacity: collapsed ? 0 : 1, transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" }}>
+                          <div className="overflow-hidden">
                           <div className="workspace-sessions border-t border-line">
                             <TaskRows
                               rows={orderSessionsWithSubagents(group.sessions).map((entry) =>
@@ -1328,7 +1331,8 @@ function App() {
                               onCloseRow={closeManagedSession}
                             />
                           </div>
-                        )}
+                          </div>
+                        </div>
                       </li>
                     );
                   })}
