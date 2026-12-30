@@ -14,7 +14,7 @@ import { startControlServer, type ControlServer } from "./control-server.js";
 import { startInboxClient, type InboxClient } from "./inbox-client.js";
 import { createAskTools, type AskToolDefinition } from "./ask-wrapper.js";
 import { createPeerTools } from "./peer-tools.js";
-import type { ApprovalQuestionPayload, ControlCommand, SessionAggregate, SessionApproval } from "../shared/types.js";
+import { THINKING_LEVELS, type ApprovalQuestionPayload, ControlCommand, SessionAggregate, SessionApproval } from "../shared/types.js";
 
 /** The channels this session's own blockers arrive on. Payload is `{ active: boolean }`. */
 const BLOCKED_CHANNELS: Record<string, SessionApproval["kind"]> = {
@@ -72,6 +72,7 @@ interface PiHost {
   getCommands?: () => readonly CommandLikeView[];
   getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
+  setThinkingLevel?: (level: string) => void;
   setSessionName?: (name: string) => void;
   sendUserMessage?: (
     content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
@@ -828,7 +829,8 @@ export default function (pi: PiHost): void {
       command: ControlCommand,
       model?: { provider: string; id: string },
       image?: { mediaType: string; data: string; text?: string },
-      text?: string
+      text?: string,
+      thinkingLevel?: string
     ): Promise<boolean | { ok: false; error: string }> => {
       if (command === "abort") {
         if (pendingConfirm) {
@@ -880,6 +882,18 @@ export default function (pi: PiHost): void {
         const applied = await pi.setModel(resolved);
         if (!applied) return { ok: false, error: "model_unavailable" };
         state.update({ provider: model.provider, model: model.id });
+        void publishCurrent({ force: true });
+        return true;
+      }
+      if (command === "set-thinking-level") {
+        if (!thinkingLevel || !(THINKING_LEVELS as readonly string[]).includes(thinkingLevel)) {
+          return { ok: false, error: "invalid_frame" };
+        }
+        if (typeof pi.setThinkingLevel !== "function") {
+          return { ok: false, error: "no_thinking_handler" };
+        }
+        pi.setThinkingLevel(thinkingLevel);
+        state.update({ thinkingLevel });
         void publishCurrent({ force: true });
         return true;
       }
@@ -1018,7 +1032,7 @@ export default function (pi: PiHost): void {
               }
             };
           }
-          const outcome = await handleControlCommand(frame.command, frame.model, frame.image, frame.text);
+          const outcome = await handleControlCommand(frame.command, frame.model, frame.image, frame.text, frame.thinkingLevel);
           if (outcome === true) {
             return { version: 1, kind: "control-result", id: frame.id, ok: true };
           }

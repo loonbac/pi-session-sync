@@ -30,6 +30,14 @@ export interface ThreadTodo {
   note?: string;
 }
 
+export interface ThreadEntryUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+}
+
 export interface ThreadEntry {
   id: string;
   timestamp: string;
@@ -39,6 +47,27 @@ export interface ThreadEntry {
   images?: ThreadImage[];
   command?: ThreadCommand;
   tools?: ThreadTool[];
+  /** Token usage of this assistant turn, when the transcript recorded it. */
+  usage?: ThreadEntryUsage;
+  /** Model that produced an assistant turn, when recorded. */
+  model?: string;
+}
+
+function extractThreadUsage(raw: unknown): ThreadEntryUsage | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const record = raw as Record<string, unknown>;
+  const num = (key: string): number => {
+    const value = record[key];
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+  };
+  const usage: ThreadEntryUsage = {
+    input: num("input"),
+    output: num("output"),
+    cacheRead: num("cacheRead"),
+    cacheWrite: num("cacheWrite"),
+    totalTokens: num("totalTokens")
+  };
+  return usage.totalTokens > 0 || usage.input > 0 || usage.output > 0 ? usage : undefined;
 }
 
 /** How many trailing entries a single /thread answer carries at most. */
@@ -324,6 +353,11 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
       }
       if (!text && !thinking && images.length === 0 && calls.length === 0) continue;
       const threadEntry: ThreadEntry = { id, timestamp, role, text };
+      if (role === "assistant") {
+        const usage = extractThreadUsage(message.usage);
+        if (usage) threadEntry.usage = usage;
+        if (typeof message.model === "string" && message.model.length > 0) threadEntry.model = message.model;
+      }
       if (thinking) threadEntry.thinking = thinking;
       if (images.length > 0) threadEntry.images = images;
       if (calls.length > 0) {
