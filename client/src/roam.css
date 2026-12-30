@@ -215,8 +215,29 @@
   grid-template-columns: 20px minmax(0, 1fr) fit-content(40%);
 }
 
+.roam-session-row {
+  border-radius: 6px;
+  transition: background 150ms ease;
+}
+
+.roam-session-row:hover {
+  background: var(--hover);
+}
+
+.roam-session-row.is-selected {
+  background: var(--inset);
+}
+
+.roam-session-row .roam-line,
+.roam-session-row .roam-line:hover,
+.roam-session-row .roam-line:active,
+.roam-session-row .roam-line.is-selected,
+.roam-session-row .roam-line[aria-current="page"] {
+  background: transparent;
+}
+
 .roam-line.roam-session.has-lead {
-  grid-template-columns: 28px minmax(0, 1fr) fit-content(40%);
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   min-height: 40px;
 }
 
@@ -335,9 +356,7 @@
 }
 
 .roam-end-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
   white-space: nowrap;
 }
 

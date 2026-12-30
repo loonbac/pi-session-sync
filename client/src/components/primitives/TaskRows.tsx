@@ -254,13 +254,14 @@ export default function TaskRows({
         const tree = row.tree;
         const isChildRow = tree?.kind === "child";
         const isParentRow = tree?.kind === "parent";
+        const isSelected = selectedKey === row.key;
         const button = (
           <button
             key={showClose ? undefined : row.key}
             type="button"
             onClick={() => onToggleRow?.(row.key, true)}
-            className={`roam-line roam-session${row.botState || isChildRow ? " has-lead" : ""}${isParentRow ? " roam-session-parent" : ""}${isChildRow ? " roam-session-child" : ""}${selectedKey === row.key ? " is-selected" : ""}${showClose ? " flex-1 min-w-0" : ""}`}
-            aria-current={selectedKey === row.key ? "page" : undefined}
+            className={`roam-line roam-session${row.botState || isChildRow ? " has-lead" : ""}${isParentRow ? " roam-session-parent" : ""}${isChildRow ? " roam-session-child" : ""}${isSelected ? " is-selected" : ""}${showClose ? " flex-1 min-w-0 pr-1" : ""}`}
+            aria-current={isSelected ? "page" : undefined}
           >
             {leadFor(row)}
             <span className="roam-name">{row.label}</span>
@@ -283,14 +284,17 @@ export default function TaskRows({
         );
         if (!showClose) return button;
         return (
-          <div key={row.key} className="flex w-full items-center pr-1">
+          <div
+            key={row.key}
+            className={`roam-session-row flex w-full items-center pr-1${isSelected ? " is-selected" : ""}`}
+          >
             {button}
             <button
               type="button"
               onClick={() => onCloseRow?.(row.key)}
               aria-label={`Cerrar sesión ${row.label}`}
               title="Cerrar sesión"
-              className="btn-spring inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-control text-ink-3 hover:bg-hover hover:text-ink"
+              className="btn-spring inline-flex size-8 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
             >
               <svg
                 width="14"
