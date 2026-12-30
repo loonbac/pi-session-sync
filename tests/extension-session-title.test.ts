@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
-import registerExtension, { deriveSessionTitle } from "../src/extension/index.js";
+import registerExtension from "../src/extension/index.js";
+import { deriveSessionTitle } from "../src/shared/session-title.js";
 
 describe("deriveSessionTitle", () => {
   it("derives a concise capitalized title from a normal first prompt", () => {
-    assert.equal(deriveSessionTitle("arreglar el bug del toast en mobile"), "Arreglar el bug del toast en mobile");
+    assert.equal(deriveSessionTitle("arreglar el bug del toast en mobile"), "Arreglar el bug del toast en…");
     assert.equal(
       deriveSessionTitle("[Image#1] mira este error en el sidebar cuando cierro la sesión de port en producción"),
-      "Mira este error en el sidebar cuando cierro la…"
+      "Mira este error en el sidebar…"
     );
   });
 
@@ -129,8 +130,8 @@ describe("extension session naming lifecycle", () => {
         message: { content: "Session message from pi-sync-daemon (correlation bbb): revisar por qué falla el watcher de blood" }
       });
       await new Promise((r) => setTimeout(r, 40));
-      assert.deepEqual(setNameCalls, ["Revisar por qué falla el watcher de blood"]);
-      assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el watcher de blood");
+      assert.deepEqual(setNameCalls, ["Revisar por qué falla el…"]);
+      assert.equal(published[published.length - 1]?.name, "Revisar por qué falla el…");
 
       // Second prompt does NOT overwrite the already-named session.
       await emit("before_agent_start", { prompt: "otro mensaje cualquiera" });

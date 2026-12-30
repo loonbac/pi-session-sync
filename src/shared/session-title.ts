@@ -1,0 +1,52 @@
+/**
+ * Shared session-title derivation used by the extension (auto-naming a live
+ * session from its first prompt) and by the daemon (naming resumable
+ * transcripts in the Reanudar list), so both surfaces call a session by the
+ * same title.
+ */
+export const MAX_DERIVED_TITLE_CHARS = 32;
+
+const TRIVIAL_GREETING_RE =
+  /^(?:hola|hi|hey|hello|buenas|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|ok|okay|si|s[ií]|dale|listo)[!?.…]*$/i;
+
+/**
+ * Removes transport wrappers pi-sync puts around delivered messages
+ * (pi-sync-daemon correlation prefix, [Peer message ...] header, image tags)
+ * and returns the first non-empty line with runs of whitespace collapsed.
+ */
+export function cleanPreviewText(rawText: string): string {
+  const cleaned = rawText
+    .replace(/^\s*Session message from pi-sync-daemon\s*\(correlation [^)]+\):\s*/i, "")
+    .replace(/\[Peer message from [^\]]+\]\s*/gi, "")
+    .replace(/\[Image#\d+\]\s*/gi, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  const firstLine = cleaned
+    .split("\n")
+    .map((line) => line.replace(/^[#>*\-\s`]+/, "").trim())
+    .find((line) => line.length > 0);
+  return firstLine ? firstLine.replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * Derives a short, readable session title from a user's first substantive prompt
+ * so multiple sessions in the same workspace are immediately distinguishable.
+ * Returns null for empty prompts, bare slash commands, system notices, or
+ * trivial one-word greetings.
+ */
+export function deriveSessionTitle(rawPrompt: string): string | null {
+  if (/^\s*\[System-generated\b/i.test(rawPrompt)) {
+    return null;
+  }
+  let cleaned = cleanPreviewText(rawPrompt);
+  if (!cleaned || /^\/[a-z0-9:_-]+(?:\s+.*)?$/i.test(cleaned)) {
+    return null;
+  }
+  if (cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
+  const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  if (capitalized.length <= MAX_DERIVED_TITLE_CHARS) return capitalized;
+  const slice = capitalized.slice(0, MAX_DERIVED_TITLE_CHARS - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= 16 ? slice.slice(0, lastSpace) : slice;
+  return `${cut.trimEnd()}…`;
+}
