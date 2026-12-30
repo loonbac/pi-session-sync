@@ -45,7 +45,7 @@ export default function WorkspacesSection({
 }: {
   token: string;
   refreshKey: number;
-  onStarted: (sessionId: string, workspace?: Workspace) => void;
+  onStarted: (sessionId: string, workspace?: Workspace, displayName?: string) => void;
   onChanged?: () => void;
   onWorkspacesChange?: (workspaces: Workspace[]) => void;
   rowsByWorkspace?: Record<string, TaskRow[]>;
@@ -147,9 +147,12 @@ export default function WorkspacesSection({
         pushToast(describeCallFailure(500, "respuesta inesperada al iniciar la sesión"), "error");
         return;
       }
+      const displayName = resumeSessionId
+        ? resumeSessions.find((session) => session.sessionId === resumeSessionId)?.name
+        : undefined;
       setResumeFor(null);
       setResumeSessions([]);
-      onStarted(result.sessionId, workspace);
+      onStarted(result.sessionId, workspace, displayName);
       onChanged?.();
     } catch {
       pushToast("sin conexión — no se pudo iniciar la sesión", "error");
