@@ -152,7 +152,8 @@
 .roam-rail-actions {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 2px;
+  padding: 6px 10px 2px;
 }
 
 .roam-browse {

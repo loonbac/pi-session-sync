@@ -198,8 +198,8 @@ export default function WorkspacesSection({
 
   if (!loaded && workspaces.length === 0) {
     return (
-      <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
-        <h2 className="roam-section-title px-0">Workspaces</h2>
+      <section aria-label="Workspaces" className="roam-section mt-3 px-2.5 pb-2">
+        <h2 className="roam-section-title">Workspaces</h2>
         <div role="status" aria-label="Cargando workspaces" className="flex flex-col gap-1.5 pt-1">
           {[0, 1, 2].map((row) => (
             <div key={row} className="relative overflow-hidden rounded-[10px] border border-line bg-surface" aria-hidden="true">
@@ -219,16 +219,16 @@ export default function WorkspacesSection({
 
   if (visibleWorkspaces.length === 0) {
     return error !== "" ? (
-      <section aria-label="Workspaces" className="roam-section px-3.5 pb-2">
-        <h2 className="roam-section-title px-0">Workspaces</h2>
+      <section aria-label="Workspaces" className="roam-section mt-3 px-2.5 pb-2">
+        <h2 className="roam-section-title">Workspaces</h2>
         <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mt-1" />
       </section>
     ) : null;
   }
 
   return (
-    <section aria-label="Workspaces" className="roam-section px-2.5 pb-2">
-      <h2 className="roam-section-title px-1">Workspaces</h2>
+    <section aria-label="Workspaces" className="roam-section mt-3 px-2.5 pb-2">
+      <h2 className="roam-section-title">Workspaces</h2>
       {error !== "" && (
         <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mb-1.5" />
       )}
