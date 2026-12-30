@@ -2,6 +2,7 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { resolveSyncConfig } from "../shared/config.js";
 import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
+import { deriveSessionTitle } from "../shared/session-title.js";
 import {
   collectSessionCommands,
   collectSessionModels,
@@ -83,43 +84,6 @@ interface PiHost {
     on(channel: string, handler: (data: unknown) => void): () => void;
     emit?: (channel: string, data: unknown) => void;
   };
-}
-
-const MAX_DERIVED_TITLE_CHARS = 48;
-const TRIVIAL_GREETING_RE = /^(?:hola|hi|hey|hello|buenas|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|ok|okay|si|s[ií]|dale|listo)[!?.…]*$/i;
-
-/**
- * Derives a short, readable session title from a user's first substantive prompt
- * so multiple sessions in the same workspace are immediately distinguishable.
- * Returns null for empty prompts, bare slash commands, system notices, or
- * trivial one-word greetings.
- */
-export function deriveSessionTitle(rawPrompt: string): string | null {
-  if (/^\s*\[System-generated\b/i.test(rawPrompt)) {
-    return null;
-  }
-  let cleaned = rawPrompt
-    .replace(/^\s*Session message from pi-sync-daemon\s*\(correlation [^)]+\):\s*/i, "")
-    .replace(/\[Peer message from [^\]]+\]\s*/gi, "")
-    .replace(/\[Image#\d+\]\s*/gi, "")
-    .replace(/\r\n?/g, "\n")
-    .trim();
-  if (!cleaned || /^\/[a-z0-9:_-]+(?:\s+.*)?$/i.test(cleaned)) {
-    return null;
-  }
-  const firstLine = cleaned
-    .split("\n")
-    .map((line) => line.replace(/^[#>*\-\s`]+/, "").trim())
-    .find((line) => line.length > 0);
-  if (!firstLine) return null;
-  cleaned = firstLine.replace(/\s+/g, " ").trim();
-  if (cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
-  const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  if (capitalized.length <= MAX_DERIVED_TITLE_CHARS) return capitalized;
-  const slice = capitalized.slice(0, MAX_DERIVED_TITLE_CHARS - 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const cut = lastSpace >= 16 ? slice.slice(0, lastSpace) : slice;
-  return `${cut.trimEnd()}…`;
 }
 
 function extractBeforeAgentStartText(event: unknown): string {

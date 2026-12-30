@@ -5,6 +5,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "no
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
+import { cleanPreviewText, deriveSessionTitle } from "../shared/session-title.js";
 import { THINKING_LEVELS } from "../shared/types.js";
 import type {
   ControlCommand,
@@ -307,6 +308,34 @@ function transcriptHeadCwd(filePath: string): string | null {
   return null;
 }
 
+/** Último nombre declarado vía `session_info` en el transcript, o null. */
+function transcriptSessionName(filePath: string): string | null {
+  let raw: string;
+  try {
+    raw = readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+  let name: string | null = null;
+  for (const line of raw.split("\n")) {
+    if (!line.includes("\"session_info\"")) continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (
+        typeof parsed === "object" && parsed !== null &&
+        (parsed as Record<string, unknown>).type === "session_info" &&
+        typeof (parsed as Record<string, unknown>).name === "string" &&
+        ((parsed as Record<string, unknown>).name as string).trim().length > 0
+      ) {
+        name = ((parsed as Record<string, unknown>).name as string).trim();
+      }
+    } catch {
+      continue;
+    }
+  }
+  return name;
+}
+
 /**
  * Las sesiones reanudables de un workspace (S4): transcripts cuyo
  * `type:"session"` declara el cwd de ese workspace, más recientes primero y
@@ -314,7 +343,7 @@ function transcriptHeadCwd(filePath: string): string | null {
  */
 function listWorkspaceSessions(sessionsDir: string, workspacePath: string): WorkspaceSessionSummary[] {
   const wanted = resolve(workspacePath);
-  const candidates: Array<{ sessionId: string; cwd: string; updatedAt: number }> = [];
+  const candidates: Array<{ sessionId: string; cwd: string; updatedAt: number; filePath: string }> = [];
   let projects: string[];
   try {
     projects = readdirSync(sessionsDir);
@@ -345,17 +374,21 @@ function listWorkspaceSessions(sessionsDir: string, workspacePath: string): Work
       }
       const cwd = transcriptHeadCwd(filePath);
       if (cwd === null || resolve(cwd) !== wanted) continue;
-      candidates.push({ sessionId, cwd, updatedAt });
+      candidates.push({ sessionId, cwd, updatedAt, filePath });
     }
   }
   candidates.sort((a, b) => b.updatedAt - a.updatedAt);
   return candidates.slice(0, WORKSPACE_SESSIONS_LIMIT).map((candidate) => {
     const entries = readThreadEntries(sessionsDir, candidate.sessionId);
     const firstUser = entries?.find((entry) => entry.role === "user");
-    const text = firstUser?.text.replace(/\s+/g, " ").trim() ?? "";
+    const text = cleanPreviewText(firstUser?.text ?? "");
+    const derived = (entries ?? []).reduce<string | null>((found, entry) => {
+      if (found || entry.role !== "user") return found;
+      return deriveSessionTitle(entry.text);
+    }, null);
     return {
       sessionId: candidate.sessionId,
-      name: basename(candidate.cwd) || candidate.sessionId,
+      name: transcriptSessionName(candidate.filePath) ?? derived ?? (basename(candidate.cwd) || candidate.sessionId),
       updatedAt: Math.floor(candidate.updatedAt),
       preview: text.length > MAX_PREVIEW_CHARS ? `${text.slice(0, MAX_PREVIEW_CHARS)}…` : text
     };

@@ -614,13 +614,35 @@ test("GET /workspaces/:id/sessions lists resumable transcripts of that workspace
     writeWorkspaceTranscript(sessionsDir, "proj-a", "older-1", "2026-01-01T10:00:00.000Z", workspace, "arreglo del login");
     writeWorkspaceTranscript(sessionsDir, "proj-a", "newer-2", "2026-01-02T10:00:00.000Z", workspace, "migra la tabla a audit");
     writeWorkspaceTranscript(sessionsDir, "proj-b", "elsewhere-3", "2026-01-03T10:00:00.000Z", "/otra/carpeta", "no es de este workspace");
+    // named-3: session_info explícito manda sobre la derivación, y el preview limpia el prefijo peer.
+    fs.mkdirSync(path.join(sessionsDir, "proj-a"), { recursive: true });
+    fs.writeFileSync(
+      path.join(sessionsDir, "proj-a", "2026-01-04T10-00-00-000Z_named-3.jsonl"),
+      [
+        { type: "session", version: 3, id: "named-3", timestamp: "2026-01-04T10:00:00.000Z", cwd: workspace },
+        { type: "session_info", id: "info-1", timestamp: "2026-01-04T10:00:30.000Z", name: "Blood vigilante" },
+        {
+          type: "message",
+          id: "u1",
+          timestamp: "2026-01-04T10:00:05.000Z",
+          message: {
+            role: "user",
+            content: [{ type: "text", text: "[Peer message from watcher on Korosoft (session: abc)]\nquiero revisar el watcher de blood" }]
+          }
+        }
+      ]
+        .map((l) => JSON.stringify(l))
+        .join("\n")
+    );
 
     const res = await fetch(`${base}/workspaces/${ws.id}/sessions`, { headers: auth });
     assert.equal(res.status, 200);
     const body = (await res.json()) as { sessions: Array<{ sessionId: string; name: string; updatedAt: number; preview: string }> };
-    assert.deepEqual(body.sessions.map((s) => s.sessionId), ["newer-2", "older-1"], "más recientes primero");
-    assert.equal(body.sessions[0].preview, "migra la tabla a audit");
-    assert.equal(body.sessions[0].name, "workspace");
+    assert.deepEqual(body.sessions.map((s) => s.sessionId), ["named-3", "newer-2", "older-1"], "más recientes primero");
+    assert.equal(body.sessions[0].name, "Blood vigilante", "session_info manda sobre el nombre derivado");
+    assert.equal(body.sessions[0].preview, "quiero revisar el watcher de blood", "el preview limpia el prefijo peer");
+    assert.equal(body.sessions[1].preview, "migra la tabla a audit");
+    assert.equal(body.sessions[1].name, "Migra la tabla a audit", "el nombre deriva del primer mensaje sustantivo, como el título en vivo");
     assert.equal(typeof body.sessions[0].updatedAt, "number");
 
     const unknown = await fetch(`${base}/workspaces/no-existe/sessions`, { headers: auth });
