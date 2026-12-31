@@ -100,6 +100,7 @@ export interface SessionApproval {
 export interface HomeAgentStatus {
   sessionId: string | null;
   live: boolean;
+  conversations: Array<{ sessionId: string; live: boolean }>;
 }
 
 export interface LivePartial {

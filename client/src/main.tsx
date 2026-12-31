@@ -1388,6 +1388,24 @@ function App() {
     groupByProject(unmatchedSessions.filter((session) => session.sessionId !== homeAgent.sessionId))
   );
   const hasAnySessions = allSessions.some((session) => session.sessionId !== homeAgent.sessionId);
+  // Conversaciones anteriores en Inicio: solo sesiones sin atar a ningún
+  // workspace (cwd fuera de todo workspace registrado) y no subagentes.
+  const homeConversations = [...allSessions]
+    .filter((session) => !session.isSubagent)
+    .filter(
+      (session) =>
+        !workspaces.some((workspace) => {
+          const root = workspace.path.endsWith("/") ? workspace.path.slice(0, -1) : workspace.path;
+          return session.cwd === root || session.cwd.startsWith(`${root}/`);
+        })
+    )
+    .map((session) => ({
+      sessionId: session.sessionId,
+      name: sessionLabel(session),
+      at: Math.max(session.startedAt * 1000, session.livePartial?.updatedAtMs ?? 0)
+    }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 12);
   const rowsByWorkspace: Record<string, TaskRow[]> = {};
   for (const { workspace, sessions: workspaceSessions } of byWorkspace) {
     if (workspaceSessions.length > 0) {
@@ -1657,6 +1675,7 @@ function App() {
                   <HomeView
                     token={token}
                     homeAgent={homeAgent}
+                    conversations={homeConversations}
                     notifications={homeNotifications}
                     onOpenSession={setSelectedId}
                     onNotice={(message) => pushToast(message, "error")}
