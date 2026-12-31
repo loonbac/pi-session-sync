@@ -37,6 +37,11 @@ test("VPS service assets are versioned in service/ and installed by one idempote
   assert.ok(seoPrompt.includes("nunca") && seoPrompt.includes("seo-routine"), "prompt SEO acotado a la rama seo-routine");
   assert.ok(existsSync(join(root, "service/seo-routine/seo-routine-run")), "runner SEO versionado");
   assert.ok(existsSync(join(root, "service/systemd/seo-routine.timer")), "timer SEO versionado");
+  const seoTimer = read("service/systemd/seo-routine.timer");
+  const seoRunner = read("service/seo-routine/seo-routine-run");
+  assert.ok(seoTimer.includes("OnCalendar=*-*-* 09:00:00"), "timer diario 09:00 (el runner alterna días)");
+  assert.ok(seoTimer.includes("Persistent=true"), "timer SEO persistente tras apagado/reboot");
+  assert.ok(seoRunner.includes("EPOCH_DAY"), "gate de paridad epoch: interdiaria real sin repetir en borde de mes");
   assert.ok(installer.includes("install-vps-services"), "el propio instalador se documenta en su header");
 });
 

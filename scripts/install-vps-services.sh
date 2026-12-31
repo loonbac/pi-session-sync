@@ -52,7 +52,7 @@ fi
 systemctl --user daemon-reload
 systemctl --user enable --now meditation-daily.timer meditation-weekly.timer seo-routine.timer
 
-echo "installed: meditation timers + Ressy persona (linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown))"
+echo "installed: meditation + SEO timers + Ressy persona (linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown))"
 systemctl --user list-timers meditation-daily.timer meditation-weekly.timer seo-routine.timer --no-pager || true
 
 # Advisory only: a non-neutral base persona mode must not abort the install

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/.pi/agent/bin:$HOME/.local/share/pi-node/current/bin:/usr/local/bin:/usr/bin:/bin"
+# Interdiaria: the timer fires daily at 09:00; run only on even epoch days
+# so the cadence holds across month boundaries (odd-days would repeat 31->1).
+EPOCH_DAY=$(( $(date +%s) / 86400 ))
+if [ $((EPOCH_DAY % 2)) -ne 0 ]; then
+  echo "seo-routine: día impar, salteo (interdiaria)"
+  exit 0
+fi
 mkdir -p "$HOME/seo-routine/reports" "$HOME/seo-routine/logs"
 DATE="$(date +%F)"
 PROMPT_FILE="$HOME/.local/share/seo-routine/prompt.md"
