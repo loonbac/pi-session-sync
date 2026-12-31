@@ -208,7 +208,10 @@ export default function PendingInbox({
         <span>Pendientes · {total}</span>
       </div>
       {total > 0 && (
-        <div className="max-h-[45vh] overflow-y-auto p-2">
+        // No outer scroll region: the rail already scrolls. Each approval
+        // card gets its own bounded scroll area below so it is never
+        // clipped mid-options by the inbox container.
+        <div className="p-2">
           {withPending.map((session) => (
             <div key={session.sessionId} className="mb-3 last:mb-0">
               <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -224,39 +227,39 @@ export default function PendingInbox({
                 </button>
               </div>
               <div className="flex flex-col gap-2">
-                {session.approvals.map((approval) =>
-                  approval.kind === "confirm" ? (
-                    <InboxConfirmItem
-                      key={approval.id}
-                      sessionId={session.sessionId}
-                      approval={approval}
-                      token={token}
-                      onNotice={onNotice}
-                    />
-                  ) : approval.questions && approval.questions.length > 0 ? (
-                    <InboxQuestionItem
-                      key={approval.id}
-                      sessionId={session.sessionId}
-                      approval={approval}
-                      token={token}
-                      onNotice={onNotice}
-                    />
-                  ) : (
-                    <div
-                      key={approval.id}
-                      className="rounded-[8px] border border-line bg-inset px-2.5 py-2 text-[12.5px] text-ink-2"
-                    >
-                      <span className="block truncate">{approval.summary}</span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenSession(session.sessionId)}
-                        className="btn-spring mt-1 rounded-[8px] px-2 py-1 text-[12px] font-medium text-ink-3 hover:bg-hover hover:text-ink"
-                      >
-                        Abrir
-                      </button>
-                    </div>
-                  )
-                )}
+                {session.approvals.map((approval) => (
+                  <div
+                    key={approval.id}
+                    className="max-h-[46dvh] overflow-y-auto overscroll-contain rounded-[10px]"
+                  >
+                    {approval.kind === "confirm" ? (
+                      <InboxConfirmItem
+                        sessionId={session.sessionId}
+                        approval={approval}
+                        token={token}
+                        onNotice={onNotice}
+                      />
+                    ) : approval.questions && approval.questions.length > 0 ? (
+                      <InboxQuestionItem
+                        sessionId={session.sessionId}
+                        approval={approval}
+                        token={token}
+                        onNotice={onNotice}
+                      />
+                    ) : (
+                      <div className="rounded-[8px] border border-line bg-inset px-2.5 py-2 text-[12.5px] text-ink-2">
+                        <span className="block truncate">{approval.summary}</span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenSession(session.sessionId)}
+                          className="btn-spring mt-1 rounded-[8px] px-2 py-1 text-[12px] font-medium text-ink-3 hover:bg-hover hover:text-ink"
+                        >
+                          Abrir
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           ))}
