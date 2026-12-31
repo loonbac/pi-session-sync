@@ -2239,13 +2239,31 @@ export default function ChatView({
       </div>
       )}
       </div>
-      {todos.length > 0 && (
+      {todos.length > 0 ? (
         <aside className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex">
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <TodoTasks tasks={todos} />
           </div>
         </aside>
-      )}
+      ) : initialLoading && renderedEntries.length === 0 && !isStarting ? (
+        // Reserve the desktop todo sidebar while the thread loads: without
+        // it the centered column sits in the full width and jumps sideways
+        // when the first fetch brings the tasks (and the real sidebar).
+        <aside className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex" aria-hidden="true">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+            <div className="relative w-24">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[13px] leading-[1.45]">Tareas</p>
+            </div>
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="relative">
+                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+                <p className="invisible relative px-2 py-2 text-[14px] leading-[1.45]">tarea en curso…</p>
+              </div>
+            ))}
+          </div>
+        </aside>
+      ) : null}
       {previewImage && (
         <div
           role="dialog"
