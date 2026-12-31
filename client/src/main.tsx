@@ -22,6 +22,7 @@ import QuotaPanel, {
 } from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
 import WorkspacesSection from "./components/WorkspacesSection";
+import PendingInbox from "./components/PendingInbox";
 import PluginUpdateBanner, {
   readPluginUpdateState,
   type PluginUpdateState
@@ -1390,6 +1391,16 @@ function App() {
             />
           )}
           <PluginUpdateBanner state={pluginUpdate} onUpdate={() => void handleApplyPluginUpdates()} />
+          <PendingInbox
+            sessions={allSessions.map((session) => ({
+              sessionId: session.sessionId,
+              name: sessionLabel(session),
+              approvals: session.approvals
+            }))}
+            token={token}
+            onOpenSession={setSelectedId}
+            onNotice={(message) => pushToast(message, "error")}
+          />
           <WorkspacesSection
             token={token}
             refreshKey={workspacesRefresh}

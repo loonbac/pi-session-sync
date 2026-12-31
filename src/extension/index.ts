@@ -13,7 +13,14 @@ import {
 import { getJson, postJson, publishSession, retireSession, syncAuthHeaders, syncBaseUrl } from "./transport.js";
 import { startControlServer, type ControlServer } from "./control-server.js";
 import { startInboxClient, type InboxClient } from "./inbox-client.js";
-import { createAskTools, type AskToolDefinition } from "./ask-wrapper.js";
+import {
+  autoAnswerRecommendationsForChoice,
+  autoAnswerRecommendationsForQuestions,
+  createAskTools,
+  type AskChoiceParams,
+  type AskQuestionData,
+  type AskToolDefinition
+} from "./ask-wrapper.js";
 import { createPeerTools } from "./peer-tools.js";
 import { THINKING_LEVELS, type ApprovalQuestionPayload, ControlCommand, SessionAggregate, SessionApproval } from "../shared/types.js";
 
@@ -1259,6 +1266,7 @@ export default function (pi: PiHost): void {
     summary: string;
     choiceOptions?: Array<{ label: string; value: string }>;
     allowCustomResponse?: boolean;
+    autoAnswerRecommendedOptions?: string[];
     questionItems?: Array<{
       question: string;
       multiSelect: boolean;
@@ -1318,12 +1326,24 @@ export default function (pi: PiHost): void {
             })
             .filter((entry): entry is { label: string; value: string } => entry !== null)
         : [];
+      const autoAnswerRecommendedOptions = autoAnswerRecommendationsForChoice({
+        question: args.question,
+        options: choiceOptions.map((option) => ({
+          label: option.label,
+          description: "",
+          value: option.value
+        })),
+        allowCustomResponse: args.allowCustomResponse !== false,
+        ...(typeof args.reversible === "boolean" ? { reversible: args.reversible } : {}),
+        ...(typeof args.recommendedOption === "string" ? { recommendedOption: args.recommendedOption } : {})
+      } satisfies AskChoiceParams);
       pendingToolQuestion = {
         toolName,
         questions: [{ q: args.question, type: "radio", options: choiceOptions.map((o) => o.label) }],
         summary: args.question,
         choiceOptions,
-        allowCustomResponse: args.allowCustomResponse !== false
+        allowCustomResponse: args.allowCustomResponse !== false,
+        ...(autoAnswerRecommendedOptions ? { autoAnswerRecommendedOptions } : {})
       };
     } else if (toolName === "ask_user_question" && args && Array.isArray(args.questions)) {
       const questions: ApprovalQuestionPayload[] = [];
@@ -1332,6 +1352,7 @@ export default function (pi: PiHost): void {
         multiSelect: boolean;
         options: Array<{ label: string; preview?: string }>;
       }> = [];
+      const declaredQuestions: AskQuestionData[] = [];
       for (const q of args.questions as Array<Record<string, unknown>>) {
         if (!q || typeof q.question !== "string") continue;
         const rawOpts = Array.isArray(q.options)
@@ -1358,13 +1379,23 @@ export default function (pi: PiHost): void {
           multiSelect: Boolean(q.multiSelect),
           options: rawOpts
         });
+        declaredQuestions.push({
+          question: q.question,
+          header: typeof q.header === "string" ? q.header : "",
+          options: rawOpts.map((option) => ({ label: option.label, description: "" })),
+          ...(typeof q.multiSelect === "boolean" ? { multiSelect: q.multiSelect } : {}),
+          ...(typeof q.reversible === "boolean" ? { reversible: q.reversible } : {}),
+          ...(typeof q.recommendedOption === "string" ? { recommendedOption: q.recommendedOption } : {})
+        });
       }
       if (questions.length > 0) {
+        const autoAnswerRecommendedOptions = autoAnswerRecommendationsForQuestions(declaredQuestions);
         pendingToolQuestion = {
           toolName,
           questions,
           summary: questions[0].q,
-          questionItems
+          questionItems,
+          ...(autoAnswerRecommendedOptions ? { autoAnswerRecommendedOptions } : {})
         };
       }
     }
@@ -1450,7 +1481,13 @@ export default function (pi: PiHost): void {
               ? "Decisión pendiente en esta sesión"
               : "Pregunta pendiente en esta sesión",
           askedAt: Date.now(),
-          questions: matchesTool ? pendingToolQuestion?.questions : undefined
+          questions: matchesTool ? pendingToolQuestion?.questions : undefined,
+          ...(matchesTool && pendingToolQuestion?.toolName === "ask_user_choice" && pendingToolQuestion.allowCustomResponse === false
+            ? { allowCustomResponse: false }
+            : {}),
+          ...(matchesTool && pendingToolQuestion?.autoAnswerRecommendedOptions
+            ? { autoAnswerRecommendedOptions: [...pendingToolQuestion.autoAnswerRecommendedOptions] }
+            : {})
         });
       }
       state.setApprovals(current);

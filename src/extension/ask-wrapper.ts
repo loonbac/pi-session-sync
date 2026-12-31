@@ -24,6 +24,10 @@ export interface AskChoiceParams {
   question: string;
   options: AskChoiceOption[];
   allowCustomResponse?: boolean;
+  /** True only when every option is reversible and recommendedOption is a safe default. */
+  reversible?: boolean;
+  /** Option label safe to pick automatically when reversible is true. */
+  recommendedOption?: string;
 }
 
 export interface AskQuestionData {
@@ -31,6 +35,10 @@ export interface AskQuestionData {
   header: string;
   options: Array<{ label: string; description: string; preview?: string }>;
   multiSelect?: boolean;
+  /** True only when every option is reversible and recommendedOption is a safe default. */
+  reversible?: boolean;
+  /** Option label safe to pick automatically when reversible is true. */
+  recommendedOption?: string;
 }
 
 export interface AskAnswerRow {
@@ -325,6 +333,43 @@ async function racePhoneTerminal<T>(
   return Promise.race(racers);
 }
 
+const REVERSIBLE_DESCRIPTION =
+  "Set true ONLY when every option is reversible and recommendedOption is a safe default. Never true for destructive, publishing, deleting, exact-token, or provider-consent prompts.";
+const RECOMMENDED_OPTION_DESCRIPTION =
+  "Label of the option safe to auto-answer when reversible is true; must match one of this question's option labels exactly.";
+
+/**
+ * Agent-declared safe default for ask_user_choice, or undefined when the
+ * declaration is absent, incomplete, points at a label that does not exist,
+ * or the prompt is closed (allowCustomResponse=false).
+ */
+export function autoAnswerRecommendationsForChoice(params: AskChoiceParams): string[] | undefined {
+  if (params.allowCustomResponse === false) return undefined;
+  if (params.reversible !== true) return undefined;
+  const recommended = typeof params.recommendedOption === "string" ? params.recommendedOption : undefined;
+  if (!recommended) return undefined;
+  if (!params.options.some((option) => option.label === recommended)) return undefined;
+  return [recommended];
+}
+
+/**
+ * Per-question safe defaults for ask_user_question, or undefined unless every
+ * question declares reversible=true with a recommendedOption that exists in
+ * its own options.
+ */
+export function autoAnswerRecommendationsForQuestions(questions: AskQuestionData[]): string[] | undefined {
+  if (questions.length === 0) return undefined;
+  const result: string[] = [];
+  for (const question of questions) {
+    if (question.reversible !== true) return undefined;
+    const recommended = typeof question.recommendedOption === "string" ? question.recommendedOption : undefined;
+    if (!recommended) return undefined;
+    if (!question.options.some((option) => option.label === recommended)) return undefined;
+    result.push(recommended);
+  }
+  return result;
+}
+
 const CHOICE_PARAMETERS: Record<string, unknown> = {
   type: "object",
   properties: {
@@ -353,6 +398,14 @@ const CHOICE_PARAMETERS: Record<string, unknown> = {
       type: "boolean",
       description:
         "Defaults to true: shows a \"Type your answer\" free-text entry. Set false for provider-owned consent prompts, maintenance authorizations, or any exact opaque-token decision."
+    },
+    reversible: {
+      type: "boolean",
+      description: REVERSIBLE_DESCRIPTION
+    },
+    recommendedOption: {
+      type: "string",
+      description: RECOMMENDED_OPTION_DESCRIPTION
     }
   },
   required: ["question", "options"],
@@ -399,6 +452,14 @@ const QUESTION_PARAMETERS: Record<string, unknown> = {
             type: "boolean",
             default: false,
             description: "Allow selecting more than one option for this question"
+          },
+          reversible: {
+            type: "boolean",
+            description: REVERSIBLE_DESCRIPTION
+          },
+          recommendedOption: {
+            type: "string",
+            description: RECOMMENDED_OPTION_DESCRIPTION
           }
         },
         required: ["question", "header", "options"],
@@ -420,7 +481,8 @@ export function createAskTools(deps: AskWrapperDeps): AskToolDefinition[] {
     promptGuidelines: [
       "Use ask_user_choice only when a genuine human decision remains and one single-select question with two to four ordered options represents it exactly; when no genuine human decision remains, execute the authorized work without asking, and a technical decision the agent owns never becomes an ask_user_choice call.",
       "ask_user_choice shows a \"Type your answer\" free-text entry by default, so keep two to four concrete options and never add an Other option.",
-      "Pass allowCustomResponse: false to ask_user_choice for provider-owned consent prompts, maintenance authorizations, or any decision that requires an exact opaque token."
+      "Pass allowCustomResponse: false to ask_user_choice for provider-owned consent prompts, maintenance authorizations, or any decision that requires an exact opaque token.",
+      "Set reversible: true with recommendedOption only when every option is reversible and the recommended one is a safe default; never for destructive, publishing, deleting, exact-token, or provider-consent prompts."
     ],
     executionMode: "sequential",
     async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
@@ -453,7 +515,8 @@ export function createAskTools(deps: AskWrapperDeps): AskToolDefinition[] {
     ,
     parameters: QUESTION_PARAMETERS,
     promptGuidelines: [
-      "Use ask_user_question only when a genuine human decision remains and one to four structured questions represent it exactly; when no genuine human decision remains, execute the authorized work without asking, and a technical decision the agent owns never becomes an ask_user_question call."
+      "Use ask_user_question only when a genuine human decision remains and one to four structured questions represent it exactly; when no genuine human decision remains, execute the authorized work without asking, and a technical decision the agent owns never becomes an ask_user_question call.",
+      "Set reversible: true with recommendedOption per question only when every option is reversible and the recommended one is a safe default; never for destructive, publishing, deleting, exact-token, or provider-consent prompts."
     ],
     executionMode: "sequential",
     async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {

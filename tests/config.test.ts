@@ -64,3 +64,12 @@ test("a blank token is no token: the daemon refuses to serve without one", () =>
   const withToken = resolveSyncConfig(env({ PI_SYNC_TOKEN: "secreto" }));
   assert.equal(withToken.hasToken, true);
 });
+
+test("autoAnswerReversible defaults on and only 0/false disable it", () => {
+  const base = cleanEnv();
+  assert.equal(resolveSyncConfig({ ...base, PI_SYNC_AUTOANSWER_REVERSIBLE: undefined }).autoAnswerReversible, true);
+  assert.equal(resolveSyncConfig({ ...base, PI_SYNC_AUTOANSWER_REVERSIBLE: "1" }).autoAnswerReversible, true);
+  assert.equal(resolveSyncConfig({ ...base, PI_SYNC_AUTOANSWER_REVERSIBLE: "0" }).autoAnswerReversible, false);
+  assert.equal(resolveSyncConfig({ ...base, PI_SYNC_AUTOANSWER_REVERSIBLE: "false" }).autoAnswerReversible, false);
+  assert.equal(resolveSyncConfig({ ...base, PI_SYNC_AUTOANSWER_REVERSIBLE: "FALSE" }).autoAnswerReversible, false);
+});

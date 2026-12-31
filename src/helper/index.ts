@@ -135,6 +135,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         fsRoot: config.fsRoot,
         workspaces: createWorkspaceStore({ file: config.workspacesFile }),
         sessionManager,
+        autoAnswerReversible: config.autoAnswerReversible,
         ...(cloudflareAccess ? { cloudflareAccess } : {}),
         ...(pwaDir ? { assetsDir: pwaDir } : {})
       });
