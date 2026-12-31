@@ -145,6 +145,12 @@ function checkPersonaJson() {
 
 function main() {
 	const args = new Set(process.argv.slice(2));
+	for (const arg of args) {
+		if (arg !== "--check" && arg !== "--diff") {
+			console.error(`ERROR: unknown argument "${arg}". Usage: sync-ressy-persona [--check|--diff]`);
+			process.exit(2);
+		}
+	}
 	const checkOnly = args.has("--check") || args.has("--diff");
 
 	const expected = buildExpected();
@@ -178,7 +184,15 @@ function main() {
 		console.log(`UPDATED: ${OUTPUT_PATH}`);
 	}
 	if (!symlinkMatches) {
-		if (existsSync(APPEND_SYSTEM_PATH) || (() => { try { lstatSync(APPEND_SYSTEM_PATH); return true; } catch { return false; } })()) {
+		let existing = null;
+		try { existing = lstatSync(APPEND_SYSTEM_PATH); } catch { existing = null; }
+		if (existing && !existing.isSymbolicLink()) {
+			throw new Error(
+				`Refusing to replace existing non-symlink ${APPEND_SYSTEM_PATH} (possible user-authored content). ` +
+				`Move it aside first, e.g. mv ${APPEND_SYSTEM_PATH} ${APPEND_SYSTEM_PATH}.bak, then re-run.`
+			);
+		}
+		if (existing) {
 			unlinkSync(APPEND_SYSTEM_PATH);
 		}
 		symlinkSync(OUTPUT_PATH, APPEND_SYSTEM_PATH);

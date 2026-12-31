@@ -35,7 +35,6 @@ done
 install -m644 "$SERVICE_DIR/ressy/ressy.overlay.md" "$HOME/.pi/agent/personas/ressy.overlay.md"
 install -m755 "$SERVICE_DIR/ressy/sync-ressy-persona" "$HOME/.local/bin/sync-ressy-persona"
 "$HOME/.local/bin/sync-ressy-persona"
-"$HOME/.local/bin/sync-ressy-persona" --check
 
 # Linger: systemd --user (and its timers) must survive logout/boot.
 if ! loginctl show-user "$USER" -p Linger --value 2>/dev/null | grep -qx yes; then
@@ -47,3 +46,7 @@ systemctl --user enable --now meditation-daily.timer meditation-weekly.timer
 
 echo "installed: meditation timers + Ressy persona (linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown))"
 systemctl --user list-timers meditation-daily.timer meditation-weekly.timer --no-pager || true
+
+# Advisory only: a non-neutral base persona mode must not abort the install
+# after linger/timers are already in place.
+"$HOME/.local/bin/sync-ressy-persona" --check || echo "WARN: persona check reported drift/mode issues (see above); timers installed anyway"
