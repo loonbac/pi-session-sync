@@ -52,24 +52,36 @@ const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
  * id persists across daemon restarts (state file) so the same free-form
  * conversation resumes, and it never appears as a workspace session.
  */
-function readHomeAgentSessionId(file: string | undefined): string | null {
-  if (!file) return null;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (isRecord(parsed) && typeof parsed.sessionId === "string" && parsed.sessionId.length > 0) {
-      return parsed.sessionId;
-    }
-  } catch {
-    // Missing or corrupt state reads as "never started".
-  }
-  return null;
+interface HomeAgentState {
+  latest: string | null;
+  sessionIds: string[];
 }
 
-function writeHomeAgentSessionId(file: string | undefined, sessionId: string): void {
+function readHomeAgentState(file: string | undefined): HomeAgentState {
+  const empty: HomeAgentState = { latest: null, sessionIds: [] };
+  if (!file) return empty;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!isRecord(parsed)) return empty;
+    const ids = Array.isArray(parsed.sessionIds)
+      ? parsed.sessionIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+    const latest =
+      typeof parsed.sessionId === "string" && parsed.sessionId.length > 0
+        ? parsed.sessionId
+        : (ids[0] ?? null);
+    return { latest, sessionIds: latest && !ids.includes(latest) ? [latest, ...ids] : ids };
+  } catch {
+    // Missing or corrupt state reads as "never started".
+    return empty;
+  }
+}
+
+function writeHomeAgentState(file: string | undefined, state: HomeAgentState): void {
   if (!file) return;
   try {
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ sessionId }), "utf8");
+    writeFileSync(tmp, JSON.stringify({ sessionId: state.latest, sessionIds: state.sessionIds }), "utf8");
     renameSync(tmp, file);
   } catch {
     // Persistence is best-effort: the spawn already succeeded.
@@ -1702,53 +1714,96 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
         return;
       }
-      const persistedHomeId = readHomeAgentSessionId(options.homeAgentFile);
+      const homeState = readHomeAgentState(options.homeAgentFile);
+      const isHomeLive = (id: string): boolean => manager.list().some((session) => session.sessionId === id);
       if (path === "/home-agent") {
-        const live =
-          persistedHomeId !== null && manager.list().some((session) => session.sessionId === persistedHomeId);
-        sendJson(req, res, 200, JSON.stringify({ sessionId: persistedHomeId, live }));
-        return;
-      }
-      if (persistedHomeId && manager.list().some((session) => session.sessionId === persistedHomeId)) {
         sendJson(
           req,
           res,
           200,
-          JSON.stringify({ sessionId: persistedHomeId, workspaceId: "home", mode: "resume" })
+          JSON.stringify({
+            sessionId: homeState.latest,
+            live: homeState.latest !== null && isHomeLive(homeState.latest),
+            conversations: homeState.sessionIds.map((sessionId) => ({ sessionId, live: isHomeLive(sessionId) }))
+          })
         );
         return;
       }
-      if (pluginUpdater?.isUpdating()) {
-        res
-          .writeHead(409, { "content-type": "application/json" })
-          .end(
-            JSON.stringify({
-              error: "updating_plugins",
-              message: "Pi está actualizando plugins; intenta de nuevo en unos segundos."
-            })
-          );
-        return;
-      }
-      manager
-        .start({
-          workspaceId: "home",
-          path: homedir(),
-          ...(persistedHomeId ? { resumeSessionId: persistedHomeId } : {})
-        })
-        .then(
-          (result) => {
-            if (!persistedHomeId) writeHomeAgentSessionId(options.homeAgentFile, result.sessionId);
-            sendJson(req, res, 200, JSON.stringify(result));
-          },
-          (error: unknown) => {
-            if (error instanceof SessionManagerError) {
-              const status = error.code === "conflict" ? 409 : error.code === "not_found" ? 404 : 500;
-              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+      readBody(req).then(
+        (text) => {
+          let value: unknown = {};
+          if (text.trim().length > 0) {
+            try {
+              value = JSON.parse(text);
+            } catch {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_json" }));
               return;
             }
-            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "spawn_failed" }));
           }
-        );
+          const fresh = isRecord(value) && value.fresh === true;
+          const requestedId =
+            isRecord(value) && typeof value.resumeSessionId === "string" && value.resumeSessionId.length > 0
+              ? value.resumeSessionId
+              : null;
+          if (requestedId && !homeState.sessionIds.includes(requestedId)) {
+            res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+            return;
+          }
+          const targetId = fresh ? null : (requestedId ?? homeState.latest);
+          if (targetId && isHomeLive(targetId)) {
+            if (homeState.latest !== targetId) {
+              writeHomeAgentState(options.homeAgentFile, { latest: targetId, sessionIds: homeState.sessionIds });
+            }
+            sendJson(
+              req,
+              res,
+              200,
+              JSON.stringify({ sessionId: targetId, workspaceId: "home", mode: "resume" })
+            );
+            return;
+          }
+          if (pluginUpdater?.isUpdating()) {
+            res
+              .writeHead(409, { "content-type": "application/json" })
+              .end(
+                JSON.stringify({
+                  error: "updating_plugins",
+                  message: "Pi está actualizando plugins; intenta de nuevo en unos segundos."
+                })
+              );
+            return;
+          }
+          manager
+            .start({
+              workspaceId: "home",
+              path: homedir(),
+              ...(targetId ? { resumeSessionId: targetId } : {})
+            })
+            .then(
+              (result) => {
+                writeHomeAgentState(options.homeAgentFile, {
+                  latest: result.sessionId,
+                  sessionIds: [
+                    result.sessionId,
+                    ...homeState.sessionIds.filter((id) => id !== result.sessionId)
+                  ].slice(0, 50)
+                });
+                sendJson(req, res, 200, JSON.stringify(result));
+              },
+              (error: unknown) => {
+                if (error instanceof SessionManagerError) {
+                  const status = error.code === "conflict" ? 409 : error.code === "not_found" ? 404 : 500;
+                  res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+                  return;
+                }
+                res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "spawn_failed" }));
+              }
+            );
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+        }
+      );
       return;
     }
 

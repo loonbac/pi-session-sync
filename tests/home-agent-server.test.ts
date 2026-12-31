@@ -20,6 +20,7 @@ interface StartCall {
 function createMockManager(options: { failStart?: boolean } = {}): SessionManager & { started: StartCall[] } {
   const live: ManagedSessionInfo[] = [];
   const started: StartCall[] = [];
+  let counter = 0;
   return {
     started,
     async start(input) {
@@ -27,7 +28,7 @@ function createMockManager(options: { failStart?: boolean } = {}): SessionManage
       if (options.failStart) {
         throw new SessionManagerError("spawn_failed", "boom");
       }
-      const sessionId = input.resumeSessionId ?? "home-session-1";
+      const sessionId = input.resumeSessionId ?? `home-session-${++counter}`;
       live.push({ sessionId, workspaceId: input.workspaceId, path: input.path, startedAt: Date.now() });
       return { sessionId, workspaceId: input.workspaceId, mode: input.resumeSessionId ? "resume" : "new" };
     },
@@ -74,7 +75,7 @@ test("home agent: first start spawns fresh in homedir with workspaceId home and 
       sessionId: string | null;
       live: boolean;
     };
-    assert.deepEqual(before, { sessionId: null, live: false });
+    assert.deepEqual(before, { sessionId: null, live: false, conversations: [] });
 
     const started = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
     assert.equal(started.status, 200);
@@ -90,7 +91,11 @@ test("home agent: first start spawns fresh in homedir with workspaceId home and 
       sessionId: string | null;
       live: boolean;
     };
-    assert.deepEqual(after, { sessionId: "home-session-1", live: true });
+    assert.deepEqual(after, {
+      sessionId: "home-session-1",
+      live: true,
+      conversations: [{ sessionId: "home-session-1", live: true }]
+    });
   });
 });
 
@@ -116,7 +121,11 @@ test("home agent: after the session dies, start resumes the persisted id", async
       sessionId: string | null;
       live: boolean;
     };
-    assert.deepEqual(status, { sessionId: "home-session-1", live: false });
+    assert.deepEqual(status, {
+      sessionId: "home-session-1",
+      live: false,
+      conversations: [{ sessionId: "home-session-1", live: false }]
+    });
 
     const restarted = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
     assert.equal(restarted.status, 200);
@@ -135,7 +144,7 @@ test("home agent: a failed first spawn persists nothing", async () => {
         sessionId: string | null;
         live: boolean;
       };
-      assert.deepEqual(status, { sessionId: null, live: false });
+      assert.deepEqual(status, { sessionId: null, live: false, conversations: [] });
     },
     { failStart: true }
   );
@@ -151,6 +160,55 @@ test("home agent: without a session manager both routes answer 503", async () =>
     },
     { withManager: false }
   );
+});
+
+test("home agent: fresh creates a new conversation, resume by id reopens it, unknown id 404s", async () => {
+  await withServer(async (base, manager) => {
+    const first = (await (await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH })).json()) as {
+      sessionId: string;
+    };
+    assert.equal(first.sessionId, "home-session-1");
+
+    const freshRes = await fetch(`${base}/home-agent/start`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: JSON.stringify({ fresh: true })
+    });
+    assert.equal(freshRes.status, 200);
+    const fresh = (await freshRes.json()) as { sessionId: string; mode: string };
+    assert.equal(fresh.sessionId, "home-session-2");
+    assert.equal(fresh.mode, "new");
+    assert.equal(manager.started[1]?.resumeSessionId, undefined);
+
+    const status = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+      sessionId: string;
+      conversations: Array<{ sessionId: string; live: boolean }>;
+    };
+    assert.equal(status.sessionId, "home-session-2");
+    assert.deepEqual(
+      status.conversations.map((c) => c.sessionId),
+      ["home-session-2", "home-session-1"]
+    );
+
+    const resumedRes = await fetch(`${base}/home-agent/start`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: JSON.stringify({ resumeSessionId: "home-session-1" })
+    });
+    assert.equal(resumedRes.status, 200);
+    assert.equal(manager.started.length, 2, "already-live resume does not spawn again");
+    const afterResume = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+      sessionId: string;
+    };
+    assert.equal(afterResume.sessionId, "home-session-1");
+
+    const unknown = await fetch(`${base}/home-agent/start`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: JSON.stringify({ resumeSessionId: "nope" })
+    });
+    assert.equal(unknown.status, 404);
+  });
 });
 
 test("home agent: state file presence marks a successful first start", async () => {

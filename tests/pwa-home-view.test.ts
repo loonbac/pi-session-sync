@@ -19,7 +19,10 @@ test("HomeView: agente libre + notificaciones, arranca con POST ./home-agent/sta
   assert.match(src, /¿Por dónde empezamos\?/, "saludo hero centrado");
   assert.match(src, /Preguntarle al agente/, "composer píldora central");
   assert.match(src, /Continuar conversación/, "chip para seguir la conversación viva");
+  assert.match(src, /Conversaciones anteriores/, "lista de conversaciones título-fecha bajo el composer");
+  assert.match(src, /Intl\.DateTimeFormat\("es"/, "fechas estilo 23 dic");
   assert.match(src, /fetch\(\s*["']\.\/home-agent\/start["']/, "arranca la sesión del agente");
+  assert.match(src, /fresh: true/, "el hero crea una conversación nueva por envío");
   assert.match(src, /fetch\(\s*["']\.\/send["']/, "envía el primer mensaje al agente");
   assert.match(src, /authHeaders\(token\)/, "usa el token del dispositivo");
   assert.match(src, /onOpenSession/, "abre la sesión devuelta");
@@ -45,6 +48,13 @@ test("main.tsx: el agente de Inicio no aparece en el panel lateral", () => {
     /allSessions\.some\(\(session\) => session\.sessionId !== homeAgent\.sessionId\)/,
     "hasAnySessions tampoco cuenta al agente de Inicio"
   );
+});
+
+test("main.tsx: Conversaciones anteriores solo incluye sesiones sin workspace ni subagentes", () => {
+  const src = source("main.tsx");
+  assert.match(src, /homeConversations[\s\S]{0,600}!session\.isSubagent/, "excluye subagentes");
+  assert.match(src, /homeConversations[\s\S]{0,600}workspaces\.some/, "excluye cwd dentro de un workspace");
+  assert.match(src, /conversations=\{homeConversations\}/, "la lista llega a HomeView");
 });
 
 test("main.tsx: estado del agente vía GET ./home-agent y feed de notificaciones derivado", () => {

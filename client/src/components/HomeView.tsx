@@ -25,6 +25,15 @@ export interface HomeAgentInfo {
   live: boolean;
 }
 
+export interface HomeConversation {
+  sessionId: string;
+  name: string;
+  /** Last activity, ms epoch. */
+  at: number;
+}
+
+const conversationDate = new Intl.DateTimeFormat("es", { day: "numeric", month: "short" });
+
 function formatTime(at: number): string {
   const seconds = Math.max(0, Math.floor((Date.now() - at) / 1000));
   if (seconds < 60) return "ahora";
@@ -38,12 +47,14 @@ function formatTime(at: number): string {
 export default function HomeView({
   token,
   homeAgent,
+  conversations,
   notifications,
   onOpenSession,
   onNotice
 }: {
   token: string;
   homeAgent: HomeAgentInfo;
+  conversations: HomeConversation[];
   notifications: HomeNotification[];
   onOpenSession: (sessionId: string) => void;
   onNotice: (message: string) => void;
@@ -52,21 +63,20 @@ export default function HomeView({
   const [starting, setStarting] = useState(false);
   const canSend = draft.trim().length > 0 && !starting;
 
-  const openHomeAgent = async () => {
-    let sessionId = homeAgent.sessionId;
-    if (!homeAgent.live) {
-      const response = await fetch("./home-agent/start", {
-        method: "POST",
-        headers: { "content-type": "application/json", ...authHeaders(token) }
-      });
-      if (!response.ok) throw new Error(`home-agent ${response.status}`);
-      const data = (await response.json()) as { sessionId?: unknown };
-      if (typeof data.sessionId !== "string" || data.sessionId.length === 0) {
-        throw new Error("home-agent sin sesión");
-      }
-      sessionId = data.sessionId;
+  // "fresh" starts a brand-new free conversation (the hero composer);
+  // "latest" resumes the most recent one (the Continuar chip / history).
+  const openHomeAgent = async (mode: "fresh" | "latest") => {
+    const response = await fetch("./home-agent/start", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders(token) },
+      body: JSON.stringify(mode === "fresh" ? { fresh: true } : {})
+    });
+    if (!response.ok) throw new Error(`home-agent ${response.status}`);
+    const data = (await response.json()) as { sessionId?: unknown };
+    if (typeof data.sessionId !== "string" || data.sessionId.length === 0) {
+      throw new Error("home-agent sin sesión");
     }
-    if (!sessionId) throw new Error("home-agent sin sesión");
+    const sessionId = data.sessionId;
     const text = draft.trim();
     if (text) {
       const sendResponse = await fetch("./send", {
@@ -82,15 +92,15 @@ export default function HomeView({
   const submit = () => {
     if (!canSend) return;
     setStarting(true);
-    void openHomeAgent()
+    void openHomeAgent("fresh")
       .catch(() => onNotice("no se pudo iniciar el agente de Inicio"))
       .finally(() => setStarting(false));
   };
 
   const continueConversation = () => {
-    if (starting || !homeAgent.sessionId) return;
+    if (starting) return;
     setStarting(true);
-    void openHomeAgent()
+    void openHomeAgent("latest")
       .catch(() => onNotice("no se pudo abrir el agente de Inicio"))
       .finally(() => setStarting(false));
   };
@@ -159,6 +169,27 @@ export default function HomeView({
             conversación sigue aquí aunque cambies de proyecto.
           </p>
         </section>
+        {conversations.length > 0 && (
+          <section aria-label="Conversaciones anteriores" className="mt-8 w-full">
+            <h2 className="text-[13px] font-medium text-ink-3">Conversaciones anteriores</h2>
+            <ul className="mt-2 flex flex-col">
+              {conversations.map((conversation) => (
+                <li key={conversation.sessionId}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSession(conversation.sessionId)}
+                    className="btn-spring flex w-full items-center justify-between gap-3 rounded-[10px] px-2.5 py-2.5 text-left hover:bg-hover"
+                  >
+                    <span className="min-w-0 truncate text-[14.5px] text-ink">{conversation.name}</span>
+                    <span className="shrink-0 text-[12.5px] tabular-nums text-ink-3">
+                      {conversationDate.format(new Date(conversation.at))}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {notifications.length > 0 && (
           <section
             aria-label="Notificaciones"
