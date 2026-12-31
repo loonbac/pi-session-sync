@@ -13,6 +13,8 @@
 
 set -euo pipefail
 
+export PATH="$HOME/.local/bin:$HOME/.pi/agent/bin:$HOME/.local/share/pi-node/current/bin:/usr/local/bin:/usr/bin:/bin"
+
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVICE_DIR="$REPO_DIR/service"
 
