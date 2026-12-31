@@ -151,6 +151,8 @@ export interface SessionSnapshot extends SessionPublish {
   reachable?: boolean;
   /** True when the web daemon's SessionManager spawned this session (closable from the web). */
   managed?: boolean;
+  /** True for workspace-free home-agent sessions (daemon-persisted free conversations). */
+  homeAgent?: boolean;
 }
 
 export type SubagentStatus =

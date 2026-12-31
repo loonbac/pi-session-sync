@@ -94,6 +94,7 @@ interface SessionSnapshot {
   source?: SessionSource;
   reachable?: boolean;
   managed?: boolean;
+  homeAgent?: boolean;
   isSubagent?: boolean;
   parentSessionId?: string;
   thinkingLevel?: string;
@@ -1397,17 +1398,20 @@ function App() {
   const { byWorkspace, unmatched: unmatchedSessions } = partitionSessionsByWorkspaces<
     SessionSnapshot
   >(workspaces, filteredSessions);
-  // El agente de Inicio no es un workspace: nunca aparece en el panel lateral.
+  // El agente de Inicio no es un workspace: sus sesiones (marcadas por el
+  // daemon o en la lista persistida) nunca aparecen en el panel lateral.
+  const homeConversationIds = new Set((homeAgent.conversations ?? []).map((c) => c.sessionId));
+  const isHomeAgentSession = (session: SessionSnapshot): boolean =>
+    session.homeAgent === true || homeConversationIds.has(session.sessionId);
   const visibleGroups: { name: string; sessions: SessionSnapshot[] }[] = sortGroupsByOpenTime(
-    groupByProject(unmatchedSessions.filter((session) => session.sessionId !== homeAgent.sessionId))
+    groupByProject(unmatchedSessions.filter((session) => !isHomeAgentSession(session)))
   );
-  const hasAnySessions = allSessions.some((session) => session.sessionId !== homeAgent.sessionId);
+  const hasAnySessions = allSessions.some((session) => !isHomeAgentSession(session));
   // Conversaciones anteriores en Inicio: solo conversaciones del agente
   // libre (ids persistidos por el daemon), nunca sesiones publicadas desde
   // otro host aunque su cwd no caiga en ningún workspace.
-  const homeConversationIds = new Set((homeAgent.conversations ?? []).map((c) => c.sessionId));
   const homeConversations = [...allSessions]
-    .filter((session) => homeConversationIds.has(session.sessionId))
+    .filter((session) => isHomeAgentSession(session))
     .map((session) => ({
       sessionId: session.sessionId,
       name: sessionLabel(session),

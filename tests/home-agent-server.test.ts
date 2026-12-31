@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -209,6 +209,48 @@ test("home agent: fresh creates a new conversation, resume by id reopens it, unk
     });
     assert.equal(unknown.status, 404);
   });
+});
+
+test("home agent: /sessions annotates persisted free sessions with homeAgent only", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-home-annotate-"));
+  const file = join(dir, "home-agent.json");
+  writeFileSync(file, JSON.stringify({ sessionId: "free-1", sessionIds: ["free-1"] }), "utf8");
+  const registry = createSessionRegistry({ sessionTtlMs: 60_000 });
+  const publish = (sessionId: string) =>
+    registry.publish({
+      app: "pi-session-sync",
+      sessionId,
+      name: sessionId,
+      cwd: "/home/loonbac",
+      provider: "test",
+      model: "test",
+      activity: "idle",
+      startedAt: 1,
+      approvals: []
+    });
+  publish("free-1");
+  publish("pc-1");
+  const server = createSyncServer({
+    registry,
+    token: TOKEN,
+    homeAgentFile: file,
+    sessionManager: createMockManager()
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const body = (await (await fetch(`${base}/sessions`, { headers: AUTH })).json()) as {
+      sessions: Array<{ sessionId: string; homeAgent?: boolean }>;
+    };
+    const byId = new Map(body.sessions.map((s) => [s.sessionId, s.homeAgent]));
+    assert.equal(byId.get("free-1"), true);
+    assert.notEqual(byId.get("pc-1"), true);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("home agent: state file presence marks a successful first start", async () => {

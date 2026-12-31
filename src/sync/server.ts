@@ -858,13 +858,25 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     return resolve(trimmed);
   };
 
+  const homeAgentIds = new Set(readHomeAgentState(options.homeAgentFile).sessionIds);
+  const refreshHomeAgentIds = (): void => {
+    homeAgentIds.clear();
+    for (const id of readHomeAgentState(options.homeAgentFile).sessionIds) homeAgentIds.add(id);
+  };
+
   const sessionsBody = (): string => {
     // S1: la lista viva es exactamente lo publicado por las extensiones; ni
     // registros de presencia ni transcripts de disco entran aquí.
     const managedIds = new Set(options.sessionManager?.list().map((item) => item.sessionId) ?? []);
+    const homeManagedIds = new Set(
+      (options.sessionManager?.list() ?? [])
+        .filter((item) => item.workspaceId === "home")
+        .map((item) => item.sessionId)
+    );
     const rawSessions = registry.aggregate().sessions.map((session) => ({
       ...session,
       ...(sessionInbox.has(session.sessionId) ? { reachable: true } : {}),
+      ...(homeAgentIds.has(session.sessionId) || homeManagedIds.has(session.sessionId) ? { homeAgent: true } : {}),
       managed: session.isSubagent ? false : managedIds.has(session.sessionId)
     }));
     const liveParents = rawSessions.filter((s) => !s.isSubagent);
@@ -1753,6 +1765,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           if (targetId && isHomeLive(targetId)) {
             if (homeState.latest !== targetId) {
               writeHomeAgentState(options.homeAgentFile, { latest: targetId, sessionIds: homeState.sessionIds });
+              refreshHomeAgentIds();
             }
             sendJson(
               req,
@@ -1788,6 +1801,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                     ...homeState.sessionIds.filter((id) => id !== result.sessionId)
                   ].slice(0, 50)
                 });
+                refreshHomeAgentIds();
                 sendJson(req, res, 200, JSON.stringify(result));
               },
               (error: unknown) => {

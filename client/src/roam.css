@@ -125,6 +125,7 @@
   flex-direction: column;
   width: calc(18rem + 16px);
   flex: none;
+  height: 100%;
   min-height: 0;
   padding: 0 8px 16px;
   overflow: hidden;
