@@ -201,6 +201,12 @@ function main() {
 			`Move it aside first, e.g. mv ${APPEND_SYSTEM_PATH} ${APPEND_SYSTEM_PATH}.bak, then re-run.`
 		);
 	}
+	if (append.kind === "regular" && append.content !== expected && !append.content.includes("<!-- Persona: Ressy (ressy) | upstream:")) {
+		throw new Error(
+			`Refusing to replace existing regular ${APPEND_SYSTEM_PATH} without this sync's generated header (possible user-authored content). ` +
+			`Move it aside first, e.g. mv ${APPEND_SYSTEM_PATH} ${APPEND_SYSTEM_PATH}.bak, then re-run.`
+		);
+	}
 	if (!appendMatches) {
 		// Regular copy (also replaces our old symlink atomically via rename).
 		// This file is owned by this sync: after any gentle-ai sync edits it,
