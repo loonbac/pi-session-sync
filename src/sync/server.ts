@@ -411,7 +411,25 @@ function readRange(filePath: string, from: number, to: number): string | null {
 // último offset consumido (líneas completas; la última parcial se re-lee).
 // Exacto como el escaneo total, sin re-leer en cada request.
 const MAX_NAME_INDEX = 1024;
-const nameIndex = new Map<string, { offset: number; name: string | null }>();
+const nameIndex = new Map<string, { offset: number; name: string | null; fingerprint: string }>();
+const FINGERPRINT_BYTES = 64 * 1024;
+
+/**
+ * Huella (sha1) del prefijo ya escaneado: cabeza y cola-de-prefijo. Un
+ * rewrite in-place (mismo o mayor tamaño) cambia la huella y obliga al
+ * re-escaneo completo; un append puro no la toca.
+ */
+function prefixFingerprint(filePath: string, offset: number): string | null {
+  const hash = createHash("sha1");
+  const ranges: Array<[number, number]> = [[0, Math.min(offset, FINGERPRINT_BYTES)]];
+  if (offset > FINGERPRINT_BYTES) ranges.push([offset - FINGERPRINT_BYTES, offset]);
+  for (const [from, to] of ranges) {
+    const raw = readRange(filePath, from, to);
+    if (raw === null) return null;
+    hash.update(raw, "utf8");
+  }
+  return hash.digest("hex");
+}
 
 function scanCompleteLines(raw: string, baseOffset: number): { name: string | null; nextOffset: number } {
   // El nombre se busca en todas las líneas del chunk, incluida una última
@@ -433,7 +451,7 @@ function transcriptSessionName(filePath: string, mtimeMs: number, size: number):
   let name: string | null = null;
   let offset = 0;
   let scanned = false;
-  if (indexed && size >= indexed.offset && size - indexed.offset <= 64 * 1024 * 1024) {
+  if (indexed && size >= indexed.offset && size - indexed.offset <= 64 * 1024 * 1024 && prefixFingerprint(filePath, indexed.offset) === indexed.fingerprint) {
     const raw = readRange(filePath, indexed.offset, size);
     if (raw !== null) {
       const delta = scanCompleteLines(raw, indexed.offset);
@@ -454,7 +472,7 @@ function transcriptSessionName(filePath: string, mtimeMs: number, size: number):
     name = full.name;
     offset = full.nextOffset;
   }
-  nameIndex.set(filePath, { offset, name });
+  nameIndex.set(filePath, { offset, name, fingerprint: prefixFingerprint(filePath, offset) ?? "" });
   while (nameIndex.size > MAX_NAME_INDEX) {
     const oldest = nameIndex.keys().next().value;
     if (oldest === undefined) break;
