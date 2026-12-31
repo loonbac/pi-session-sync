@@ -87,7 +87,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       // stdout is ignored on purpose: `pi --mode rpc` writes its event stream
       // there and nothing here reads it, so a pipe would fill and freeze the
       // child; control goes through the extension's Unix socket instead.
-      child = spawn(options.piBin, args, { cwd: input.path, env: options.baseEnv, stdio: ["pipe", "ignore", "pipe"] });
+      // Managed sessions are an interactive RPC host for gentle-pi: with this
+      // flag its ask tools enable dialog flows (ctx.ui.select/input/confirm),
+      // which our extension wraps to the phone/PWA. Without it they return
+      // "unavailable outside the interactive TUI" and questions never surface.
+      child = spawn(options.piBin, args, {
+        cwd: input.path,
+        env: { ...options.baseEnv, GENTLE_SHELL_INTERACTIVE_HOST: "1" },
+        stdio: ["pipe", "ignore", "pipe"]
+      });
     } catch (error) {
       throw new SessionManagerError("spawn_failed", error instanceof Error ? error.message : String(error));
     }
