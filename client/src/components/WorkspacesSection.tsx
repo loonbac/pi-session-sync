@@ -292,10 +292,27 @@ export default function WorkspacesSection({
       dragOrderRef.current = null;
       setDraggingId(null);
       setDragFixed(null);
-      setDragOrder(null);
-      if (!drag || !finalOrder) return;
+      if (!drag || !finalOrder) {
+        setDragOrder(null);
+        return;
+      }
       const original = visibleWorkspaces.map((workspace) => workspace.id);
-      if (finalOrder.every((id, index) => id === original[index])) return;
+      if (finalOrder.every((id, index) => id === original[index])) {
+        setDragOrder(null);
+        return;
+      }
+      // Optimistic: apply the new order locally in the same tick as the drop
+      // (batched with clearing dragOrder, so the list never flashes back to
+      // the old order) and persist in the background.
+      setWorkspaces((current) => {
+        const byId = new Map(current.map((workspace) => [workspace.id, workspace]));
+        const front = finalOrder
+          .map((id) => byId.get(id))
+          .filter((workspace): workspace is Workspace => workspace !== undefined);
+        const rest = current.filter((workspace) => !finalOrder.includes(workspace.id));
+        return [...front, ...rest];
+      });
+      setDragOrder(null);
       try {
         const response = await fetch("./workspaces/reorder", {
           method: "POST",
@@ -303,12 +320,6 @@ export default function WorkspacesSection({
           body: JSON.stringify({ ids: finalOrder })
         });
         if (!response.ok) throw new Error(`http ${response.status}`);
-        setWorkspaces((currentWorkspaces) => {
-          const byId = new Map(currentWorkspaces.map((workspace) => [workspace.id, workspace]));
-          return finalOrder
-            .map((id) => byId.get(id))
-            .filter((workspace): workspace is Workspace => workspace !== undefined);
-        });
         onChanged?.();
       } catch {
         pushToast("No se pudo guardar el nuevo orden de workspaces", "error");
