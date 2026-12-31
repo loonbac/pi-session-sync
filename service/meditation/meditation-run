@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+KIND="${1:?uso: meditation-run daily|weekly}"
+export PATH="$HOME/.local/bin:$HOME/.pi/agent/bin:$HOME/.local/share/pi-node/current/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME/meditation/reports" "$HOME/meditation/logs"
+DATE="$(date +%F)"
+PROMPT_FILE="$HOME/.local/share/meditation/prompts/${KIND}.md"
+PROMPT="$(sed "s/AAAA-MM-DD/${DATE}/g" "$PROMPT_FILE")"
+LOG="$HOME/meditation/logs/${KIND}-${DATE}.log"
+cd "$HOME"
+pi --print --no-session "$PROMPT" >"$LOG" 2>&1
+echo "meditation ${KIND} ${DATE} listo -> ${LOG}"

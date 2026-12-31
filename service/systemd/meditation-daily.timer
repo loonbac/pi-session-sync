@@ -1,0 +1,11 @@
+[Unit]
+Description=Cada dia 03:30: meditacion liviana de Engram
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=600
+Unit=meditation-daily.service
+
+[Install]
+WantedBy=timers.target
