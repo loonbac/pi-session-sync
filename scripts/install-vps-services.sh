@@ -23,13 +23,19 @@ mkdir -p "$HOME/.local/share/meditation/prompts" \
   "$HOME/.config/systemd/user" \
   "$HOME/.pi/agent/personas" \
   "$HOME/meditation/reports" \
-  "$HOME/meditation/logs"
+  "$HOME/meditation/logs" \
+  "$HOME/.local/share/seo-routine" \
+  "$HOME/seo-routine/reports" \
+  "$HOME/seo-routine/logs"
 
 # Meditation: prompts + runner + units.
 install -m644 "$SERVICE_DIR/meditation/prompts/daily.md" "$HOME/.local/share/meditation/prompts/daily.md"
 install -m644 "$SERVICE_DIR/meditation/prompts/weekly.md" "$HOME/.local/share/meditation/prompts/weekly.md"
 install -m755 "$SERVICE_DIR/meditation/meditation-run" "$HOME/.local/bin/meditation-run"
-for unit in meditation-daily.service meditation-daily.timer meditation-weekly.service meditation-weekly.timer; do
+# SEO routine (every other day): prompt + runner + units.
+install -m644 "$SERVICE_DIR/seo-routine/prompt.md" "$HOME/.local/share/seo-routine/prompt.md"
+install -m755 "$SERVICE_DIR/seo-routine/seo-routine-run" "$HOME/.local/bin/seo-routine-run"
+for unit in meditation-daily.service meditation-daily.timer meditation-weekly.service meditation-weekly.timer seo-routine.service seo-routine.timer; do
   install -m644 "$SERVICE_DIR/systemd/$unit" "$HOME/.config/systemd/user/$unit"
 done
 
@@ -44,10 +50,10 @@ if ! loginctl show-user "$USER" -p Linger --value 2>/dev/null | grep -qx yes; th
 fi
 
 systemctl --user daemon-reload
-systemctl --user enable --now meditation-daily.timer meditation-weekly.timer
+systemctl --user enable --now meditation-daily.timer meditation-weekly.timer seo-routine.timer
 
 echo "installed: meditation timers + Ressy persona (linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown))"
-systemctl --user list-timers meditation-daily.timer meditation-weekly.timer --no-pager || true
+systemctl --user list-timers meditation-daily.timer meditation-weekly.timer seo-routine.timer --no-pager || true
 
 # Advisory only: a non-neutral base persona mode must not abort the install
 # after linger/timers are already in place.
