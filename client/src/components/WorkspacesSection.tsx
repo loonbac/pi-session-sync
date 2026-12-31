@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import HoldButton from "./atoms/HoldButton";
 import InlineAlert from "./primitives/InlineAlert";
 import TaskRows, { type TaskRow } from "./primitives/TaskRows";
@@ -332,11 +333,7 @@ export default function WorkspacesSection({
           const newBusy = busyKey === `new:${workspace.id}`;
           const rows = rowsByWorkspace?.[workspace.id] ?? [];
           const isDragged = draggingId === workspace.id;
-          return (
-            <Fragment key={workspace.id}>
-              {isDragged && dragFixed && (
-                <li aria-hidden="true" style={{ height: dragFixed.height }} className="rounded-[10px] border border-dashed border-line bg-surface/50" />
-              )}
+          const card = (
             <li
               ref={(element) => {
                 if (element) cardRefs.current.set(workspace.id, element);
@@ -534,6 +531,17 @@ export default function WorkspacesSection({
                 </div>
               )}
             </li>
+          );
+          return (
+            <Fragment key={workspace.id}>
+              {isDragged && dragFixed && (
+                <li aria-hidden="true" style={{ height: dragFixed.height }} className="rounded-[10px] border border-dashed border-line bg-surface/50" />
+              )}
+              {/* Portal to body while dragging: a fixed card nested in the rail
+                  scroll/section ancestors can inherit an unexpected containing
+                  block (transform/filter from entrance animations) and land
+                  offset from the pointer. At body level, fixed means viewport. */}
+              {isDragged && dragFixed ? createPortal(card, document.body) : card}
             </Fragment>
           );
         })}

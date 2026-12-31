@@ -11,6 +11,8 @@ export interface Workspace {
   name: string;
   path: string;
   createdAt: number;
+  /** Display order assigned by the daemon (drag reorder); absent on legacy payloads. */
+  order?: number;
 }
 
 export interface WorkspaceWithSessions<T> {
@@ -101,13 +103,14 @@ export function normalizeWorkspace(raw: unknown, fallbackName: string, fallbackP
         ? item.name.trim()
         : workspaceNameFromPath(path) || fallbackName,
     path,
-    createdAt: toEpochMs(item.createdAt)
+    createdAt: toEpochMs(item.createdAt),
+    ...(typeof item.order === "number" && Number.isFinite(item.order) ? { order: item.order } : {})
   };
 }
 
 /**
- * Lista normalizada de workspaces: descarta entradas inválidas y ordena por
- * `createdAt` ascendente (el orden que promete `GET /workspaces`).
+ * Lista normalizada de workspaces: descarta entradas inválidas y conserva
+ * el orden de visualización del servidor (`order`); `createdAt` solo desempata legados.
  */
 export function normalizeWorkspaces(raw: unknown): Workspace[] {
   if (!Array.isArray(raw)) return [];
@@ -125,9 +128,11 @@ export function normalizeWorkspaces(raw: unknown): Workspace[] {
           ? item.name.trim()
           : workspaceNameFromPath(item.path),
       path: item.path,
-      createdAt: toEpochMs(item.createdAt)
+      createdAt: toEpochMs(item.createdAt),
+      ...(typeof item.order === "number" && Number.isFinite(item.order) ? { order: item.order } : {})
     }))
-    .sort((a, b) => a.createdAt - b.createdAt);
+    // The daemon's display order wins; createdAt is only the legacy tiebreak.
+    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.createdAt - b.createdAt);
 }
 
 /** Lista normalizada de sesiones reanudables de un workspace. */

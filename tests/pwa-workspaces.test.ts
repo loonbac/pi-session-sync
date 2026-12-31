@@ -136,6 +136,16 @@ test("normalizeWorkspaces filters invalid entries and orders by createdAt", () =
   ]);
 });
 
+test("normalizeWorkspaces preserves the daemon display order over createdAt", () => {
+  const list = normalizeWorkspaces([
+    { id: "a", name: "Alfa", path: "/w/alfa", createdAt: 10, order: 2 },
+    { id: "b", name: "Beta", path: "/w/beta", createdAt: 20, order: 0 },
+    { id: "c", name: "Gamma", path: "/w/gamma", createdAt: 30, order: 1 }
+  ]);
+  assert.deepEqual(list.map((w) => w.id), ["b", "c", "a"], "el order del servidor manda sobre createdAt");
+  assert.equal(list[0].order, 0);
+});
+
 test("normalizeWorkspace fills missing fields from the chosen folder", () => {
   const full = normalizeWorkspace(
     { id: "w1", name: "Demo", path: "/w/demo", createdAt: 5 },
