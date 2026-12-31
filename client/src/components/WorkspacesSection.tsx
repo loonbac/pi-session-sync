@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import HoldButton from "./atoms/HoldButton";
 import InlineAlert from "./primitives/InlineAlert";
 import TaskRows, { type TaskRow } from "./primitives/TaskRows";
@@ -75,9 +75,9 @@ export default function WorkspacesSection({
   const [resetKeys, setResetKeys] = useState<Record<string, number>>({});
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [dragFixed, setDragFixed] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const cardRefs = useRef(new Map<string, HTMLLIElement>());
-  const dragRef = useRef<{ id: string; startY: number } | null>(null);
+  const dragRef = useRef<{ id: string; grabOffsetY: number } | null>(null);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -215,47 +215,49 @@ export default function WorkspacesSection({
 
   const gripPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, workspaceId: string) => {
     if (query.trim() !== "") return;
+    const rect = cardRefs.current.get(workspaceId)?.getBoundingClientRect();
+    if (!rect) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragRef.current = { id: workspaceId, startY: event.clientY };
+    dragRef.current = { id: workspaceId, grabOffsetY: event.clientY - rect.top };
     setDraggingId(workspaceId);
-    setDragOffsetY(0);
+    setDragFixed({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
     setDragOrder(visibleWorkspaces.map((workspace) => workspace.id));
   };
 
   const gripPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    // Only the dragged card follows the pointer; siblings stay put until drop
-    // so the offset never desyncs from the card's slot (live reorder + a
-    // translated card made the dragged card jump/duplicate).
-    setDragOffsetY(event.clientY - drag.startY);
+    // The dragged card is fixed and follows the pointer out of flow; siblings
+    // reorder live around it, opening the gap where it will land. No offsets
+    // to desync: the fixed card tracks the pointer, the slot tracks the order.
+    setDragFixed((prev) => (prev ? { ...prev, top: event.clientY - drag.grabOffsetY } : prev));
+    setDragOrder((current) => {
+      if (!current) return current;
+      const others = current.filter((id) => id !== drag.id);
+      let targetOthers = others.length;
+      for (let index = 0; index < others.length; index++) {
+        const rect = cardRefs.current.get(others[index]!)?.getBoundingClientRect();
+        if (rect && event.clientY < rect.top + rect.height / 2) {
+          targetOthers = index;
+          break;
+        }
+      }
+      const next = [...others.slice(0, targetOthers), drag.id, ...others.slice(targetOthers)];
+      return next.every((id, index) => id === current[index]) ? current : next;
+    });
   };
 
-  const gripPointerEnd = async (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const gripPointerEnd = async () => {
     const drag = dragRef.current;
     dragRef.current = null;
+    const finalOrder = dragOrder;
     setDraggingId(null);
-    setDragOffsetY(0);
+    setDragFixed(null);
     setDragOrder(null);
-    if (!drag) return;
-    const ids = visibleWorkspaces.map((workspace) => workspace.id);
-    const from = ids.indexOf(drag.id);
-    if (from < 0) return;
-    let target = ids.length - 1;
-    for (let index = 0; index < ids.length; index++) {
-      const id = ids[index]!;
-      if (id === drag.id) continue;
-      const rect = cardRefs.current.get(id)?.getBoundingClientRect();
-      if (rect && event.clientY < rect.top + rect.height / 2) {
-        target = index;
-        break;
-      }
-    }
-    const finalOrder = [...ids];
-    finalOrder.splice(from, 1);
-    finalOrder.splice(target, 0, drag.id);
-    if (finalOrder.every((id, index) => id === ids[index])) return;
+    if (!drag || !finalOrder) return;
+    const original = visibleWorkspaces.map((workspace) => workspace.id);
+    if (finalOrder.every((id, index) => id === original[index])) return;
     try {
       const response = await fetch("./workspaces/reorder", {
         method: "POST",
@@ -318,19 +320,23 @@ export default function WorkspacesSection({
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
           const rows = rowsByWorkspace?.[workspace.id] ?? [];
+          const isDragged = draggingId === workspace.id;
           return (
+            <Fragment key={workspace.id}>
+              {isDragged && dragFixed && (
+                <li aria-hidden="true" style={{ height: dragFixed.height }} className="rounded-[10px] border border-dashed border-line bg-surface/50" />
+              )}
             <li
-              key={workspace.id}
               ref={(element) => {
                 if (element) cardRefs.current.set(workspace.id, element);
                 else cardRefs.current.delete(workspace.id);
               }}
               className={`workspace-row rounded-[10px] border border-line bg-surface ${
                 leavingId === workspace.id ? "workspace-leaving" : ""
-              }${draggingId === workspace.id ? " relative z-10 shadow-raised" : ""}`}
+              }${isDragged ? " shadow-raised" : ""}`}
               style={
-                draggingId === workspace.id && dragOffsetY !== 0
-                  ? { transform: `translateY(${dragOffsetY}px)` }
+                isDragged && dragFixed
+                  ? { position: "fixed", top: dragFixed.top, left: dragFixed.left, width: dragFixed.width, zIndex: 30 }
                   : undefined
               }
             >
@@ -342,8 +348,8 @@ export default function WorkspacesSection({
                   disabled={query.trim() !== ""}
                   onPointerDown={(event) => gripPointerDown(event, workspace.id)}
                   onPointerMove={gripPointerMove}
-                  onPointerUp={(event) => void gripPointerEnd(event)}
-                  onPointerCancel={(event) => void gripPointerEnd(event)}
+                  onPointerUp={() => void gripPointerEnd()}
+                  onPointerCancel={() => void gripPointerEnd()}
                   className="btn-spring flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink active:cursor-grabbing disabled:opacity-40"
                 >
                   <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" aria-hidden="true">
@@ -519,6 +525,7 @@ export default function WorkspacesSection({
                 </div>
               )}
             </li>
+            </Fragment>
           );
         })}
       </ul>
