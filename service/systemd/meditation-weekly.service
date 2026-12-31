@@ -1,0 +1,6 @@
+[Unit]
+Description=Meditacion semanal de Engram (profunda: mineria + auditoria)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/meditation-run weekly

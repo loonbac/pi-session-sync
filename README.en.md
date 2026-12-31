@@ -92,8 +92,23 @@ Make sure Pi has access to the same `PI_SYNC_TOKEN` (and `PI_SYNC_URL` if the da
 
 ---
 
+## VPS services (meditation + Ressy persona)
+
+Besides the daemon, the VPS runs two services versioned in [`service/`](service/), installed with one idempotent script:
+
+```bash
+~/pi-session-sync-src/scripts/install-vps-services.sh   # or /opt/pi-session-sync-src/...
+```
+
+- **Engram meditation** (`service/meditation/` + `service/systemd/`): `systemd --user` timers firing one-shot Pi sessions — daily (03:30, light: recent duplicates/contradictions) and weekly (Sundays 04:30, deep: transcript mining + audit). They merge/supersede stale memory topics, never delete, and never edit `AGENTS.md` or skills on their own (proposals land in the report). Summaries land in Engram (visible in **Memoria**) and `~/meditation/reports/`.
+- **Ressy persona** (`service/ressy/`): hybrid overlay on gentle-pi's upstream persona (verbatim base + own delimited layer: neutral Spanish, 24/7 watcher mode, conviction gate). `sync-ressy-persona` re-copies the current base after every update and reapplies the layer; `--check` verifies without changes.
+- **User linger** enabled by the installer so user timers survive logout and reboot.
+
+---
+
 ## Project layout
 
+- `service/` — Versioned VPS services: meditation prompts/runner (`meditation/`), user systemd units (`systemd/`), and the Ressy persona (`ressy/`); installed by `scripts/install-vps-services.sh`.
 - `src/extension/` — Pi extension (state publishing, control channel, `/inbox`, and peer tools).
 - `src/sync/` — HTTP daemon, session registry, workspaces, Web Push, Cloudflare Access, provider quotas, and Engram reader.
 - `src/shared/` — Shared protocol types, config resolution, and JSONL transcript reader.

@@ -1,0 +1,6 @@
+[Unit]
+Description=Meditacion diaria de Engram (liviana)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/meditation-run daily

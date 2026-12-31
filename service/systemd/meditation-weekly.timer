@@ -1,0 +1,11 @@
+[Unit]
+Description=Domingos 04:30: meditacion semanal de Engram
+
+[Timer]
+OnCalendar=Sun *-*-* 04:30:00
+Persistent=true
+RandomizedDelaySec=900
+Unit=meditation-weekly.service
+
+[Install]
+WantedBy=timers.target
