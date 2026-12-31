@@ -119,6 +119,8 @@ test("ApprovalCard is centered cleanly and pending label stays on one line", () 
   assert.match(chat, /max-w-\[480px\] overflow-y-auto p-2/, "el wrapper de confirmación también deja aire");
   assert.doesNotMatch(src, /advanceTimer\.current\s*=\s*setTimeout/, "radio click must not auto-submit before clicking Enviar");
   assert.match(src, /ring-1 ring-line/, "ApprovalCard shares ApprovalConfirm bordered card styling");
+  assert.doesNotMatch(src, /bg-green-tint/, "la píldora de envío no usa el tinte translúcido flotando sobre el hilo");
+  assert.match(src, /rounded-full bg-surface py-1 pr-2\.5 pl-1[^\"]*shadow-raised ring-1/, "la píldora lleva fondo sólido y sombra mientras vive");
   assert.match(src, /<pre className=/, "multi-line question details render in monospace code block");
   assert.doesNotMatch(chat, /detenido — le pedí a la sesión que pare/, "redundant stopped notice removed");
   assert.doesNotMatch(chat, /respuesta enviada a la sesión/, "redundant answer-sent notice removed");
