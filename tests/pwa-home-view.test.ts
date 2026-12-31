@@ -50,10 +50,18 @@ test("main.tsx: el agente de Inicio no aparece en el panel lateral", () => {
   );
 });
 
-test("main.tsx: Conversaciones anteriores solo incluye sesiones sin workspace ni subagentes", () => {
+test("main.tsx: Conversaciones anteriores solo incluye ids persistidos del agente de Inicio", () => {
   const src = source("main.tsx");
-  assert.match(src, /homeConversations[\s\S]{0,600}!session\.isSubagent/, "excluye subagentes");
-  assert.match(src, /homeConversations[\s\S]{0,600}workspaces\.some/, "excluye cwd dentro de un workspace");
+  assert.match(
+    src,
+    /homeConversations[\s\S]{0,400}homeConversationIds\.has\(session\.sessionId\)/,
+    "la lista se acota a los ids libres persistidos por el daemon"
+  );
+  assert.doesNotMatch(
+    src,
+    /homeConversations[\s\S]{0,600}workspaces\.some/,
+    "sin filtro por cwd: las sesiones del PC sin workspace ya no se cuelan"
+  );
   assert.match(src, /conversations=\{homeConversations\}/, "la lista llega a HomeView");
 });
 
