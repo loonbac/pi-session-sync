@@ -19,7 +19,7 @@ const distDir = join(here, "..", "dist");
 const pwaDir = join(here, "..", "..", "pwa");
 
 const WORKER_VERSION = "pi-chat-v30";
-const API_PATHS = ["/sessions", "/thread", "/subagents", "/send", "/publish", "/retire", "/inbox", "/inbox/ack", "/health", "/events", "/files", "/folders", "/workspaces", "/workspaces/", "/push/public-key", "/push/subscribe", "/push/unsubscribe", "/quota", "/quota/refresh", "/plugins/status", "/plugins/check", "/plugins/update", "/autoanswers", "/engram/"];
+const API_PATHS = ["/sessions", "/thread", "/subagents", "/send", "/publish", "/retire", "/inbox", "/inbox/ack", "/health", "/events", "/files", "/folders", "/workspaces", "/workspaces/", "/push/public-key", "/push/subscribe", "/push/unsubscribe", "/quota", "/quota/refresh", "/plugins/status", "/plugins/check", "/plugins/update", "/autoanswers", "/home-agent", "/home-agent/start", "/engram/"];
 
 function workerSource(shellFiles) {
   return `/**

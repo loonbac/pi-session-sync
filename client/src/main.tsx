@@ -23,6 +23,7 @@ import QuotaPanel, {
 import WorkspacePicker from "./components/WorkspacePicker";
 import WorkspacesSection from "./components/WorkspacesSection";
 import PendingInbox from "./components/PendingInbox";
+import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
 import PluginUpdateBanner, {
   readPluginUpdateState,
   type PluginUpdateState
@@ -510,6 +511,20 @@ function App() {
     lastCheckedAt: null,
     lastUpdatedAt: null
   });
+  const [homeAgent, setHomeAgent] = useState<HomeAgentInfo>({ sessionId: null, live: false });
+  const [homeNotifications, setHomeNotifications] = useState<HomeNotification[]>([]);
+  const pushHomeNotification = useCallback((entry: Omit<HomeNotification, "id" | "at">) => {
+    setHomeNotifications((current) =>
+      [
+        {
+          ...entry,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          at: Date.now()
+        },
+        ...current
+      ].slice(0, 20)
+    );
+  }, []);
   const [error, setError] = useState("");
   type MainView =
     | { kind: "empty" }
@@ -643,6 +658,60 @@ function App() {
   const rootStyle = visualHeight ? { height: visualHeight } : undefined;
   const [updateReady, setUpdateReady] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
+
+  const refreshHomeAgent = useCallback(async () => {
+    if (!token) return;
+    try {
+      const response = await fetch("./home-agent", { headers: authHeaders(token) });
+      if (!response.ok) return;
+      const data = (await response.json()) as { sessionId?: unknown; live?: unknown };
+      if (typeof data.sessionId === "string") {
+        setHomeAgent({ sessionId: data.sessionId, live: data.live === true });
+      }
+    } catch {
+      // Sin estado legible, Inicio simplemente no anuncia al agente todavía.
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void refreshHomeAgent();
+  }, [refreshHomeAgent]);
+
+  useEffect(() => {
+    if (mainView.kind === "empty") void refreshHomeAgent();
+  }, [mainView.kind, refreshHomeAgent]);
+
+  const prevPluginKindRef = useRef(pluginUpdate.kind);
+  useEffect(() => {
+    const prev = prevPluginKindRef.current;
+    prevPluginKindRef.current = pluginUpdate.kind;
+    if (prev === pluginUpdate.kind) return;
+    if (pluginUpdate.kind === "available") {
+      pushHomeNotification({
+        title: "Actualización de plugins disponible",
+        body: pluginUpdate.updates.map((update) => update.name).join(", ")
+      });
+    } else if (pluginUpdate.kind === "error") {
+      pushHomeNotification({ title: "La actualización de plugins falló", body: pluginUpdate.error });
+    } else if (pluginUpdate.kind === "updating") {
+      pushHomeNotification({
+        title: "Actualizando plugins",
+        body: "Las sesiones gestionadas se reabren al terminar."
+      });
+    }
+  }, [pluginUpdate, pushHomeNotification]);
+
+  const prevUpdateReadyRef = useRef(updateReady);
+  useEffect(() => {
+    const prev = prevUpdateReadyRef.current;
+    prevUpdateReadyRef.current = updateReady;
+    if (!prev && updateReady) {
+      pushHomeNotification({
+        title: "Nueva versión de la app lista",
+        body: "Recarga para actualizar la PWA."
+      });
+    }
+  }, [updateReady, pushHomeNotification]);
 
   const refresh = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -901,6 +970,23 @@ function App() {
       docVisible: typeof document !== "undefined" && document.visibilityState === "visible"
     });
     prevSessionsRef.current = nextSnapshot;
+    if (events.length > 0) {
+      setHomeNotifications((current) =>
+        [
+          ...events
+            .slice()
+            .reverse()
+            .map((event) => ({
+              id: `${event.tag}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              at: Date.now(),
+              title: event.title,
+              body: event.body,
+              sessionId: event.sessionId
+            })),
+          ...current
+        ].slice(0, 20)
+      );
+    }
     if (events.length === 0 || readNotificationsState() !== "enabled") return;
     // Always keep local notifications active while open: shared `tag` values
     // let the OS coalesce duplicates when Web Push succeeds, and transient
@@ -1297,10 +1383,11 @@ function App() {
   const { byWorkspace, unmatched: unmatchedSessions } = partitionSessionsByWorkspaces<
     SessionSnapshot
   >(workspaces, filteredSessions);
+  // El agente de Inicio no es un workspace: nunca aparece en el panel lateral.
   const visibleGroups: { name: string; sessions: SessionSnapshot[] }[] = sortGroupsByOpenTime(
-    groupByProject(unmatchedSessions)
+    groupByProject(unmatchedSessions.filter((session) => session.sessionId !== homeAgent.sessionId))
   );
-  const hasAnySessions = allSessions.length > 0;
+  const hasAnySessions = allSessions.some((session) => session.sessionId !== homeAgent.sessionId);
   const rowsByWorkspace: Record<string, TaskRow[]> = {};
   for (const { workspace, sessions: workspaceSessions } of byWorkspace) {
     if (workspaceSessions.length > 0) {
@@ -1337,6 +1424,19 @@ function App() {
           </div>
           <div className="roam-rail-scroll min-h-0 flex-1 overflow-y-auto">
             <div className="roam-rail-actions">
+            <button
+              type="button"
+              className={`roam-line has-lead${mainView.kind === "empty" ? " is-selected" : ""}`}
+              aria-current={mainView.kind === "empty" ? "page" : undefined}
+              onClick={() => withViewTransition(() => setMainView({ kind: "empty" }))}
+            >
+              <span className="roam-lead" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z" />
+                </svg>
+              </span>
+              <span className="roam-name">Inicio</span>
+            </button>
             <button
               type="button"
               className="roam-line has-lead"
@@ -1538,7 +1638,10 @@ function App() {
                 </p>
               </div>
             ) : (
-              <div className="min-w-0 flex-1" />
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-ink">Inicio</h2>
+                <p className="truncate text-[13px] text-ink-3">Agente libre y notificaciones</p>
+              </div>
             )}
           </header>
           {(() => {
@@ -1550,7 +1653,15 @@ function App() {
                   </Suspense>
                 );
               case "empty":
-                return <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>;
+                return (
+                  <HomeView
+                    token={token}
+                    homeAgent={homeAgent}
+                    notifications={homeNotifications}
+                    onOpenSession={setSelectedId}
+                    onNotice={(message) => pushToast(message, "error")}
+                  />
+                );
               case "session":
                 return selected ? (
                   <ChatView

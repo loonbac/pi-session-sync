@@ -96,6 +96,12 @@ export interface SessionApproval {
   allowCustomResponse?: boolean;
 }
 
+/** Status of the workspace-free home agent session (GET /home-agent). */
+export interface HomeAgentStatus {
+  sessionId: string | null;
+  live: boolean;
+}
+
 export interface LivePartial {
   text: string;
   updatedAtMs: number;

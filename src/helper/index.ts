@@ -129,6 +129,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         pluginUpdater,
         engramReader,
         pendingMessages,
+        homeAgentFile: join(config.stateDir, "home-agent.json"),
         // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
         // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,
         // así que cada hijo hereda la publicación de vuelta a este daemon.

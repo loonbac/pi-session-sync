@@ -1,7 +1,7 @@
 import http from "node:http";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readHeadEntries, readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
@@ -47,6 +47,35 @@ const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
   }
 };
 
+/**
+ * The home agent is one managed Pi session not tied to any workspace: its
+ * id persists across daemon restarts (state file) so the same free-form
+ * conversation resumes, and it never appears as a workspace session.
+ */
+function readHomeAgentSessionId(file: string | undefined): string | null {
+  if (!file) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (isRecord(parsed) && typeof parsed.sessionId === "string" && parsed.sessionId.length > 0) {
+      return parsed.sessionId;
+    }
+  } catch {
+    // Missing or corrupt state reads as "never started".
+  }
+  return null;
+}
+
+function writeHomeAgentSessionId(file: string | undefined, sessionId: string): void {
+  if (!file) return;
+  try {
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ sessionId }), "utf8");
+    renameSync(tmp, file);
+  } catch {
+    // Persistence is best-effort: the spawn already succeeded.
+  }
+}
+
 export interface SyncServerOptions {
   registry: SessionRegistry;
   /** Device token every caller must present, except on `/health` and the shell. */
@@ -83,6 +112,8 @@ export interface SyncServerOptions {
   webPush?: WebPushService;
   /** Optional provider quota tracker for `/quota`, `/quota/refresh`, and SSE `event: quota`. */
   quotaTracker?: QuotaTracker;
+  /** State file holding the home (workspace-free) agent session id. Absent, the home agent starts fresh every time. */
+  homeAgentFile?: string;
   /** Optional periodic Pi plugin updater for `/plugins/*`, SSE `event: plugins`, and `/sessions/start` guard. */
   pluginUpdater?: PluginUpdater;
   /** Optional read-only Engram SQLite reader for `/engram/*`. */
@@ -1665,6 +1696,62 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
+    if (path === "/home-agent" || path === "/home-agent/start") {
+      const manager = options.sessionManager;
+      if (!manager) {
+        res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
+        return;
+      }
+      const persistedHomeId = readHomeAgentSessionId(options.homeAgentFile);
+      if (path === "/home-agent") {
+        const live =
+          persistedHomeId !== null && manager.list().some((session) => session.sessionId === persistedHomeId);
+        sendJson(req, res, 200, JSON.stringify({ sessionId: persistedHomeId, live }));
+        return;
+      }
+      if (persistedHomeId && manager.list().some((session) => session.sessionId === persistedHomeId)) {
+        sendJson(
+          req,
+          res,
+          200,
+          JSON.stringify({ sessionId: persistedHomeId, workspaceId: "home", mode: "resume" })
+        );
+        return;
+      }
+      if (pluginUpdater?.isUpdating()) {
+        res
+          .writeHead(409, { "content-type": "application/json" })
+          .end(
+            JSON.stringify({
+              error: "updating_plugins",
+              message: "Pi está actualizando plugins; intenta de nuevo en unos segundos."
+            })
+          );
+        return;
+      }
+      manager
+        .start({
+          workspaceId: "home",
+          path: homedir(),
+          ...(persistedHomeId ? { resumeSessionId: persistedHomeId } : {})
+        })
+        .then(
+          (result) => {
+            if (!persistedHomeId) writeHomeAgentSessionId(options.homeAgentFile, result.sessionId);
+            sendJson(req, res, 200, JSON.stringify(result));
+          },
+          (error: unknown) => {
+            if (error instanceof SessionManagerError) {
+              const status = error.code === "conflict" ? 409 : error.code === "not_found" ? 404 : 500;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+              return;
+            }
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "spawn_failed" }));
+          }
+        );
+      return;
+    }
+
     const isRemoteSession = (targetId: string): boolean => {
       const host = registry.hostOf(targetId);
       return Boolean(host && host !== daemonHost);
@@ -2363,8 +2450,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path.startsWith("/engram/"))) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path.startsWith("/engram/"))) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
