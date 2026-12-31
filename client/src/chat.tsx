@@ -2239,17 +2239,20 @@ export default function ChatView({
       </div>
       )}
       </div>
-      {todos.length > 0 ? (
-        <aside className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex">
+      {/* The right sidebar slot is always reserved on desktop: mounting it
+          only when tasks exist recenters the column every time the task
+          list appears (first todo written mid-session), disappears (list
+          cleared) or arrives with the first thread fetch. Empty tasks show
+          no content (and are aria-hidden), but the 320px slot stays put. */}
+      <aside
+        className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex"
+        aria-hidden={todos.length === 0}
+      >
+        {todos.length > 0 ? (
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <TodoTasks tasks={todos} />
           </div>
-        </aside>
-      ) : initialLoading && renderedEntries.length === 0 && !isStarting ? (
-        // Reserve the desktop todo sidebar while the thread loads: without
-        // it the centered column sits in the full width and jumps sideways
-        // when the first fetch brings the tasks (and the real sidebar).
-        <aside className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex" aria-hidden="true">
+        ) : initialLoading && renderedEntries.length === 0 && !isStarting ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
             <div className="relative w-24">
               <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
@@ -2262,8 +2265,8 @@ export default function ChatView({
               </div>
             ))}
           </div>
-        </aside>
-      ) : null}
+        ) : null}
+      </aside>
       {previewImage && (
         <div
           role="dialog"

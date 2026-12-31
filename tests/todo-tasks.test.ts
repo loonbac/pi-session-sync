@@ -56,11 +56,21 @@ test("boot skeleton reserves the desktop todo sidebar slot by default", () => {
   );
 });
 
-test("desktop sidebar space is reserved while the thread loads so the column does not recenter", () => {
+test("desktop sidebar slot is always reserved so the column never recenters when tasks appear or vanish", () => {
   const chatSource = readFileSync(join(repoRoot, "client", "src", "chat.tsx"), "utf8");
   assert.match(
     chatSource,
-    /initialLoading && renderedEntries\.length === 0 && !isStarting[\s\S]{0,400}w-80[^>]*aria-hidden="true"/,
-    "a skeleton aside holds the 320px sidebar slot during the initial load"
+    /<aside\s+className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex"\s+aria-hidden=\{todos\.length === 0\}/,
+    "the 320px desktop sidebar slot is always mounted, aria-hidden only while empty"
+  );
+  assert.match(
+    chatSource,
+    /initialLoading && renderedEntries\.length === 0 && !isStarting[\s\S]{0,200}anim-skeleton/,
+    "a skeleton fills the slot while the thread loads"
+  );
+  assert.doesNotMatch(
+    chatSource,
+    /\{todos\.length > 0 && \(\s*<aside/,
+    "the aside is not conditionally mounted on tasks existing"
   );
 });
