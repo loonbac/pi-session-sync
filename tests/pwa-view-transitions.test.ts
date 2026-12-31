@@ -145,4 +145,7 @@ test("workspace grip handle drags to reorder without triggering hold-to-delete",
   assert.ok(workspaces.includes("max-w-56"), "carpeta+título centrados en el espacio entre grip y acciones");
   assert.ok(workspaces.includes('window.addEventListener("pointermove"'), "el arrastre escucha en window: sobrevive al reordenamiento del DOM");
   assert.ok(!workspaces.includes("onPointerMove={gripPointerMove}"), "sin depender de pointer capture sobre el grip (se perdía al reordenar)");
+  assert.ok(workspaces.includes("flipPrevRef"), "las hermanas se deslizan con FLIP al reordenar en vivo");
+  assert.ok(workspaces.includes("translateY(${dy}px)"), "FLIP invierte el delta antes de animarlo a cero");
+  assert.ok(workspaces.includes('transform: "scale(1.02)"'), "la tarjeta agarrada se eleva con micro-escala");
 });
