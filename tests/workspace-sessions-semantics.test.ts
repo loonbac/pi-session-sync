@@ -76,6 +76,25 @@ test("workspace session names/previews preserve full-scan semantics", async () =
   });
 });
 
+test("UTF-8 shrink rewrite rescans fully and no-newline final info is preserved", async () => {
+  await harness((sd, ws, write) => {
+    write("utfshrink", [sess("utfshrink", ws), info("Old Tail"), user("á".repeat(300000), 1)], 1700000100);
+    write("nonlfinal", [], 1700000300);
+  }, async (q, _ws, sd) => {
+    await q(); // poblar el índice con la versión grande
+    const f1 = path.join(sd, "proj", "2026-01-01T00-00-00-000Z_utfshrink.jsonl");
+    const raw = [sess("utfshrink", _ws), info("New Head"), user("á".repeat(175000), 1)].join("\n") + "\n";
+    fs.writeFileSync(f1, raw);
+    fs.utimesSync(f1, 1700000200, 1700000200);
+    const f2 = path.join(sd, "proj", "2026-01-01T00-00-00-000Z_nonlfinal.jsonl");
+    fs.writeFileSync(f2, [sess("nonlfinal", _ws), info("Older Name"), info("Final No NL")].join("\n"));
+    fs.utimesSync(f2, 1700000300, 1700000300);
+    const byId = new Map((await q()).map((s) => [s.sessionId, s]));
+    assert.equal(byId.get("utfshrink")?.name, "New Head");
+    assert.equal(byId.get("nonlfinal")?.name, "Final No NL");
+  });
+});
+
 test("warm head cache invalidates after append rename and keeps shape/order/limit", async () => {
   await harness((sd, ws, write) => {
     for (let i = 0; i < 55; i++) write(`h${i}`, [sess(`h${i}`, ws), user(`mensaje ${i}`, i)], 1700000000 + i);

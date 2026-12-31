@@ -414,9 +414,16 @@ const MAX_NAME_INDEX = 1024;
 const nameIndex = new Map<string, { offset: number; name: string | null }>();
 
 function scanCompleteLines(raw: string, baseOffset: number): { name: string | null; nextOffset: number } {
+  // El nombre se busca en todas las líneas del chunk, incluida una última
+  // línea JSON completa sin \n (como en el escaneo total previo); una línea
+  // parcial simplemente no parsea. El offset solo avanza tras el último \n
+  // y en BYTES UTF-8: un offset en caracteres queda atrás en transcripts
+  // multibyte y un rewrite más chico tomaba la rama incremental con el
+  // nombre viejo.
+  const name = nameFromChunk(raw);
   const lastNl = raw.lastIndexOf("\n");
-  if (lastNl < 0) return { name: null, nextOffset: baseOffset };
-  return { name: nameFromChunk(raw.slice(0, lastNl + 1)), nextOffset: baseOffset + lastNl + 1 };
+  if (lastNl < 0) return { name, nextOffset: baseOffset };
+  return { name, nextOffset: baseOffset + Buffer.byteLength(raw.slice(0, lastNl + 1), "utf8") };
 }
 
 function transcriptSessionName(filePath: string, mtimeMs: number, size: number): string | null {
