@@ -95,6 +95,21 @@ test("UTF-8 shrink rewrite rescans fully and no-newline final info is preserved"
   });
 });
 
+test("in-place rewrite at same or larger size invalidates name index", async () => {
+  await harness((sd, ws, write) => {
+    write("rw", [sess("rw", ws), info("Name AAA"), user("á".repeat(5000), 1)], 1700001000);
+  }, async (q, ws, sd) => {
+    assert.equal((await q()).find((s) => s.sessionId === "rw")?.name, "Name AAA");
+    const f = path.join(sd, "proj", "2026-01-01T00-00-00-000Z_rw.jsonl");
+    fs.writeFileSync(f, [sess("rw", ws), info("Name BBB"), user("á".repeat(5000), 1)].join("\n") + "\n");
+    fs.utimesSync(f, 1700001100, 1700001100);
+    assert.equal((await q()).find((s) => s.sessionId === "rw")?.name, "Name BBB");
+    fs.writeFileSync(f, [sess("rw", ws), info("Name CCC"), user("á".repeat(6000), 1)].join("\n") + "\n");
+    fs.utimesSync(f, 1700001200, 1700001200);
+    assert.equal((await q()).find((s) => s.sessionId === "rw")?.name, "Name CCC");
+  });
+});
+
 test("warm head cache invalidates after append rename and keeps shape/order/limit", async () => {
   await harness((sd, ws, write) => {
     for (let i = 0; i < 55; i++) write(`h${i}`, [sess(`h${i}`, ws), user(`mensaje ${i}`, i)], 1700000000 + i);
