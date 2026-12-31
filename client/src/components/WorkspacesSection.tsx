@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import HoldButton from "./atoms/HoldButton";
 import InlineAlert from "./primitives/InlineAlert";
@@ -79,6 +79,31 @@ export default function WorkspacesSection({
   const [dragFixed, setDragFixed] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const cardRefs = useRef(new Map<string, HTMLLIElement>());
   const dragRef = useRef<{ id: string; grabOffsetY: number } | null>(null);
+  const flipPrevRef = useRef<Map<string, number>>(new Map());
+
+  // FLIP: sibling cards slide into their new slots instead of jumping when
+  // the live order changes during a drag. Previous tops are captured in the
+  // pointermove handler right before setDragOrder; here we invert and play.
+  useLayoutEffect(() => {
+    if (!draggingId || flipPrevRef.current.size === 0) return;
+    const prevTops = flipPrevRef.current;
+    flipPrevRef.current = new Map();
+    for (const [id, prevTop] of prevTops) {
+      if (id === draggingId) continue;
+      const element = cardRefs.current.get(id);
+      if (!element) continue;
+      const dy = prevTop - element.getBoundingClientRect().top;
+      if (dy === 0) continue;
+      element.style.transition = "none";
+      element.style.transform = `translateY(${dy}px)`;
+      void element.offsetHeight;
+      element.style.transition = "transform 200ms cubic-bezier(0.23, 1, 0.32, 1)";
+      element.style.transform = "";
+      window.setTimeout(() => {
+        element.style.transition = "";
+      }, 220);
+    }
+  }, [dragOrder, draggingId]);
   const dragOrderRef = useRef<string[] | null>(null);
 
   const tokenRef = useRef(token);
@@ -246,6 +271,12 @@ export default function WorkspacesSection({
       }
       const next = [...others.slice(0, targetOthers), drag.id, ...others.slice(targetOthers)];
       if (!next.every((id, index) => id === current[index])) {
+        const prevTops = new Map<string, number>();
+        for (const id of others) {
+          const element = cardRefs.current.get(id);
+          if (element) prevTops.set(id, element.getBoundingClientRect().top);
+        }
+        flipPrevRef.current = prevTops;
         dragOrderRef.current = next;
         setDragOrder(next);
       }
@@ -344,7 +375,14 @@ export default function WorkspacesSection({
               }${isDragged ? " shadow-raised" : ""}`}
               style={
                 isDragged && dragFixed
-                  ? { position: "fixed", top: dragFixed.top, left: dragFixed.left, width: dragFixed.width, zIndex: 30 }
+                  ? {
+                      position: "fixed",
+                      top: dragFixed.top,
+                      left: dragFixed.left,
+                      width: dragFixed.width,
+                      zIndex: 30,
+                      transform: "scale(1.02)",
+                    }
                   : undefined
               }
             >
