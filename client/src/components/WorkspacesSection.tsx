@@ -78,6 +78,7 @@ export default function WorkspacesSection({
   const [dragFixed, setDragFixed] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const cardRefs = useRef(new Map<string, HTMLLIElement>());
   const dragRef = useRef<{ id: string; grabOffsetY: number } | null>(null);
+  const dragOrderRef = useRef<string[] | null>(null);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -218,64 +219,74 @@ export default function WorkspacesSection({
     const rect = cardRefs.current.get(workspaceId)?.getBoundingClientRect();
     if (!rect) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = { id: workspaceId, grabOffsetY: event.clientY - rect.top };
     setDraggingId(workspaceId);
     setDragFixed({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
-    setDragOrder(visibleWorkspaces.map((workspace) => workspace.id));
-  };
+    const initialOrder = visibleWorkspaces.map((workspace) => workspace.id);
+    dragOrderRef.current = initialOrder;
+    setDragOrder(initialOrder);
 
-  const gripPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    // The dragged card is fixed and follows the pointer out of flow; siblings
-    // reorder live around it, opening the gap where it will land. No offsets
-    // to desync: the fixed card tracks the pointer, the slot tracks the order.
-    setDragFixed((prev) => (prev ? { ...prev, top: event.clientY - drag.grabOffsetY } : prev));
-    setDragOrder((current) => {
-      if (!current) return current;
+    // Window listeners (not pointer capture on the grip): live reorder moves
+    // the dragged card in the DOM, which would drop capture and freeze it.
+    const onMove = (moveEvent: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      setDragFixed((prev) => (prev ? { ...prev, top: moveEvent.clientY - drag.grabOffsetY } : prev));
+      const current = dragOrderRef.current;
+      if (!current) return;
       const others = current.filter((id) => id !== drag.id);
       let targetOthers = others.length;
       for (let index = 0; index < others.length; index++) {
-        const rect = cardRefs.current.get(others[index]!)?.getBoundingClientRect();
-        if (rect && event.clientY < rect.top + rect.height / 2) {
+        const otherRect = cardRefs.current.get(others[index]!)?.getBoundingClientRect();
+        if (otherRect && moveEvent.clientY < otherRect.top + otherRect.height / 2) {
           targetOthers = index;
           break;
         }
       }
       const next = [...others.slice(0, targetOthers), drag.id, ...others.slice(targetOthers)];
-      return next.every((id, index) => id === current[index]) ? current : next;
-    });
-  };
+      if (!next.every((id, index) => id === current[index])) {
+        dragOrderRef.current = next;
+        setDragOrder(next);
+      }
+    };
 
-  const gripPointerEnd = async () => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    const finalOrder = dragOrder;
-    setDraggingId(null);
-    setDragFixed(null);
-    setDragOrder(null);
-    if (!drag || !finalOrder) return;
-    const original = visibleWorkspaces.map((workspace) => workspace.id);
-    if (finalOrder.every((id, index) => id === original[index])) return;
-    try {
-      const response = await fetch("./workspaces/reorder", {
-        method: "POST",
-        headers: { "content-type": "application/json", ...authHeaders(tokenRef.current) },
-        body: JSON.stringify({ ids: finalOrder })
-      });
-      if (!response.ok) throw new Error(`http ${response.status}`);
-      setWorkspaces((current) => {
-        const byId = new Map(current.map((workspace) => [workspace.id, workspace]));
-        return finalOrder
-          .map((id) => byId.get(id))
-          .filter((workspace): workspace is Workspace => workspace !== undefined);
-      });
-      onChanged?.();
-    } catch {
-      pushToast("No se pudo guardar el nuevo orden de workspaces", "error");
-      await loadWorkspaces();
-    }
+    const onEnd = async () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      const drag = dragRef.current;
+      dragRef.current = null;
+      const finalOrder = dragOrderRef.current;
+      dragOrderRef.current = null;
+      setDraggingId(null);
+      setDragFixed(null);
+      setDragOrder(null);
+      if (!drag || !finalOrder) return;
+      const original = visibleWorkspaces.map((workspace) => workspace.id);
+      if (finalOrder.every((id, index) => id === original[index])) return;
+      try {
+        const response = await fetch("./workspaces/reorder", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...authHeaders(tokenRef.current) },
+          body: JSON.stringify({ ids: finalOrder })
+        });
+        if (!response.ok) throw new Error(`http ${response.status}`);
+        setWorkspaces((currentWorkspaces) => {
+          const byId = new Map(currentWorkspaces.map((workspace) => [workspace.id, workspace]));
+          return finalOrder
+            .map((id) => byId.get(id))
+            .filter((workspace): workspace is Workspace => workspace !== undefined);
+        });
+        onChanged?.();
+      } catch {
+        pushToast("No se pudo guardar el nuevo orden de workspaces", "error");
+        await loadWorkspaces();
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
   };
 
   if (!loaded && workspaces.length === 0) {
@@ -347,9 +358,7 @@ export default function WorkspacesSection({
                   title="Arrastrar para reordenar"
                   disabled={query.trim() !== ""}
                   onPointerDown={(event) => gripPointerDown(event, workspace.id)}
-                  onPointerMove={gripPointerMove}
-                  onPointerUp={() => void gripPointerEnd()}
-                  onPointerCancel={() => void gripPointerEnd()}
+
                   className="btn-spring flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink active:cursor-grabbing disabled:opacity-40"
                 >
                   <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" aria-hidden="true">
