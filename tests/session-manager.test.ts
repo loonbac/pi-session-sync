@@ -176,6 +176,11 @@ test("session-manager: stop closes stdin immediately and SIGTERMs after the grac
     const started = await manager.start({ workspaceId: "ws-6", path: "/tmp/whatever" });
     assert.equal(spawnCalls[0].bin, "pi");
     assert.deepEqual(spawnCalls[0].args, ["--mode", "rpc", "--session-id", started.sessionId]);
+    assert.equal(
+      (spawnCalls[0].options as { env?: Record<string, string> }).env?.GENTLE_SHELL_INTERACTIVE_HOST,
+      "1",
+      "managed sessions run as interactive RPC host so gentle-pi ask tools enable dialog flows (extension wraps them to the phone)"
+    );
 
     const stopping = manager.stop(started.sessionId);
     assert.equal(child.stdinEnded, true, "el apagado ordenado cierra stdin de inmediato");
