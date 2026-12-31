@@ -109,11 +109,12 @@ test("ApprovalCard is centered cleanly and pending label stays on one line", () 
   assert.match(src, /mx-auto block w-fit rounded-control/, "reopen button centers too");
 
   const chat = source("chat.tsx");
-  assert.match(
+  assert.doesNotMatch(
     chat,
     /shrink-0 whitespace-nowrap font-semibold">\{approvals\.length\} pendiente/,
-    "pending count label does not wrap onto two lines"
+    "sin encabezado duplicado sobre la tarjeta de la pregunta"
   );
+  assert.doesNotMatch(chat, /bg-surface\/95 p-2\.5 shadow-overlay/, "sin marco exterior: solo flota el componente de pregunta");
   assert.doesNotMatch(src, /advanceTimer\.current\s*=\s*setTimeout/, "radio click must not auto-submit before clicking Enviar");
   assert.match(src, /ring-1 ring-line/, "ApprovalCard shares ApprovalConfirm bordered card styling");
   assert.match(src, /<pre className=/, "multi-line question details render in monospace code block");

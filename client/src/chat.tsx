@@ -1783,7 +1783,7 @@ export default function ChatView({
           >
             {primaryApproval.kind === "confirm" ? (
               <div className="pointer-events-auto mx-auto flex w-full max-w-[48rem] justify-center">
-                <div className="max-h-[60vh] w-full max-w-[480px] overflow-y-auto rounded-[16px] shadow-overlay">
+                <div className="max-h-[60vh] w-full max-w-[480px] overflow-y-auto">
                   <ApprovalConfirm
                     title={primaryApproval.summary}
                     message={primaryApproval.message ?? ""}
@@ -1793,11 +1793,7 @@ export default function ChatView({
                 </div>
               </div>
             ) : primaryApproval.questions && primaryApproval.questions.length > 0 ? (
-              <div className="pointer-events-auto mx-auto flex max-h-[60vh] w-full max-w-[48rem] flex-col gap-2 overflow-y-auto rounded-[16px] border border-line bg-surface/95 p-2.5 shadow-overlay backdrop-blur-md">
-                <div className="flex items-center justify-between gap-2 px-1 text-[12.5px] text-ink-3">
-                  <span className="shrink-0 whitespace-nowrap font-semibold">{approvals.length} pendiente{approvals.length === 1 ? "" : "s"}</span>
-                  <span className="min-w-0 truncate text-ink-3">{primaryApproval.summary}</span>
-                </div>
+              <div className="pointer-events-auto mx-auto max-h-[60vh] w-full max-w-[48rem] overflow-y-auto">
                 <ApprovalCard
                   key={primaryApproval.id}
                   questions={primaryApproval.questions}
