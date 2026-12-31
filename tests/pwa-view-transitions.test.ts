@@ -143,6 +143,7 @@ test("workspace grip handle drags to reorder without triggering hold-to-delete",
   assert.ok(workspaces.includes("targetOthers"), "el hueco destino se calcula entre las demás tarjetas");
   assert.ok(!workspaces.includes("translateY(${dragOffsetY}px)"), "sin transform que desincronice el offset del slot");
   assert.ok(workspaces.includes("max-w-56"), "carpeta+título centrados en el espacio entre grip y acciones");
+  assert.ok(workspaces.includes("apply the new order locally in the same tick"), "el drop aplica el orden optimista en el mismo tick, sin flashback async");
   assert.ok(workspaces.includes('window.addEventListener("pointermove"'), "el arrastre escucha en window: sobrevive al reordenamiento del DOM");
   assert.ok(!workspaces.includes("onPointerMove={gripPointerMove}"), "sin depender de pointer capture sobre el grip (se perdía al reordenar)");
   assert.ok(workspaces.includes("flipPrevRef"), "las hermanas se deslizan con FLIP al reordenar en vivo");
