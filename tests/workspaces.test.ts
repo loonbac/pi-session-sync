@@ -98,3 +98,33 @@ test("workspaces: a corrupt or absent file starts empty instead of crashing", ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("workspaces: reorder persists display order and rejects unknown ids without changes", () => {
+  const dir = scratchDir();
+  try {
+    const file = join(dir, "workspaces.json");
+    const store = createWorkspaceStore({ file });
+    const a = store.add("/tmp/repo-a");
+    const b = store.add("/tmp/repo-b");
+    const c = store.add("/tmp/repo-c");
+    assert.deepEqual(store.list().map((w) => w.id), [a.id, b.id, c.id]);
+
+    assert.equal(store.reorder([c.id, a.id, b.id]), true);
+    assert.deepEqual(store.list().map((w) => w.id), [c.id, a.id, b.id]);
+    assert.deepEqual(store.list().map((w) => w.order), [0, 1, 2]);
+
+    // Survives reload from disk.
+    const reloaded = createWorkspaceStore({ file });
+    assert.deepEqual(reloaded.list().map((w) => w.id), [c.id, a.id, b.id]);
+
+    // Unknown id: rejected, order untouched.
+    assert.equal(reloaded.reorder(["no-existe"]), false);
+    assert.deepEqual(reloaded.list().map((w) => w.id), [c.id, a.id, b.id]);
+
+    // Partial reorder: listed ids go first, the rest keep relative order.
+    assert.equal(reloaded.reorder([b.id]), true);
+    assert.deepEqual(reloaded.list().map((w) => w.id), [b.id, c.id, a.id]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -11,11 +11,18 @@ export interface WorkspaceRecord {
   name: string;
   path: string;
   createdAt: number;
+  /** Display order in the PWA list (0-based, dense after normalization). */
+  order: number;
 }
 
 export interface WorkspaceStore {
-  /** Los workspaces guardados, ordenados por `createdAt` (el orden prometido a la PWA). */
+  /** Los workspaces guardados en su orden de visualización (`order`, creado primero como desempate). */
   list(): WorkspaceRecord[];
+  /**
+   * Reordena según `ids` (los no listados conservan su orden relativo al final).
+   * Devuelve false sin tocar nada si algún id no existe.
+   */
+  reorder(ids: string[]): boolean;
   /**
    * Registra una ruta, o devuelve la existente si ya estaba: la misma carpeta
    * añadida dos veces es un workspace, nunca dos.
@@ -76,13 +83,22 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions): WorkspaceS
       if (!isWorkspaceRecord(entry)) continue;
       if (seen.has(entry.path)) continue;
       seen.add(entry.path);
+      const rawOrder = (entry as { order?: unknown }).order;
       records.push({
         id: entry.id,
         path: entry.path,
         name: entry.name || basename(entry.path),
-        createdAt: entry.createdAt
+        createdAt: entry.createdAt,
+        order:
+          typeof rawOrder === "number" && Number.isFinite(rawOrder) ? rawOrder : Number.MAX_SAFE_INTEGER
       });
     }
+    // Normalize to a dense order: explicit order first, createdAt as tiebreak;
+    // legacy records without order keep their creation sequence at the end.
+    records.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+    records.forEach((record, index) => {
+      record.order = index;
+    });
     return records;
   }
 
@@ -97,7 +113,25 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions): WorkspaceS
 
   return {
     list(): WorkspaceRecord[] {
-      return [...workspaces].sort((a, b) => a.createdAt - b.createdAt);
+      return [...workspaces]
+        .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+        .map((record) => ({ ...record }));
+    },
+    reorder(ids: string[]): boolean {
+      const uniqueIds = [...new Set(ids)];
+      const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+      if (uniqueIds.some((id) => typeof id !== "string" || !byId.has(id))) return false;
+      const front = uniqueIds.map((id) => byId.get(id)!);
+      const frontSet = new Set(uniqueIds);
+      const rest = [...workspaces]
+        .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+        .filter((workspace) => !frontSet.has(workspace.id));
+      workspaces = [...front, ...rest];
+      workspaces.forEach((record, index) => {
+        record.order = index;
+      });
+      persist(workspaces);
+      return true;
     },
     add(path: string): WorkspaceRecord {
       const normalized = resolve(path);
@@ -107,11 +141,12 @@ export function createWorkspaceStore(options: WorkspaceStoreOptions): WorkspaceS
         id: randomUUID(),
         name: basename(normalized),
         path: normalized,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        order: workspaces.reduce((max, workspace) => Math.max(max, workspace.order), -1) + 1
       };
       workspaces = [...workspaces, record];
       persist(workspaces);
-      return record;
+      return { ...record };
     },
     remove(id: string): WorkspaceRecord | undefined {
       const index = workspaces.findIndex((workspace) => workspace.id === id);

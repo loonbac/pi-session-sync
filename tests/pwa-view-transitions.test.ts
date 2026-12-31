@@ -130,3 +130,12 @@ test("left rail shares one inset grid: actions padded, Workspaces section spaced
   assert.ok(!workspaces.includes('roam-section-title px-0'), "título sin override que lo corre del eje de íconos");
   assert.ok(!workspaces.includes('roam-section-title px-1'), "título alineado a la columna de íconos (padding base 14px)");
 });
+
+test("workspace grip handle drags to reorder without triggering hold-to-delete", () => {
+  const workspaces = clientSource("components/WorkspacesSection.tsx");
+  assert.ok(workspaces.includes("Reordenar workspace"), "grip accesible a la izquierda de la carpeta");
+  assert.ok(workspaces.includes("touch-none"), "el grip no scrollea la página al arrastrar (touch)");
+  assert.ok(workspaces.includes('fetch("./workspaces/reorder"'), "el nuevo orden se persiste en el daemon");
+  assert.ok(workspaces.includes("cursor-grab"), "el grip anuncia arrastre");
+  assert.ok(workspaces.indexOf("Reordenar workspace") < workspaces.indexOf("<HoldButton"), "el grip va antes del botón de mantener para borrar");
+});

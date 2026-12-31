@@ -650,6 +650,24 @@ test("GET /workspaces/:id/sessions lists resumable transcripts of that workspace
   });
 });
 
+test("POST /workspaces/reorder persists the drag order and rejects unknown ids", async () => {
+  await withFullServer(async ({ base, workspace }) => {
+    const headers = { "content-type": "application/json", ...auth };
+    const secondDir = path.join(path.dirname(workspace), "workspace-2");
+    fs.mkdirSync(path.join(secondDir, ".git"), { recursive: true });
+    const first = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: workspace }) })).json()) as { workspace: { id: string } }).workspace;
+    const second = ((await (await fetch(`${base}/workspaces`, { method: "POST", headers, body: JSON.stringify({ path: secondDir }) })).json()) as { workspace: { id: string } }).workspace;
+
+    const bad = await fetch(`${base}/workspaces/reorder`, { method: "POST", headers, body: JSON.stringify({ ids: ["no-existe"] }) });
+    assert.equal(bad.status, 400, "ids desconocidos se rechazan");
+
+    const ok = await fetch(`${base}/workspaces/reorder`, { method: "POST", headers, body: JSON.stringify({ ids: [second.id, first.id] }) });
+    assert.equal(ok.status, 200);
+    const listed = ((await (await fetch(`${base}/workspaces`, { headers: auth })).json()) as { workspaces: Array<{ id: string }> }).workspaces;
+    assert.deepEqual(listed.map((w) => w.id), [second.id, first.id], "el orden arrastrado queda como orden de listado");
+  });
+});
+
 test("POST /send falls back to the control endpoint when there is no presence record", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-sync-send-fallback-"));
   const sockPath = path.join(dir, "control.sock");
