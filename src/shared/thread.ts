@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface ThreadImage {
@@ -308,6 +308,30 @@ export function readThreadEntries(
     ? allEntries.filter((entry) => entry.timestamp > since)
     : allEntries;
   return entries.slice(-MAX_ENTRIES);
+}
+
+/**
+ * Head-only parse for previews/titles: reads at most the first `maxBytes`
+ * of the transcript file (never the whole file) and parses that chunk.
+ * A line cut mid-way simply fails JSON.parse and is skipped, like corrupt
+ * lines elsewhere in the format.
+ */
+export function readHeadEntries(filePath: string, maxBytes = 1024 * 1024): ThreadEntry[] {
+  let fd: number;
+  try {
+    fd = openSync(filePath, "r");
+  } catch {
+    return [];
+  }
+  try {
+    const buffer = Buffer.alloc(maxBytes);
+    const read = readSync(fd, buffer, 0, maxBytes, 0);
+    return parseThreadEntries(buffer.toString("utf8", 0, read));
+  } catch {
+    return [];
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function parseThreadEntries(raw: string): ThreadEntry[] {

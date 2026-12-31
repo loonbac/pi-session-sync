@@ -1,10 +1,10 @@
 import http from "node:http";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
+import { readHeadEntries, readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
 import { cleanPreviewText, deriveSessionTitle } from "../shared/session-title.js";
 import { THINKING_LEVELS } from "../shared/types.js";
 import type {
@@ -284,14 +284,45 @@ interface WorkspaceSessionSummary {
   preview: string;
 }
 
-/** El `cwd` que la cabecera `type:"session"` del transcript declara, o null. */
-function transcriptHeadCwd(filePath: string): string | null {
-  let raw: string;
+/** Lee hasta `maxBytes` del comienzo del archivo (nunca el archivo entero). */
+function readHeadChunk(filePath: string, maxBytes: number): string | null {
+  let fd: number;
   try {
-    raw = readFileSync(filePath, "utf8");
+    fd = openSync(filePath, "r");
   } catch {
     return null;
   }
+  try {
+    const buffer = Buffer.alloc(maxBytes);
+    const read = readSync(fd, buffer, 0, maxBytes, 0);
+    return buffer.toString("utf8", 0, read);
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// El escaneo de reanudables toca cientos de transcripts: la cabecera (cwd) y
+// el nombre declarado se cachean por mtime+size para no re-leer en cada request.
+const MAX_HEAD_META_CACHE = 4096;
+const headCwdCache = new Map<string, { mtimeMs: number; size: number; cwd: string | null }>();
+const headNameCache = new Map<string, { mtimeMs: number; size: number; name: string | null }>();
+
+function cacheHeadMeta<K>(cache: Map<string, K>, key: string, value: K): void {
+  cache.set(key, value);
+  if (cache.size > MAX_HEAD_META_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+}
+
+/** El `cwd` que la cabecera `type:"session"` del transcript declara, o null. Solo lee la cabeza. */
+function transcriptHeadCwd(filePath: string, mtimeMs: number, size: number): string | null {
+  const cached = headCwdCache.get(filePath);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.cwd;
+  const raw = readHeadChunk(filePath, 64 * 1024);
+  if (raw === null) return null;
   for (const line of raw.split("\n", 20)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -303,13 +334,19 @@ function transcriptHeadCwd(filePath: string): string | null {
     }
     if (typeof parsed !== "object" || parsed === null) continue;
     const record = parsed as Record<string, unknown>;
-    if (record.type === "session" && typeof record.cwd === "string") return record.cwd;
+    if (record.type === "session" && typeof record.cwd === "string") {
+      cacheHeadMeta(headCwdCache, filePath, { mtimeMs, size, cwd: record.cwd });
+      return record.cwd;
+    }
   }
+  cacheHeadMeta(headCwdCache, filePath, { mtimeMs, size, cwd: null });
   return null;
 }
 
 /** Último nombre declarado vía `session_info` en el transcript, o null. */
-function transcriptSessionName(filePath: string): string | null {
+function transcriptSessionName(filePath: string, mtimeMs: number, size: number): string | null {
+  const cached = headNameCache.get(filePath);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.name;
   let raw: string;
   try {
     raw = readFileSync(filePath, "utf8");
@@ -333,6 +370,7 @@ function transcriptSessionName(filePath: string): string | null {
       continue;
     }
   }
+  cacheHeadMeta(headNameCache, filePath, { mtimeMs, size, name });
   return name;
 }
 
@@ -343,7 +381,7 @@ function transcriptSessionName(filePath: string): string | null {
  */
 function listWorkspaceSessions(sessionsDir: string, workspacePath: string): WorkspaceSessionSummary[] {
   const wanted = resolve(workspacePath);
-  const candidates: Array<{ sessionId: string; cwd: string; updatedAt: number; filePath: string }> = [];
+  const candidates: Array<{ sessionId: string; cwd: string; updatedAt: number; size: number; filePath: string }> = [];
   let projects: string[];
   try {
     projects = readdirSync(sessionsDir);
@@ -367,19 +405,25 @@ function listWorkspaceSessions(sessionsDir: string, workspacePath: string): Work
       if (!SESSION_ID_PATTERN.test(sessionId)) continue;
       const filePath = join(dir, file);
       let updatedAt: number;
+      let size: number;
       try {
-        updatedAt = statSync(filePath).mtimeMs;
+        const stat = statSync(filePath);
+        updatedAt = stat.mtimeMs;
+        size = stat.size;
       } catch {
         continue;
       }
-      const cwd = transcriptHeadCwd(filePath);
+      const cwd = transcriptHeadCwd(filePath, updatedAt, size);
       if (cwd === null || resolve(cwd) !== wanted) continue;
-      candidates.push({ sessionId, cwd, updatedAt, filePath });
+      candidates.push({ sessionId, cwd, updatedAt, size, filePath });
     }
   }
   candidates.sort((a, b) => b.updatedAt - a.updatedAt);
   return candidates.slice(0, WORKSPACE_SESSIONS_LIMIT).map((candidate) => {
-    const entries = readThreadEntries(sessionsDir, candidate.sessionId);
+    const headEntries = readHeadEntries(candidate.filePath);
+    const entries = headEntries.some((entry) => entry.role === "user")
+      ? headEntries
+      : (readThreadEntries(sessionsDir, candidate.sessionId) ?? headEntries);
     const firstUser = entries?.find((entry) => entry.role === "user");
     const text = cleanPreviewText(firstUser?.text ?? "");
     const derived = (entries ?? []).reduce<string | null>((found, entry) => {
@@ -388,7 +432,7 @@ function listWorkspaceSessions(sessionsDir: string, workspacePath: string): Work
     }, null);
     return {
       sessionId: candidate.sessionId,
-      name: transcriptSessionName(candidate.filePath) ?? derived ?? (basename(candidate.cwd) || candidate.sessionId),
+      name: transcriptSessionName(candidate.filePath, candidate.updatedAt, candidate.size) ?? derived ?? (basename(candidate.cwd) || candidate.sessionId),
       updatedAt: Math.floor(candidate.updatedAt),
       preview: text.length > MAX_PREVIEW_CHARS ? `${text.slice(0, MAX_PREVIEW_CHARS)}…` : text
     };

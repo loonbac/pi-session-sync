@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
 import type { SessionManager } from "../src/sync/session-manager.js";
-import { readThreadEntries } from "../src/shared/thread.js";
+import { readHeadEntries, readThreadEntries } from "../src/shared/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const SESSION_ID = "thread-session-1";
@@ -379,6 +379,25 @@ test("an assistant message calling ask_user_choice with no text is extracted as 
     assert.match(entries[0].text, /¿Deseas continuar\?/);
     assert.match(entries[0].text, /Sí, continuar/);
     assert.match(entries[0].text, /No, cancelar/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readHeadEntries finds the first user message without reading the whole transcript", () => {
+  const dir = mkdtempSync(join(tmpdir(), "head-entries-"));
+  try {
+    const lines = [
+      { type: "session", id: SESSION_ID, timestamp: "2026-10-16T16:00:00.000Z", cwd: "/tmp/proj" },
+      { type: "message", id: "m1", timestamp: "2026-10-16T16:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "primer mensaje del usuario" }] } },
+      { type: "message", id: "m2", timestamp: "2026-10-16T16:00:02.000Z", message: { role: "assistant", content: [{ type: "text", text: "x".repeat(5000) }] } }
+    ];
+    const file = join(dir, "t.jsonl");
+    writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n"));
+    const head = readHeadEntries(file, 1024);
+    assert.equal(head[0]?.role, "user", "la cabeza contiene el primer mensaje de usuario");
+    assert.match(head[0]?.text ?? "", /primer mensaje del usuario/);
+    assert.ok(head.every((e) => e.text.length < 5000), "el chunk cortado no arrastra el mensaje gigante completo");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
