@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..", "client", "src");
+
+function source(name: string): string {
+  const path = join(srcDir, name);
+  assert.ok(existsSync(path), `${name} existe en la app React`);
+  return readFileSync(path, "utf8");
+}
+
+test("HomeView: agente libre + notificaciones, arranca con POST ./home-agent/start autenticado", () => {
+  const src = source("components/HomeView.tsx");
+  assert.match(src, /Agente libre/, "tarjeta del agente sin workspace");
+  assert.match(src, /Notificaciones/, "sección de notificaciones");
+  assert.match(src, /Hablar con el agente/, "cta principal");
+  assert.match(src, /fetch\(\s*["']\.\/home-agent\/start["']/, "arranca la sesión del agente");
+  assert.match(src, /authHeaders\(token\)/, "usa el token del dispositivo");
+  assert.match(src, /onOpenSession/, "abre la sesión devuelta");
+});
+
+test("main.tsx: Inicio es la vista vacía, con botón en el rail y HomeView montado", () => {
+  const src = source("main.tsx");
+  assert.match(src, /import\s+HomeView[^\n]*from\s+["']\.\/components\/HomeView["']/);
+  assert.match(src, /case "empty":[\s\S]{0,300}<HomeView/, "la vista empty renderiza HomeView");
+  assert.match(src, />\s*Inicio\s*<\/span>/, "botón Inicio en el rail");
+  assert.match(src, /setMainView\(\{ kind: "empty" \}\)/, "el botón vuelve a Inicio");
+});
+
+test("main.tsx: el agente de Inicio no aparece en el panel lateral", () => {
+  const src = source("main.tsx");
+  assert.match(
+    src,
+    /groupByProject\(unmatchedSessions\.filter\(\(session\) => session\.sessionId !== homeAgent\.sessionId\)\)/,
+    "visibleGroups excluye al agente de Inicio"
+  );
+  assert.match(
+    src,
+    /allSessions\.some\(\(session\) => session\.sessionId !== homeAgent\.sessionId\)/,
+    "hasAnySessions tampoco cuenta al agente de Inicio"
+  );
+});
+
+test("main.tsx: estado del agente vía GET ./home-agent y feed de notificaciones derivado", () => {
+  const src = source("main.tsx");
+  assert.match(src, /fetch\("\.\/home-agent"/, "main lee el estado del agente");
+  assert.match(src, /setHomeNotifications/, "feed de notificaciones en el cliente");
+  assert.match(
+    src,
+    /diffSessionNotifications[\s\S]{0,1200}setHomeNotifications/,
+    "los eventos de sesión alimentan el feed de Inicio"
+  );
+});

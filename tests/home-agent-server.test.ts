@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { createSessionRegistry } from "../src/sync/registry.js";
+import { createSyncServer } from "../src/sync/server.js";
+import { SessionManagerError, type ManagedSessionInfo, type SessionManager } from "../src/sync/session-manager.js";
+
+const TOKEN = "test-token-home-agent";
+const AUTH = { authorization: `Bearer ${TOKEN}` };
+
+interface StartCall {
+  workspaceId: string;
+  path: string;
+  resumeSessionId?: string;
+}
+
+function createMockManager(options: { failStart?: boolean } = {}): SessionManager & { started: StartCall[] } {
+  const live: ManagedSessionInfo[] = [];
+  const started: StartCall[] = [];
+  return {
+    started,
+    async start(input) {
+      started.push(input);
+      if (options.failStart) {
+        throw new SessionManagerError("spawn_failed", "boom");
+      }
+      const sessionId = input.resumeSessionId ?? "home-session-1";
+      live.push({ sessionId, workspaceId: input.workspaceId, path: input.path, startedAt: Date.now() });
+      return { sessionId, workspaceId: input.workspaceId, mode: input.resumeSessionId ? "resume" : "new" };
+    },
+    async stop(sessionId) {
+      const index = live.findIndex((s) => s.sessionId === sessionId);
+      if (index >= 0) live.splice(index, 1);
+    },
+    async stopAll() {
+      live.length = 0;
+    },
+    list() {
+      return [...live];
+    }
+  };
+}
+
+async function withServer(
+  run: (base: string, manager: ReturnType<typeof createMockManager>) => Promise<void>,
+  options: { failStart?: boolean; withManager?: boolean } = {}
+): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-home-agent-"));
+  const manager = createMockManager(options);
+  const server = createSyncServer({
+    registry: createSessionRegistry({ sessionTtlMs: 60_000 }),
+    token: TOKEN,
+    homeAgentFile: join(dir, "home-agent.json"),
+    ...(options.withManager === false ? {} : { sessionManager: manager })
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await run(base, manager);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("home agent: first start spawns fresh in homedir with workspaceId home and persists the id", async () => {
+  await withServer(async (base, manager) => {
+    const before = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+      sessionId: string | null;
+      live: boolean;
+    };
+    assert.deepEqual(before, { sessionId: null, live: false });
+
+    const started = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    assert.equal(started.status, 200);
+    const body = (await started.json()) as { sessionId: string; workspaceId: string; mode: string };
+    assert.equal(body.sessionId, "home-session-1");
+    assert.equal(body.mode, "new");
+    assert.equal(manager.started.length, 1);
+    assert.equal(manager.started[0]?.workspaceId, "home");
+    assert.equal(manager.started[0]?.path, homedir());
+    assert.equal(manager.started[0]?.resumeSessionId, undefined);
+
+    const after = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+      sessionId: string | null;
+      live: boolean;
+    };
+    assert.deepEqual(after, { sessionId: "home-session-1", live: true });
+  });
+});
+
+test("home agent: start while live is idempotent and does not spawn again", async () => {
+  await withServer(async (base, manager) => {
+    const first = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    assert.equal(first.status, 200);
+    const second = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    assert.equal(second.status, 200);
+    const body = (await second.json()) as { sessionId: string; mode: string };
+    assert.equal(body.sessionId, "home-session-1");
+    assert.equal(body.mode, "resume");
+    assert.equal(manager.started.length, 1, "no duplicate spawn while live");
+  });
+});
+
+test("home agent: after the session dies, start resumes the persisted id", async () => {
+  await withServer(async (base, manager) => {
+    await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    await manager.stop("home-session-1");
+
+    const status = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+      sessionId: string | null;
+      live: boolean;
+    };
+    assert.deepEqual(status, { sessionId: "home-session-1", live: false });
+
+    const restarted = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    assert.equal(restarted.status, 200);
+    assert.equal(manager.started.length, 2);
+    assert.equal(manager.started[1]?.resumeSessionId, "home-session-1");
+  });
+});
+
+test("home agent: a failed first spawn persists nothing", async () => {
+  await withServer(
+    async (base) => {
+      const res = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+      assert.equal(res.status, 500);
+      assert.deepEqual(await res.json(), { error: "spawn_failed" });
+      const status = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+        sessionId: string | null;
+        live: boolean;
+      };
+      assert.deepEqual(status, { sessionId: null, live: false });
+    },
+    { failStart: true }
+  );
+});
+
+test("home agent: without a session manager both routes answer 503", async () => {
+  await withServer(
+    async (base) => {
+      const statusRes = await fetch(`${base}/home-agent`, { headers: AUTH });
+      assert.equal(statusRes.status, 503);
+      const startRes = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+      assert.equal(startRes.status, 503);
+    },
+    { withManager: false }
+  );
+});
+
+test("home agent: state file presence marks a successful first start", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-home-agent-file-"));
+  const manager = createMockManager();
+  const server = createSyncServer({
+    registry: createSessionRegistry({ sessionTtlMs: 60_000 }),
+    token: TOKEN,
+    homeAgentFile: join(dir, "home-agent.json"),
+    sessionManager: manager
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    assert.equal(existsSync(join(dir, "home-agent.json")), false);
+    await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    assert.equal(existsSync(join(dir, "home-agent.json")), true);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
