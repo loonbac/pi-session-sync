@@ -1,9 +1,10 @@
 [Unit]
-Description=Cada dos dias 09:00: rutina SEO interdiaria de korosoft-landing
+Description=Diario 09:00 (runner alterna dias): rutina SEO interdiaria de korosoft-landing
 
 [Timer]
-# Odd days of the month at 09:00 (interdiaria, como el patrón de bots SEO).
-OnCalendar=*-*-01/2 09:00:00
+# Daily 09:00; seo-routine-run gates to even epoch days for a true
+# every-other-day cadence across month boundaries.
+OnCalendar=*-*-* 09:00:00
 Persistent=true
 RandomizedDelaySec=900
 Unit=seo-routine.service
