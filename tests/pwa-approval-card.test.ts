@@ -115,6 +115,8 @@ test("ApprovalCard is centered cleanly and pending label stays on one line", () 
     "sin encabezado duplicado sobre la tarjeta de la pregunta"
   );
   assert.doesNotMatch(chat, /bg-surface\/95 p-2\.5 shadow-overlay/, "sin marco exterior: solo flota el componente de pregunta");
+  assert.match(chat, /max-w-\[48rem\] overflow-y-auto p-2/, "el wrapper scrolleable deja aire para el ring/sombra de la tarjeta");
+  assert.match(chat, /max-w-\[480px\] overflow-y-auto p-2/, "el wrapper de confirmación también deja aire");
   assert.doesNotMatch(src, /advanceTimer\.current\s*=\s*setTimeout/, "radio click must not auto-submit before clicking Enviar");
   assert.match(src, /ring-1 ring-line/, "ApprovalCard shares ApprovalConfirm bordered card styling");
   assert.match(src, /<pre className=/, "multi-line question details render in monospace code block");
