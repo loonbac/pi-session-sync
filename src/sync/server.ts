@@ -1280,6 +1280,45 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         sendJson(req, res, 200, JSON.stringify({ sessions: listWorkspaceSessions(sessionsDir, workspace.path) }), { "cache-control": "no-cache" });
         return;
       }
+      if (req.method === "POST" && rest === "reorder") {
+        readBody(req).then(
+          (text) => {
+            let value: unknown;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            if (
+              !isRecord(value) ||
+              !Array.isArray(value.ids) ||
+              value.ids.length === 0 ||
+              value.ids.length > store.list().length ||
+              !value.ids.every((id) => typeof id === "string" && id.length > 0)
+            ) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_ids" }));
+              return;
+            }
+            let reordered: boolean;
+            try {
+              reordered = store.reorder(value.ids);
+            } catch {
+              res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "persist_failed" }));
+              return;
+            }
+            if (!reordered) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_ids" }));
+              return;
+            }
+            sendJson(req, res, 200, JSON.stringify({ workspaces: store.list() }));
+          },
+          () => {
+            res.writeHead(400).end("Bad Request");
+          }
+        );
+        return;
+      }
       if (req.method === "DELETE") {
         let id: string;
         try {

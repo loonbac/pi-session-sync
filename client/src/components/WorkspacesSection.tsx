@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import HoldButton from "./atoms/HoldButton";
 import InlineAlert from "./primitives/InlineAlert";
 import TaskRows, { type TaskRow } from "./primitives/TaskRows";
@@ -73,6 +73,11 @@ export default function WorkspacesSection({
   const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [resetKeys, setResetKeys] = useState<Record<string, number>>({});
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const cardRefs = useRef(new Map<string, HTMLLIElement>());
+  const dragRef = useRef<{ id: string; startY: number } | null>(null);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -198,6 +203,78 @@ export default function WorkspacesSection({
         return nameMatch || (rowsByWorkspace?.[workspace.id]?.length ?? 0) > 0;
       })
     : workspaces;
+  const displayedWorkspaces = dragOrder
+    ? [...visibleWorkspaces].sort((a, b) => {
+        const rank = (id: string) => {
+          const index = dragOrder.indexOf(id);
+          return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+        };
+        return rank(a.id) - rank(b.id);
+      })
+    : visibleWorkspaces;
+
+  const gripPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, workspaceId: string) => {
+    if (query.trim() !== "") return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    dragRef.current = { id: workspaceId, startY: event.clientY };
+    setDraggingId(workspaceId);
+    setDragOffsetY(0);
+    setDragOrder(visibleWorkspaces.map((workspace) => workspace.id));
+  };
+
+  const gripPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    setDragOffsetY(event.clientY - drag.startY);
+    setDragOrder((current) => {
+      if (!current) return current;
+      let target = current.length - 1;
+      for (let index = 0; index < current.length; index++) {
+        const id = current[index]!;
+        if (id === drag.id) continue;
+        const rect = cardRefs.current.get(id)?.getBoundingClientRect();
+        if (rect && event.clientY < rect.top + rect.height / 2) {
+          target = index;
+          break;
+        }
+      }
+      const from = current.indexOf(drag.id);
+      if (from < 0 || from === target) return current;
+      const next = [...current];
+      next.splice(from, 1);
+      next.splice(target, 0, drag.id);
+      return next;
+    });
+  };
+
+  const gripPointerEnd = async () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    const finalOrder = dragOrder;
+    setDraggingId(null);
+    setDragOffsetY(0);
+    setDragOrder(null);
+    if (!drag || !finalOrder) return;
+    try {
+      const response = await fetch("./workspaces/reorder", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(tokenRef.current) },
+        body: JSON.stringify({ ids: finalOrder })
+      });
+      if (!response.ok) throw new Error(`http ${response.status}`);
+      setWorkspaces((current) => {
+        const byId = new Map(current.map((workspace) => [workspace.id, workspace]));
+        return finalOrder
+          .map((id) => byId.get(id))
+          .filter((workspace): workspace is Workspace => workspace !== undefined);
+      });
+      onChanged?.();
+    } catch {
+      pushToast("No se pudo guardar el nuevo orden de workspaces", "error");
+      await loadWorkspaces();
+    }
+  };
 
   if (!loaded && workspaces.length === 0) {
     return (
@@ -208,6 +285,7 @@ export default function WorkspacesSection({
             <div key={row} className="relative overflow-hidden rounded-[10px] border border-line bg-surface" aria-hidden="true">
               <div className="anim-skeleton absolute inset-0" />
               <div className="relative flex items-center gap-1 px-2.5 py-1.5">
+                <span className="invisible size-6 shrink-0" />
                 <span className="invisible size-7 shrink-0" />
                 <p className="invisible min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">workspace</p>
                 <span className="invisible size-11 shrink-0" />
@@ -236,18 +314,47 @@ export default function WorkspacesSection({
         <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mb-1.5" />
       )}
       <ul className="flex flex-col gap-1">
-        {visibleWorkspaces.map((workspace) => {
+        {displayedWorkspaces.map((workspace) => {
           const resumeOpen = resumeFor === workspace.id;
           const newBusy = busyKey === `new:${workspace.id}`;
           const rows = rowsByWorkspace?.[workspace.id] ?? [];
           return (
             <li
               key={workspace.id}
+              ref={(element) => {
+                if (element) cardRefs.current.set(workspace.id, element);
+                else cardRefs.current.delete(workspace.id);
+              }}
               className={`workspace-row rounded-[10px] border border-line bg-surface ${
                 leavingId === workspace.id ? "workspace-leaving" : ""
-              }`}
+              }${draggingId === workspace.id ? " relative z-10 shadow-raised" : ""}`}
+              style={
+                draggingId === workspace.id && dragOffsetY !== 0
+                  ? { transform: `translateY(${dragOffsetY}px)` }
+                  : undefined
+              }
             >
               <div className="flex items-center gap-1 pr-1">
+                <button
+                  type="button"
+                  aria-label={`Reordenar workspace ${workspace.name}`}
+                  title="Arrastrar para reordenar"
+                  disabled={query.trim() !== ""}
+                  onPointerDown={(event) => gripPointerDown(event, workspace.id)}
+                  onPointerMove={gripPointerMove}
+                  onPointerUp={() => void gripPointerEnd()}
+                  onPointerCancel={() => void gripPointerEnd()}
+                  className="btn-spring flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink active:cursor-grabbing disabled:opacity-40"
+                >
+                  <svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true">
+                    <circle cx="3" cy="3" r="1.5" />
+                    <circle cx="9" cy="3" r="1.5" />
+                    <circle cx="3" cy="9" r="1.5" />
+                    <circle cx="9" cy="9" r="1.5" />
+                    <circle cx="3" cy="15" r="1.5" />
+                    <circle cx="9" cy="15" r="1.5" />
+                  </svg>
+                </button>
                 <HoldButton
                   leading={
                     <span className="roam-lead shrink-0" aria-hidden="true">
