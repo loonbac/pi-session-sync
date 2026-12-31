@@ -117,9 +117,9 @@ test("boot entrance: skeleton screen until first aggregate, then staggered rail 
   assert.ok(main.includes("BootSkeletonScreen"), "pantalla de entrada con skeleton del shell real");
   assert.ok(main.includes("Cargando Ressy-Agents"), "la entrada anuncia la carga en curso");
   assert.ok(main.includes("if (!bootReady)"), "la pantalla de boot cubre hasta el primer agregado (el gate de token retorna antes)");
-  assert.ok(roamCss.includes("surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) 40ms both"), "acciones del rail entran en cascada");
-  assert.ok(roamCss.includes("surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) 120ms both"), "sección Workspaces entra después");
-  assert.ok(roamCss.includes("surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) 180ms both"), "cuotas entran últimas en la cascada");
+  assert.ok(roamCss.includes("surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) 40ms backwards"), "acciones del rail entran en cascada");
+  assert.ok(roamCss.includes("surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) 120ms backwards"), "sección Workspaces entra después");
+  assert.ok(roamCss.includes("surface-enter 280ms cubic-bezier(0.23, 1, 0.32, 1) 180ms backwards"), "cuotas entran últimas en la cascada");
 });
 
 test("left rail shares one inset grid: actions padded, Workspaces section spaced and aligned", () => {
