@@ -43,6 +43,8 @@ export interface SyncConfig {
   vapidSubject: string;
   /** How often the daemon checks configured Pi plugins for updates, in milliseconds. */
   pluginCheckIntervalMs: number;
+  /** Auto-answer agent-declared reversible ask_user_* approvals (PI_SYNC_AUTOANSWER_REVERSIBLE=0/false disables). */
+  autoAnswerReversible: boolean;
 }
 
 const DEFAULT_PORT = 42771;
@@ -69,6 +71,11 @@ function resolveCloudflareAccess(
     };
   }
   return { kind: "enabled", teamDomain: normalized.toLowerCase(), aud };
+}
+
+function resolveAutoAnswerReversible(raw: string | undefined): boolean {
+  const normalized = raw?.trim().toLowerCase() ?? "";
+  return normalized !== "0" && normalized !== "false";
 }
 
 function port(value: string | undefined): number {
@@ -163,6 +170,7 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     fsRoot: env.PI_SYNC_FS_ROOT?.trim() || homedir(),
     workspacesFile: env.PI_SYNC_WORKSPACES_FILE?.trim() || join(stateDir, "workspaces.json"),
     vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync",
-    pluginCheckIntervalMs: positiveMs(env.PI_SYNC_PLUGIN_CHECK_INTERVAL_MS?.trim(), 1_800_000)
+    pluginCheckIntervalMs: positiveMs(env.PI_SYNC_PLUGIN_CHECK_INTERVAL_MS?.trim(), 1_800_000),
+    autoAnswerReversible: resolveAutoAnswerReversible(env.PI_SYNC_AUTOANSWER_REVERSIBLE)
   };
 }

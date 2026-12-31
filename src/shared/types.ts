@@ -85,6 +85,15 @@ export interface SessionApproval {
   askedAt: number;
   /** Structured questions payload when captured from the tool. */
   questions?: ApprovalQuestionPayload[];
+  /**
+   * Agent-declared safe default per question (aligned by index with questions),
+   * present only when every question was explicitly marked reversible with a
+   * recommended option that exists in its options. Never set for confirm or
+   * allowCustomResponse=false approvals.
+   */
+  autoAnswerRecommendedOptions?: string[];
+  /** False for closed prompts (provider consent, maintenance, exact-token): never auto-answered. */
+  allowCustomResponse?: boolean;
 }
 
 export interface LivePartial {

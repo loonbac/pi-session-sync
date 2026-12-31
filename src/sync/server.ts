@@ -91,6 +91,45 @@ export interface SyncServerOptions {
   pendingMessages?: PendingMessageStore;
   /** Hostname label reported by this hub (`daemonHost` in `/sessions`). Defaults to `resolveSyncConfig().hostLabel`. */
   daemonHost?: string;
+  /** Auto-answer agent-declared reversible ask_user_* approvals (default true). */
+  autoAnswerReversible?: boolean;
+}
+
+/** One auto-answered approval, for the audit ring exposed at GET /autoanswers. */
+export interface AutoAnswerAuditEntry {
+  sessionId: string;
+  approvalId: string;
+  summary: string;
+  chosenText: string;
+  at: number;
+}
+
+const AUTO_ANSWER_AUDIT_LIMIT = 50;
+
+/**
+ * Synthesize the answer text for an approval whose agent declared safe
+ * defaults. Returns null whenever anything is missing or mismatched: confirm
+ * approvals, closed prompts, missing questions, or a recommendation that is
+ * not one of its question's options are never auto-answered.
+ */
+function synthesizeAutoAnswer(approval: SessionPublish["approvals"][number]): string | null {
+  if (approval.kind === "confirm") return null;
+  if (approval.allowCustomResponse === false) return null;
+  const questions = approval.questions;
+  const recommendations = approval.autoAnswerRecommendedOptions;
+  if (!Array.isArray(questions) || questions.length === 0) return null;
+  if (!Array.isArray(recommendations) || recommendations.length !== questions.length) return null;
+  const lines: string[] = [];
+  for (let index = 0; index < questions.length; index++) {
+    const question = questions[index];
+    const label = recommendations[index];
+    if (typeof label !== "string" || label.length === 0) return null;
+    if (!question.options.includes(label)) return null;
+    lines.push(`${question.q}: ${label}`);
+  }
+  const text = lines.join("\n");
+  if (text.trim().length === 0 || text.length > 8192) return null;
+  return text;
 }
 
 const STATIC_CONTENT_TYPES: Record<string, string> = {
@@ -221,7 +260,11 @@ function parsePublish(value: unknown): SessionPublish | null {
                 : []
             }))
           }
-        : {})
+        : {}),
+      ...(Array.isArray(approval.autoAnswerRecommendedOptions)
+        ? { autoAnswerRecommendedOptions: approval.autoAnswerRecommendedOptions.map((option) => String(option)) }
+        : {}),
+      ...(approval.allowCustomResponse === false ? { allowCustomResponse: false } : {})
     }))
   };
   if (lastPromptAtMs !== undefined) clean.lastPromptAtMs = lastPromptAtMs;
@@ -660,6 +703,18 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const sessionInbox = createSessionInbox({
     onChange: () => scheduleBroadcastRef?.()
   });
+  const autoAnswerReversible = options.autoAnswerReversible !== false;
+  const autoAnswerAudit: AutoAnswerAuditEntry[] = [];
+  const handledAutoAnswers = new Set<string>();
+  const recordAutoAnswer = (entry: AutoAnswerAuditEntry): void => {
+    autoAnswerAudit.push(entry);
+    if (autoAnswerAudit.length > AUTO_ANSWER_AUDIT_LIMIT) {
+      autoAnswerAudit.splice(0, autoAnswerAudit.length - AUTO_ANSWER_AUDIT_LIMIT);
+    }
+    console.info(
+      `[autoanswer] session=${entry.sessionId} approval=${entry.approvalId} summary=${JSON.stringify(entry.summary)} chosen=${JSON.stringify(entry.chosenText)}`
+    );
+  };
 
   // SSE clients: the aggregate is computed once per change and pushed to every
   // open stream, so the PWA no longer polls /sessions every 5 seconds.
@@ -1725,39 +1780,6 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
-    if (path === "/publish") {
-      readBody(req).then(
-        (text) => {
-          let value: unknown;
-          try {
-            value = JSON.parse(text);
-          } catch {
-            res.writeHead(400).end("Bad Request");
-            return;
-          }
-          const payload = parsePublish(value);
-          if (!payload) {
-            res.writeHead(400).end("Bad Request");
-            return;
-          }
-          registry.publish(payload);
-          notifier?.onPublish(payload);
-          quotaTracker?.observeSessions(registry.aggregate().sessions);
-          scheduleBroadcast();
-          if (pendingMessages && pendingMessages.count(payload.sessionId) > 0) {
-            setImmediate(() => {
-              void drainPendingMessages(payload.sessionId);
-            });
-          }
-          res.writeHead(204).end();
-        },
-        () => {
-          res.writeHead(400).end("Bad Request");
-        }
-      );
-      return;
-    }
-
     if (path === "/retire") {
       readBody(req).then(
         (text) => {
@@ -1840,6 +1862,87 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       const result = await forwardControl(endpoint, command, extras);
       return { id: result.id };
     };
+
+    const scheduleAutoAnswers = (payload: SessionPublish): void => {
+      if (!autoAnswerReversible) return;
+      const sessionId = payload.sessionId;
+      for (const approval of payload.approvals) {
+        const text = synthesizeAutoAnswer(approval);
+        if (text === null) continue;
+        const dedupeKey = `${sessionId}\u0000${approval.id}\u0000${text}`;
+        if (handledAutoAnswers.has(dedupeKey)) continue;
+        // Only auto-answer over a channel that can actually deliver; an
+        // unavailable channel leaves the approval pending for a human.
+        if (!registry.has(sessionId)) continue;
+        if (!isRemoteSession(sessionId) && !registry.controlEndpoint(sessionId) && !sessionInbox.has(sessionId)) continue;
+        handledAutoAnswers.add(dedupeKey);
+        if (handledAutoAnswers.size > 500) {
+          const first = handledAutoAnswers.values().next().value;
+          if (typeof first === "string") handledAutoAnswers.delete(first);
+        }
+        void dispatchControl(sessionId, "answer", { text }).then(
+          () => {
+            recordAutoAnswer({
+              sessionId,
+              approvalId: approval.id,
+              summary: approval.summary,
+              chosenText: text,
+              at: Date.now()
+            });
+          },
+          () => {
+            // Delivery failed: release the dedupe key so a later publish can retry.
+            handledAutoAnswers.delete(dedupeKey);
+          }
+        );
+      }
+    };
+
+    if (path === "/publish") {
+      readBody(req).then(
+        (text) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(text);
+          } catch {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          const payload = parsePublish(value);
+          if (!payload) {
+            res.writeHead(400).end("Bad Request");
+            return;
+          }
+          registry.publish(payload);
+          notifier?.onPublish(payload);
+          quotaTracker?.observeSessions(registry.aggregate().sessions);
+          scheduleBroadcast();
+          if (autoAnswerReversible) {
+            scheduleAutoAnswers(payload);
+          }
+          if (pendingMessages && pendingMessages.count(payload.sessionId) > 0) {
+            setImmediate(() => {
+              void drainPendingMessages(payload.sessionId);
+            });
+          }
+          res.writeHead(204).end();
+        },
+        () => {
+          res.writeHead(400).end("Bad Request");
+        }
+      );
+      return;
+    }
+
+    if (path === "/autoanswers") {
+      if (req.method !== "GET") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
+      const newestFirst = [...autoAnswerAudit].reverse();
+      sendJson(req, res, 200, JSON.stringify(newestFirst), { "cache-control": "no-cache" });
+      return;
+    }
 
     if (path === "/send") {
       readBody(req).then(
@@ -2260,7 +2363,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path.startsWith("/engram/"))) ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path.startsWith("/engram/"))) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update"));
 
     if (isApiRoute) {
