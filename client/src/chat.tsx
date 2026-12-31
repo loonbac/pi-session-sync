@@ -1816,7 +1816,7 @@ export default function ChatView({
       )}
       {!isSubagent && (
       <div
-        className="w-full min-w-0 shrink-0 overflow-x-hidden bg-canvas px-3 pb-2 pt-2 sm:px-6"
+        className="w-full min-w-0 shrink-0 overflow-x-clip bg-canvas px-3 pb-2 pt-2 sm:px-6"
         style={{
           // Con el teclado abierto el inset del home indicator es espacio muerto
           // encima de él: se anula, como documenta la guía de teclado de iOS.
