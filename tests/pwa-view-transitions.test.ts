@@ -150,3 +150,24 @@ test("workspace grip handle drags to reorder without triggering hold-to-delete",
   assert.ok(workspaces.includes("translateY(${dy}px)"), "FLIP invierte el delta antes de animarlo a cero");
   assert.ok(workspaces.includes('transform: "scale(1.02)"'), "la tarjeta agarrada se eleva con micro-escala");
 });
+
+test("actions feel instant: optimistic resume/close and immediate compact/reload feedback", () => {
+  const main = clientSource("main.tsx");
+  const chat = clientSource("chat.tsx");
+  const resumeSegment = main.slice(main.indexOf("const resumeFromEmptySession"));
+  assert.ok(
+    resumeSegment.indexOf("beginOptimisticSession(target.sessionId") <
+      resumeSegment.indexOf('fetch("./sessions/stop"'),
+    "reanudar desde el chat vacío cambia de vista antes del stop/start en segundo plano"
+  );
+  const closeSegment = main.slice(
+    main.indexOf("const closeManagedSession"),
+    main.indexOf("const resumeFromEmptySession")
+  );
+  assert.ok(
+    closeSegment.indexOf("setSelectedId((current)") < closeSegment.indexOf('fetch("./sessions/stop"'),
+    "cerrar una sesión deselecciona al instante, sin esperar el stop"
+  );
+  assert.ok(chat.includes('setCommandNotice("Compactando…")'), "compact avisa al instante");
+  assert.ok(chat.includes('setCommandNotice("Recargando sesión…")'), "reload avisa al instante");
+});

@@ -1008,6 +1008,7 @@ export default function ChatView({
   const compactSession = async () => {
     if (!isReachable) return;
     setComposerMenu({ kind: "closed" });
+    setCommandNotice("Compactando…");
     try {
       const response = await fetch("./compact", {
         method: "POST",
@@ -1025,6 +1026,7 @@ export default function ChatView({
   const reloadSession = async () => {
     if (!isReachable) return;
     setComposerMenu({ kind: "closed" });
+    setCommandNotice("Recargando sesión…");
     try {
       const response = await fetch("./reload", {
         method: "POST",
