@@ -34,7 +34,7 @@ test("VPS service assets are versioned in service/ and installed by one idempote
   assert.ok(installer.includes("sync-ressy-persona"), "el instalador genera y verifica la persona");
   assert.ok(installer.includes("seo-routine.timer"), "el instalador habilita la rutina SEO interdiaria");
   const seoPrompt = read("service/seo-routine/prompt.md");
-  assert.ok(seoPrompt.includes("nunca") && seoPrompt.includes("seo-routine"), "prompt SEO acotado a la rama seo-routine");
+  assert.ok(seoPrompt.includes("nunca") && seoPrompt.includes("trabajo en vuelo") && seoPrompt.includes("seo-routine"), "prompt SEO acotado a la rama seo-routine");
   assert.ok(existsSync(join(root, "service/seo-routine/seo-routine-run")), "runner SEO versionado");
   assert.ok(existsSync(join(root, "service/systemd/seo-routine.timer")), "timer SEO versionado");
   const seoTimer = read("service/systemd/seo-routine.timer");
