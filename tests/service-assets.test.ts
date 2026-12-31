@@ -56,6 +56,8 @@ test("Ressy persona assets carry the hybrid overlay and a portable sync script",
   assert.ok(sync.includes("GENTLEMAN_PERSONA_PROMPT"), "extrae verbatim la base Gentleman upstream");
   assert.ok(sync.includes("NEUTRAL_PERSONA_PROMPT"), "extrae verbatim la base Neutral upstream");
   assert.ok(sync.includes("--check"), "verificación sin tocar nada");
+  assert.doesNotMatch(sync, /symlinkSync/, "APPEND_SYSTEM.md se escribe como copia regular (gentle-ai sync rechaza symlinks)");
+  assert.match(sync, /regular copy/, "el sync escribe APPEND_SYSTEM.md como archivo regular");
 
   for (const rel of [
     "service/meditation/prompts/daily.md",
