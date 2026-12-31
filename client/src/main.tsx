@@ -1141,6 +1141,10 @@ function App() {
   };
 
   const closeManagedSession = async (targetSessionId: string) => {
+    // Deselect immediately: the user already held the row to close it; don't
+    // strand them on the dying session while the stop round-trips. On failure
+    // the refresh below brings the row back with an error toast.
+    setSelectedId((current) => (current === targetSessionId ? null : current));
     try {
       const response = await fetch("./sessions/stop", {
         method: "POST",
@@ -1157,7 +1161,6 @@ function App() {
         delete next[targetSessionId];
         return next;
       });
-      setSelectedId((current) => (current === targetSessionId ? null : current));
       setWorkspacesRefresh((current) => current + 1);
       void refresh();
     } catch {
@@ -1170,6 +1173,18 @@ function App() {
     workspace: Workspace,
     target: WorkspaceSession
   ): Promise<string | null> => {
+    // Optimistic switch: target id/name are already known, so move to the
+    // resumed session now and run stop+start in the background instead of
+    // stranding the user on the empty session across both round trips.
+    beginOptimisticSession(target.sessionId, workspace, target.name);
+    const cancelOptimistic = () => {
+      setStartingSessions((current) => {
+        if (!(target.sessionId in current)) return current;
+        const next = { ...current };
+        delete next[target.sessionId];
+        return next;
+      });
+    };
     try {
       const stopRes = await fetch("./sessions/stop", {
         method: "POST",
@@ -1177,6 +1192,7 @@ function App() {
         body: JSON.stringify({ sessionId: currentSessionId })
       });
       if (!stopRes.ok && stopRes.status !== 404) {
+        cancelOptimistic();
         return await readCallFailure(stopRes, "no se pudo cerrar la sesión vacía");
       }
       setStartingSessions((current) => {
@@ -1191,16 +1207,21 @@ function App() {
         body: JSON.stringify({ workspaceId: workspace.id, resumeSessionId: target.sessionId })
       });
       if (!startRes.ok) {
+        cancelOptimistic();
         return await readCallFailure(startRes, "no se pudo retomar la sesión");
       }
       const result = (await startRes.json().catch(() => null)) as Partial<StartSessionResult> | null;
       if (!result || typeof result.sessionId !== "string" || result.sessionId === "") {
+        cancelOptimistic();
         return describeCallFailure(500, "respuesta inesperada al retomar la sesión");
       }
-      beginOptimisticSession(result.sessionId, workspace, target.name);
+      if (result.sessionId !== target.sessionId) {
+        beginOptimisticSession(result.sessionId, workspace, target.name);
+      }
       setWorkspacesRefresh((current) => current + 1);
       return null;
     } catch {
+      cancelOptimistic();
       return "sin conexión — no se pudo retomar la sesión";
     }
   };
