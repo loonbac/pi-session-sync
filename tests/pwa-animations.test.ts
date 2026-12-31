@@ -88,3 +88,15 @@ test("container entrance animations release transform/filter (fill-mode backward
     "anim-view-enter usa backwards para liberar el containing block de fixed tras la entrada"
   );
 });
+
+test("chat.tsx restores a seen session instantly from cache instead of reloading from zero", () => {
+  const chat = source("chat.tsx");
+  assert.match(chat, /const sessionViewCache = new Map/, "per-session view cache");
+  assert.match(chat, /readSessionView\(sessionId\)/, "mount reads the cached view");
+  assert.match(
+    chat,
+    /setInitialLoading\(false\)[\s\S]{0,300}void load\(false\)/,
+    "cached return skips the skeleton and fetches only the tail since the cursor"
+  );
+  assert.match(chat, /writeSessionView\(sessionId, \{/, "the rendered view is persisted per session");
+});
