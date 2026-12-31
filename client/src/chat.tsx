@@ -13,6 +13,47 @@ import SubagentResultCard, { parseSubagentResultNote } from "./components/Subage
 import { buildToolCodeBlock } from "./lib/code-diff";
 import TodoTasks, { parseTodoStatus, type TodoTask } from "./components/TodoTasks";
 import ApprovalCard, { type ApprovalQuestion } from "./components/primitives/ApprovalCard";
+
+/**
+ * Per-session view cache: switching sessions remounts ChatView
+ * (key={sessionId}), which used to wipe entries/scroll/draft and refetch
+ * the whole thread from zero behind a skeleton. The last rendered view
+ * of each session is restored instantly on return; the poll then fetches
+ * only the tail since the cached cursor, asynchronously.
+ */
+interface SessionViewCache {
+  entries: ChatEntry[];
+  todos: TodoTask[];
+  echoes: LocalEcho[];
+  partialEntry: ChatEntry | null;
+  cursor: string | undefined;
+  draft: string;
+  scrollTop: number;
+  pinned: boolean;
+}
+
+const sessionViewCache = new Map<string, SessionViewCache>();
+const SESSION_VIEW_CACHE_LIMIT = 20;
+
+function readSessionView(sessionId: string): SessionViewCache | undefined {
+  const hit = sessionViewCache.get(sessionId);
+  if (hit) {
+    // Refresh recency so the limit evicts the least recently viewed session.
+    sessionViewCache.delete(sessionId);
+    sessionViewCache.set(sessionId, hit);
+  }
+  return hit;
+}
+
+function writeSessionView(sessionId: string, view: SessionViewCache): void {
+  sessionViewCache.delete(sessionId);
+  sessionViewCache.set(sessionId, view);
+  while (sessionViewCache.size > SESSION_VIEW_CACHE_LIMIT) {
+    const oldest = sessionViewCache.keys().next().value;
+    if (oldest === undefined) break;
+    sessionViewCache.delete(oldest);
+  }
+}
 import ApprovalConfirm, { canRespondToConfirm, type ApprovalConfirmState } from "./components/primitives/ApprovalConfirm";
 import GlideMenu from "./components/primitives/GlideMenu";
 import InlineAlert from "./components/primitives/InlineAlert";
@@ -284,16 +325,17 @@ export default function ChatView({
   openSessionIds?: readonly string[];
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
 }) {
-  const [entries, setEntries] = useState<ChatEntry[]>([]);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [todos, setTodos] = useState<TodoTask[]>([]);
-  const [echoes, setEchoes] = useState<LocalEcho[]>([]);
-  const [partialEntry, setPartialEntry] = useState<ChatEntry | null>(null);
+  const restoredView = useRef(readSessionView(sessionId)).current;
+  const [entries, setEntries] = useState<ChatEntry[]>(() => restoredView?.entries ?? []);
+  const [initialLoading, setInitialLoading] = useState(() => restoredView === undefined);
+  const [todos, setTodos] = useState<TodoTask[]>(() => restoredView?.todos ?? []);
+  const [echoes, setEchoes] = useState<LocalEcho[]>(() => restoredView?.echoes ?? []);
+  const [partialEntry, setPartialEntry] = useState<ChatEntry | null>(() => restoredView?.partialEntry ?? null);
   const [isDocVisible, setIsDocVisible] = useState(() =>
     typeof document !== "undefined" ? document.visibilityState !== "hidden" : true
   );
   const [error, setError] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => restoredView?.draft ?? "");
   const [pendingImage, setPendingImage] = useState<{ preview: string; mediaType: string; data: string } | null>(null);
   const [sendState, setSendState] = useState<
     | { kind: "idle" }
@@ -368,7 +410,7 @@ export default function ChatView({
     () => (typeof window === "undefined" ? null : pickSpeechRecognition(window)),
     []
   );
-  const cursor = useRef<string | undefined>(undefined);
+  const cursor = useRef<string | undefined>(restoredView?.cursor);
   const msgsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
@@ -512,15 +554,63 @@ export default function ChatView({
   };
 
   useEffect(() => {
+    const cached = readSessionView(sessionId);
+    if (cached) {
+      // Returning to an already-seen session: restore instantly and fetch
+      // only the tail since the cached cursor, in the background. No
+      // skeleton, no full reload — pending approvals stay answerable.
+      setEntries(cached.entries);
+      setTodos(cached.todos);
+      setEchoes(cached.echoes);
+      setPartialEntry(cached.partialEntry);
+      setDraft(cached.draft);
+      setInitialLoading(false);
+      setError("");
+      cursor.current = cached.cursor;
+      void load(false);
+      return;
+    }
     setEntries([]);
     setInitialLoading(true);
     setTodos([]);
     setEchoes([]);
     setPartialEntry(null);
+    setDraft("");
     setError("");
     cursor.current = undefined;
     void load(true);
   }, [sessionId, token, load]);
+
+  // Persist this session's rendered view so switching away and back is
+  // instant (see SessionViewCache). Scroll position is patched into the
+  // cached entry by the scroll listener below and preserved across writes.
+  useEffect(() => {
+    writeSessionView(sessionId, {
+      entries,
+      todos,
+      echoes,
+      partialEntry,
+      cursor: cursor.current,
+      draft,
+      scrollTop: sessionViewCache.get(sessionId)?.scrollTop ?? 0,
+      pinned: pinnedRef.current
+    });
+  }, [sessionId, entries, todos, echoes, partialEntry, draft]);
+
+  useEffect(() => {
+    const el = msgsRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      pinnedRef.current = isPinnedToBottom(el);
+      const cached = sessionViewCache.get(sessionId);
+      if (cached) {
+        cached.scrollTop = el.scrollTop;
+        cached.pinned = pinnedRef.current;
+      }
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [sessionId]);
 
   useEffect(() => {
     if (reachable === false) return;
@@ -563,8 +653,14 @@ export default function ChatView({
 
     if (!initialScrollDone.current) {
       if (entries.length > 0) {
-        el.scrollTop = el.scrollHeight;
-        pinnedRef.current = true;
+        const cached = readSessionView(sessionId);
+        if (cached && cached.scrollTop > 0) {
+          el.scrollTop = cached.scrollTop;
+          pinnedRef.current = cached.pinned;
+        } else {
+          el.scrollTop = el.scrollHeight;
+          pinnedRef.current = true;
+        }
         initialScrollDone.current = true;
         requestAnimationFrame(() => {
           if (el && pinnedRef.current) {
