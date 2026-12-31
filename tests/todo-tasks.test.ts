@@ -42,3 +42,12 @@ test("TodoTasks starts collapsed on mobile with capped scroll height and stays o
     "desktop sidebar TodoTasks keeps default open state"
   );
 });
+
+test("desktop sidebar space is reserved while the thread loads so the column does not recenter", () => {
+  const chatSource = readFileSync(join(repoRoot, "client", "src", "chat.tsx"), "utf8");
+  assert.match(
+    chatSource,
+    /initialLoading && renderedEntries\.length === 0 && !isStarting[\s\S]{0,400}w-80[^>]*aria-hidden="true"/,
+    "a skeleton aside holds the 320px sidebar slot during the initial load"
+  );
+});
