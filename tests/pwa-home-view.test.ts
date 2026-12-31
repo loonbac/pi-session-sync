@@ -16,8 +16,11 @@ test("HomeView: agente libre + notificaciones, arranca con POST ./home-agent/sta
   const src = source("components/HomeView.tsx");
   assert.match(src, /Agente libre/, "tarjeta del agente sin workspace");
   assert.match(src, /Notificaciones/, "sección de notificaciones");
-  assert.match(src, /Hablar con el agente/, "cta principal");
+  assert.match(src, /¿Por dónde empezamos\?/, "saludo hero centrado");
+  assert.match(src, /Preguntarle al agente/, "composer píldora central");
+  assert.match(src, /Continuar conversación/, "chip para seguir la conversación viva");
   assert.match(src, /fetch\(\s*["']\.\/home-agent\/start["']/, "arranca la sesión del agente");
+  assert.match(src, /fetch\(\s*["']\.\/send["']/, "envía el primer mensaje al agente");
   assert.match(src, /authHeaders\(token\)/, "usa el token del dispositivo");
   assert.match(src, /onOpenSession/, "abre la sesión devuelta");
 });
