@@ -23,6 +23,7 @@ export interface HomeNotification {
 export interface HomeAgentInfo {
   sessionId: string | null;
   live: boolean;
+  conversations?: Array<{ sessionId: string; live: boolean }>;
 }
 
 export interface HomeConversation {

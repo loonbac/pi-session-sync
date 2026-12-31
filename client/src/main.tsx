@@ -664,10 +664,24 @@ function App() {
     try {
       const response = await fetch("./home-agent", { headers: authHeaders(token) });
       if (!response.ok) return;
-      const data = (await response.json()) as { sessionId?: unknown; live?: unknown };
-      if (typeof data.sessionId === "string") {
-        setHomeAgent({ sessionId: data.sessionId, live: data.live === true });
-      }
+      const data = (await response.json()) as { sessionId?: unknown; live?: unknown; conversations?: unknown };
+      const conversations = Array.isArray(data.conversations)
+        ? data.conversations.flatMap((entry) =>
+            entry && typeof entry === "object" && typeof (entry as { sessionId?: unknown }).sessionId === "string"
+              ? [
+                  {
+                    sessionId: (entry as { sessionId: string }).sessionId,
+                    live: (entry as { live?: unknown }).live === true
+                  }
+                ]
+              : []
+          )
+        : [];
+      setHomeAgent({
+        sessionId: typeof data.sessionId === "string" ? data.sessionId : null,
+        live: data.live === true,
+        conversations
+      });
     } catch {
       // Sin estado legible, Inicio simplemente no anuncia al agente todavía.
     }
@@ -1388,17 +1402,12 @@ function App() {
     groupByProject(unmatchedSessions.filter((session) => session.sessionId !== homeAgent.sessionId))
   );
   const hasAnySessions = allSessions.some((session) => session.sessionId !== homeAgent.sessionId);
-  // Conversaciones anteriores en Inicio: solo sesiones sin atar a ningún
-  // workspace (cwd fuera de todo workspace registrado) y no subagentes.
+  // Conversaciones anteriores en Inicio: solo conversaciones del agente
+  // libre (ids persistidos por el daemon), nunca sesiones publicadas desde
+  // otro host aunque su cwd no caiga en ningún workspace.
+  const homeConversationIds = new Set((homeAgent.conversations ?? []).map((c) => c.sessionId));
   const homeConversations = [...allSessions]
-    .filter((session) => !session.isSubagent)
-    .filter(
-      (session) =>
-        !workspaces.some((workspace) => {
-          const root = workspace.path.endsWith("/") ? workspace.path.slice(0, -1) : workspace.path;
-          return session.cwd === root || session.cwd.startsWith(`${root}/`);
-        })
-    )
+    .filter((session) => homeConversationIds.has(session.sessionId))
     .map((session) => ({
       sessionId: session.sessionId,
       name: sessionLabel(session),
