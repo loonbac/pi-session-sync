@@ -1,0 +1,7 @@
+[Unit]
+Description=SEO routine diaria alterna de la landing de KoroSoft (agente 24/7)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Proyectos/korosoft-landing
+ExecStart=%h/.local/bin/seo-routine-run
