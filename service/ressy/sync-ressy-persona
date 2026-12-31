@@ -2,8 +2,9 @@
 // Idempotent sync for the hybrid `Ressy` persona on vps-hostbrr.
 // Extracts verbatim GENTLEMAN_PERSONA_PROMPT and NEUTRAL_PERSONA_PROMPT from
 // installed `gentle-pi`, combines them with ~/.pi/agent/personas/ressy.overlay.md,
-// writes ~/.pi/agent/personas/ressy.md, and ensures ~/.pi/agent/APPEND_SYSTEM.md
-// symlinks to it.
+// writes ~/.pi/agent/personas/ressy.md and the same content as a REGULAR FILE
+// at ~/.pi/agent/APPEND_SYSTEM.md (gentle-ai sync manages prompt blocks there
+// and rejects symlinks; Pi loads the regular file the same way).
 //
 // Usage:
 //   sync-ressy-persona          # sync (idempotent)
@@ -12,7 +13,7 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -100,13 +101,17 @@ function buildExpected() {
 	].join("\n");
 }
 
-function isSymlinkTo(linkPath, targetPath) {
-	try {
-		const st = lstatSync(linkPath);
-		return st.isSymbolicLink() && readlinkSync(linkPath) === targetPath;
-	} catch {
-		return false;
+function appendState() {
+	let st;
+	try { st = lstatSync(APPEND_SYSTEM_PATH); } catch { return { kind: "missing", content: null }; }
+	if (st.isSymbolicLink()) {
+		let target = null;
+		try { target = readlinkSync(APPEND_SYSTEM_PATH); } catch {}
+		return { kind: target === OUTPUT_PATH ? "symlink-ours" : "symlink-other", content: null };
 	}
+	if (!st.isFile()) return { kind: "other", content: null };
+	try { return { kind: "regular", content: readFileSync(APPEND_SYSTEM_PATH, "utf8") }; }
+	catch { return { kind: "other", content: null }; }
 }
 
 function writeAtomic(filePath, content) {
@@ -156,7 +161,8 @@ function main() {
 	const expected = buildExpected();
 	const current = existsSync(OUTPUT_PATH) ? readFileSync(OUTPUT_PATH, "utf8") : "";
 	const contentMatches = current === expected;
-	const symlinkMatches = isSymlinkTo(APPEND_SYSTEM_PATH, OUTPUT_PATH);
+	const append = appendState();
+	const appendMatches = append.kind === "regular" && append.content === expected;
 	const baseMode = checkPersonaJson();
 
 	if (checkOnly) {
@@ -164,14 +170,20 @@ function main() {
 			console.error(`DRIFT: ${OUTPUT_PATH} differs from upstream gentle-pi + overlay.`);
 			printDiff(current, expected);
 		}
-		if (!symlinkMatches) {
-			console.error(`DRIFT: ${APPEND_SYSTEM_PATH} is not symlinked to ${OUTPUT_PATH}.`);
+		if (!appendMatches) {
+			if (append.kind === "symlink-ours" || append.kind === "symlink-other") {
+				console.error(`DRIFT: ${APPEND_SYSTEM_PATH} is a symlink (gentle-ai sync rejects symlinks); re-run without --check to write the regular copy.`);
+			} else if (append.kind === "regular") {
+				console.error(`DRIFT: ${APPEND_SYSTEM_PATH} content differs from the compiled persona.`);
+			} else {
+				console.error(`DRIFT: ${APPEND_SYSTEM_PATH} is ${append.kind}, expected a regular file with the compiled persona.`);
+			}
 		}
 		if (baseMode !== "neutral") {
 			console.error(`WARN: ${PERSONA_JSON_PATH} mode is "${baseMode}" (recommended: "neutral").`);
 		}
-		if (contentMatches && symlinkMatches && baseMode === "neutral") {
-			console.log(`OK: Ressy persona is in sync (${OUTPUT_PATH} <- ${APPEND_SYSTEM_PATH}, base=${baseMode}).`);
+		if (contentMatches && appendMatches && baseMode === "neutral") {
+			console.log(`OK: Ressy persona is in sync (${APPEND_SYSTEM_PATH} regular copy == ${OUTPUT_PATH}, base=${baseMode}).`);
 			process.exit(0);
 		}
 		process.exit(1);
@@ -183,21 +195,25 @@ function main() {
 		changed = true;
 		console.log(`UPDATED: ${OUTPUT_PATH}`);
 	}
-	if (!symlinkMatches) {
-		let existing = null;
-		try { existing = lstatSync(APPEND_SYSTEM_PATH); } catch { existing = null; }
-		if (existing && !existing.isSymbolicLink()) {
-			throw new Error(
-				`Refusing to replace existing non-symlink ${APPEND_SYSTEM_PATH} (possible user-authored content). ` +
-				`Move it aside first, e.g. mv ${APPEND_SYSTEM_PATH} ${APPEND_SYSTEM_PATH}.bak, then re-run.`
-			);
-		}
-		if (existing) {
-			unlinkSync(APPEND_SYSTEM_PATH);
-		}
-		symlinkSync(OUTPUT_PATH, APPEND_SYSTEM_PATH);
+	if (append.kind === "symlink-other" || append.kind === "other") {
+		throw new Error(
+			`Refusing to replace ${APPEND_SYSTEM_PATH} (${append.kind}; possible user-authored content). ` +
+			`Move it aside first, e.g. mv ${APPEND_SYSTEM_PATH} ${APPEND_SYSTEM_PATH}.bak, then re-run.`
+		);
+	}
+	if (append.kind === "regular" && append.content !== expected && !append.content.includes("<!-- Persona: Ressy (ressy) | upstream:")) {
+		throw new Error(
+			`Refusing to replace existing regular ${APPEND_SYSTEM_PATH} without this sync's generated header (possible user-authored content). ` +
+			`Move it aside first, e.g. mv ${APPEND_SYSTEM_PATH} ${APPEND_SYSTEM_PATH}.bak, then re-run.`
+		);
+	}
+	if (!appendMatches) {
+		// Regular copy (also replaces our old symlink atomically via rename).
+		// This file is owned by this sync: after any gentle-ai sync edits it,
+		// re-run sync-ressy-persona to recompile from upstream + overlay.
+		writeAtomic(APPEND_SYSTEM_PATH, expected);
 		changed = true;
-		console.log(`LINKED: ${APPEND_SYSTEM_PATH} -> ${OUTPUT_PATH}`);
+		console.log(`WROTE: ${APPEND_SYSTEM_PATH} (regular copy)`);
 	}
 	if (!changed) {
 		console.log(`OK: Ressy persona already up to date (${OUTPUT_PATH}).`);
