@@ -178,6 +178,37 @@ describe("createPluginUpdater", () => {
     updater.dispose();
   });
 
+  it("surfaces a named reopen failure in the error state when a reopen start rejects", async () => {
+    const manager = createFakeSessionManager([
+      { sessionId: "s-1", workspaceId: "ws-1", path: "/repo/a", startedAt: 100 },
+      { sessionId: "s-2", workspaceId: "ws-2", path: "/repo/b", startedAt: 200 }
+    ]);
+    const originalStart = manager.start;
+    manager.start = async (input) => {
+      if (input.resumeSessionId === "s-2") {
+        throw new Error("session manager: spawn_failed (exited (1): broken plugin)");
+      }
+      return originalStart(input);
+    };
+
+    const updater = createPluginUpdater({
+      sessionManager: manager,
+      checkForUpdates: async () => SAMPLE_UPDATES,
+      installUpdates: async () => {}
+    });
+
+    await updater.checkNow();
+    const result = await updater.applyUpdates();
+    assert.equal(result.kind, "error");
+    assert.match(result.error, /no se pudieron reabrir sesiones: s-2/);
+    assert.equal(updater.isUpdating(), false);
+    assert.deepEqual(
+      manager.list().map((s) => s.sessionId),
+      ["s-1"]
+    );
+    updater.dispose();
+  });
+
   it("reopens sessions and surfaces error when stopAll fails, instead of sticking in updating", async () => {
     const manager = createFakeSessionManager([
       { sessionId: "s-1", workspaceId: "ws-1", path: "/repo/a", startedAt: 100 }

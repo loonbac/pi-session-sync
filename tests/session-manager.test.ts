@@ -20,7 +20,7 @@ function writeFakePi(dir: string, name = "fake-pi.mjs", behavior = "stay"): stri
     script,
     `#!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-appendFileSync(process.env.FAKE_PI_LOG ?? "", JSON.stringify({
+appendFileSync(process.env.FAKE_PI_LOG || "/dev/null", JSON.stringify({
   argv: process.argv.slice(2),
   cwd: process.cwd(),
   token: process.env.PI_SYNC_TOKEN ?? null
@@ -39,7 +39,7 @@ class FakeChild extends EventEmitter {
   signals: string[] = [];
   exitCode: number | null = null;
   signalCode: string | null = null;
-  stderr: Buffer | null = null;
+  stderr: EventEmitter = new EventEmitter();
   stdin = { end: () => { this.stdinEnded = true; } };
   kill(signal: NodeJS.Signals = "SIGTERM"): boolean {
     this.signals.push(signal);
@@ -146,7 +146,7 @@ test("session-manager: a child that exits on its own frees the workspace", async
   const piBin = writeFakePi(dir, "fake-pi-exit.mjs", "exit");
   const workspace = join(dir, "workspace");
   mkdirSync(workspace);
-  const manager = createSessionManager({ piBin, baseEnv: process.env, killTimeoutMs: 500 });
+  const manager = createSessionManager({ piBin, baseEnv: process.env, killTimeoutMs: 500, startupGraceMs: 10 });
   try {
     await manager.start({ workspaceId: "ws-5", path: workspace });
     await delay(400); // the stub exits by itself after ~50ms
@@ -167,6 +167,7 @@ test("session-manager: stop closes stdin immediately and SIGTERMs after the grac
     piBin: "pi",
     baseEnv: {},
     killTimeoutMs: 80,
+    startupGraceMs: 1,
     spawn: ((bin: string, args: string[], options: unknown) => {
       spawnCalls.push({ bin, args, options });
       return child as unknown as ChildProcess;
@@ -210,6 +211,7 @@ test("session-manager: resume spawn also carries GENTLE_SHELL_INTERACTIVE_HOST=1
     piBin: "pi",
     baseEnv,
     killTimeoutMs: 80,
+    startupGraceMs: 1,
     spawn: ((_bin: string, args: string[], options: { env?: Record<string, string> }) => {
       calls.push({ args, env: options.env });
       return child as unknown as ChildProcess;
@@ -223,6 +225,55 @@ test("session-manager: resume spawn also carries GENTLE_SHELL_INTERACTIVE_HOST=1
     assert.equal(calls[0]?.env?.PI_SYNC_TOKEN, "tok");
     assert.equal(Object.hasOwn(baseEnv, "GENTLE_SHELL_INTERACTIVE_HOST"), false);
     assert.notEqual(calls[0]?.env, baseEnv);
+  } finally {
+    await manager.stopAll();
+  }
+});
+
+test("session-manager: a child that exits inside the startup grace rejects start as spawn_failed with stderr tail and is not listed", async () => {
+  const child = new FakeChild();
+  const manager = createSessionManager({
+    piBin: "pi",
+    baseEnv: {},
+    startupGraceMs: 100,
+    spawn: (() => child as unknown as ChildProcess) as typeof nodeSpawn
+  });
+  try {
+    const starting = manager.start({ workspaceId: "ws-early-exit", path: "/tmp/whatever", resumeSessionId: "s-doomed" });
+    await delay(10);
+    child.stderr.emit("data", Buffer.from("boom: plugin load failed"));
+    child.emit("exit", 1, null);
+    await assert.rejects(
+      () => starting,
+      (error: unknown) =>
+        error instanceof SessionManagerError &&
+        error.code === "spawn_failed" &&
+        /exited \(1\)/.test(error.message) &&
+        error.message.includes("plugin load failed")
+    );
+    assert.equal(manager.list().length, 0, "un hijo que muere al arrancar no queda listado");
+  } finally {
+    await manager.stopAll();
+  }
+});
+
+test("session-manager: a child that survives the startup grace resolves and stays listed", async () => {
+  const child = new FakeChild();
+  const manager = createSessionManager({
+    piBin: "pi",
+    baseEnv: {},
+    killTimeoutMs: 80,
+    startupGraceMs: 10,
+    spawn: (() => child as unknown as ChildProcess) as typeof nodeSpawn
+  });
+  try {
+    const started = await manager.start({ workspaceId: "ws-survives", path: "/tmp/whatever" });
+    assert.equal(started.mode, "new");
+    assert.deepEqual(
+      manager.list().map((s) => s.sessionId),
+      [started.sessionId]
+    );
+    await manager.stop(started.sessionId);
   } finally {
     await manager.stopAll();
   }

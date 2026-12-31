@@ -37,6 +37,8 @@ export interface SessionManagerOptions {
   spawn?: SpawnFunction;
   /** Plazo entre cerrar stdin y SIGTERM en `stop`. Por defecto 10 s. */
   killTimeoutMs?: number;
+  /** Ventana de arranque en la que el hijo debe seguir vivo para contar como iniciado. Por defecto 500 ms. */
+  startupGraceMs?: number;
 }
 
 export interface SessionManager {
@@ -55,6 +57,7 @@ interface ManagedEntry {
 }
 
 const DEFAULT_KILL_TIMEOUT_MS = 10_000;
+const DEFAULT_STARTUP_GRACE_MS = 500;
 const STDERR_TAIL_CHARS = 8_192;
 
 /**
@@ -71,6 +74,7 @@ const STDERR_TAIL_CHARS = 8_192;
 export function createSessionManager(options: SessionManagerOptions): SessionManager {
   const spawn = options.spawn ?? defaultSpawn;
   const killTimeoutMs = options.killTimeoutMs ?? DEFAULT_KILL_TIMEOUT_MS;
+  const startupGraceMs = options.startupGraceMs ?? DEFAULT_STARTUP_GRACE_MS;
   const live = new Map<string, ManagedEntry>();
 
   async function start(input: { workspaceId: string; path: string; resumeSessionId?: string }): Promise<SpawnedSession> {
@@ -117,6 +121,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const forget = (): void => {
       live.delete(sessionId);
     };
+    let rejectFailure!: (error: SessionManagerError) => void;
+    const failure = new Promise<never>((_, reject) => {
+      rejectFailure = reject;
+    });
+    failure.catch(() => undefined);
+    const failSpawn = (detail: string): void => {
+      forget();
+      rejectFailure(new SessionManagerError("spawn_failed", detail));
+    };
+    child.once("error", (error: Error) => {
+      failSpawn(error.message);
+    });
     child.on("exit", (code, signal) => {
       forget();
       const abnormal = (typeof code === "number" && code !== 0) || (signal !== null && signal !== "SIGTERM");
@@ -124,20 +140,24 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         // Diagnóstico acotado: lo último que el hijo dijo por stderr.
         console.error(`[pi-session-sync] managed session ${sessionId} in ${input.path} exited (${signal ?? code}):\n${stderrTail}`);
       }
+      failSpawn(`exited (${signal ?? code})${stderrTail ? `: ${stderrTail}` : ""}`);
     });
     live.set(sessionId, entry);
 
     // Un binario ausente no lanza: llega como evento "error" del hijo en los
     // próximos ticks. Se espera un tick para surfacearlo como spawn_failed;
     // después de ese tick el rechazo queda sin destinatario y se silencia.
-    const failure = new Promise<never>((_, reject) => {
-      child.once("error", (error: Error) => {
-        forget();
-        reject(new SessionManagerError("spawn_failed", error.message));
-      });
-    });
-    failure.catch(() => undefined);
     await Promise.race([new Promise<void>((resolve) => setImmediate(resolve)), failure]);
+
+    // Un hijo que muere durante el arranque (p. ej. un plugin roto) no puede
+    // contar como sesión reabierta: se exige que siga vivo tras la gracia.
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, startupGraceMs);
+        timer.unref?.();
+      }),
+      failure
+    ]);
 
     return { sessionId, workspaceId: input.workspaceId, mode: resume ? "resume" : "new" };
   }
