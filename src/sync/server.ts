@@ -381,8 +381,8 @@ function nameFromChunk(raw: string): string | null {
   return name;
 }
 
-/** Lee hasta `maxBytes` del final del archivo. */
-function readTailChunk(filePath: string, size: number, maxBytes: number): string | null {
+/** Lee el rango [from, to) del archivo. */
+function readRange(filePath: string, from: number, to: number): string | null {
   let fd: number;
   try {
     fd = openSync(filePath, "r");
@@ -390,10 +390,15 @@ function readTailChunk(filePath: string, size: number, maxBytes: number): string
     return null;
   }
   try {
-    const start = Math.max(0, size - maxBytes);
-    const buffer = Buffer.alloc(Math.min(maxBytes, size));
-    const read = readSync(fd, buffer, 0, buffer.length, start);
-    return buffer.toString("utf8", 0, read);
+    const len = to - from;
+    const buffer = Buffer.alloc(len);
+    let total = 0;
+    while (total < len) {
+      const n = readSync(fd, buffer, total, len - total, from + total);
+      if (n <= 0) break;
+      total += n;
+    }
+    return buffer.toString("utf8", 0, total);
   } catch {
     return null;
   } finally {
@@ -401,22 +406,36 @@ function readTailChunk(filePath: string, size: number, maxBytes: number): string
   }
 }
 
+// Índice incremental de nombres: los transcripts son append-only, así que
+// tras el primer escaneo completo solo se leen las líneas nuevas desde el
+// último offset consumido (líneas completas; la última parcial se re-lee).
+// Exacto como el escaneo total, sin re-leer en cada request.
+const MAX_NAME_INDEX = 1024;
+const nameIndex = new Map<string, { offset: number; name: string | null }>();
+
+function scanCompleteLines(raw: string, baseOffset: number): { name: string | null; nextOffset: number } {
+  const lastNl = raw.lastIndexOf("\n");
+  if (lastNl < 0) return { name: null, nextOffset: baseOffset };
+  return { name: nameFromChunk(raw.slice(0, lastNl + 1)), nextOffset: baseOffset + lastNl + 1 };
+}
+
 function transcriptSessionName(filePath: string, mtimeMs: number, size: number): string | null {
   const cached = headNameCache.get(filePath);
   if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.name;
-  // Fast path: el título GPT se escribe temprano (cabeza) y un renombre manual
-  // se APPEND-ea al final (cola). Si ninguno trae nombre, se escanea completo.
-  // Borde aceptado: título solo en el medio (>1MB y fuera de la cola) con un
-  // título viejo en la cabeza puede quedar viejo hasta que el archivo cambie.
-  const HEAD_BYTES = 1024 * 1024;
-  const TAIL_BYTES = 256 * 1024;
+  const indexed = nameIndex.get(filePath);
   let name: string | null = null;
-  if (size > HEAD_BYTES + TAIL_BYTES) {
-    const headRaw = readHeadChunk(filePath, HEAD_BYTES);
-    const tailRaw = readTailChunk(filePath, size, TAIL_BYTES);
-    name = (tailRaw !== null ? nameFromChunk(tailRaw) : null) ?? (headRaw !== null ? nameFromChunk(headRaw) : null);
+  let offset = 0;
+  let scanned = false;
+  if (indexed && size >= indexed.offset && size - indexed.offset <= 64 * 1024 * 1024) {
+    const raw = readRange(filePath, indexed.offset, size);
+    if (raw !== null) {
+      const delta = scanCompleteLines(raw, indexed.offset);
+      name = delta.name ?? indexed.name;
+      offset = delta.nextOffset;
+      scanned = true;
+    }
   }
-  if (name === null) {
+  if (!scanned) {
     let raw: string;
     try {
       raw = readFileSync(filePath, "utf8");
@@ -424,7 +443,15 @@ function transcriptSessionName(filePath: string, mtimeMs: number, size: number):
       cacheHeadMeta(headNameCache, filePath, { mtimeMs, size, name: null });
       return null;
     }
-    name = nameFromChunk(raw);
+    const full = scanCompleteLines(raw, 0);
+    name = full.name;
+    offset = full.nextOffset;
+  }
+  nameIndex.set(filePath, { offset, name });
+  while (nameIndex.size > MAX_NAME_INDEX) {
+    const oldest = nameIndex.keys().next().value;
+    if (oldest === undefined) break;
+    nameIndex.delete(oldest);
   }
   cacheHeadMeta(headNameCache, filePath, { mtimeMs, size, name });
   return name;
