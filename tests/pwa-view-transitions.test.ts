@@ -138,4 +138,8 @@ test("workspace grip handle drags to reorder without triggering hold-to-delete",
   assert.ok(workspaces.includes('fetch("./workspaces/reorder"'), "el nuevo orden se persiste en el daemon");
   assert.ok(workspaces.includes("cursor-grab"), "el grip anuncia arrastre");
   assert.ok(workspaces.indexOf("Reordenar workspace") < workspaces.indexOf("<HoldButton"), "el grip va antes del botón de mantener para borrar");
+  assert.ok(workspaces.includes('viewBox="0 0 10 15"'), "el glyph del grip es chico (el target sigue siendo 44px)");
+  assert.ok(workspaces.includes("finalOrder.splice(target, 0, drag.id)"), "el destino se calcula una sola vez al soltar");
+  assert.ok(!workspaces.includes("next.splice(from, 1)"), "sin reordenar en vivo durante el arrastre (sin saltos)");
+  assert.ok(workspaces.includes("max-w-56"), "carpeta+título centrados en el espacio entre grip y acciones");
 });

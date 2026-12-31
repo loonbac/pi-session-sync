@@ -226,36 +226,36 @@ export default function WorkspacesSection({
   const gripPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
+    // Only the dragged card follows the pointer; siblings stay put until drop
+    // so the offset never desyncs from the card's slot (live reorder + a
+    // translated card made the dragged card jump/duplicate).
     setDragOffsetY(event.clientY - drag.startY);
-    setDragOrder((current) => {
-      if (!current) return current;
-      let target = current.length - 1;
-      for (let index = 0; index < current.length; index++) {
-        const id = current[index]!;
-        if (id === drag.id) continue;
-        const rect = cardRefs.current.get(id)?.getBoundingClientRect();
-        if (rect && event.clientY < rect.top + rect.height / 2) {
-          target = index;
-          break;
-        }
-      }
-      const from = current.indexOf(drag.id);
-      if (from < 0 || from === target) return current;
-      const next = [...current];
-      next.splice(from, 1);
-      next.splice(target, 0, drag.id);
-      return next;
-    });
   };
 
-  const gripPointerEnd = async () => {
+  const gripPointerEnd = async (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     dragRef.current = null;
-    const finalOrder = dragOrder;
     setDraggingId(null);
     setDragOffsetY(0);
     setDragOrder(null);
-    if (!drag || !finalOrder) return;
+    if (!drag) return;
+    const ids = visibleWorkspaces.map((workspace) => workspace.id);
+    const from = ids.indexOf(drag.id);
+    if (from < 0) return;
+    let target = ids.length - 1;
+    for (let index = 0; index < ids.length; index++) {
+      const id = ids[index]!;
+      if (id === drag.id) continue;
+      const rect = cardRefs.current.get(id)?.getBoundingClientRect();
+      if (rect && event.clientY < rect.top + rect.height / 2) {
+        target = index;
+        break;
+      }
+    }
+    const finalOrder = [...ids];
+    finalOrder.splice(from, 1);
+    finalOrder.splice(target, 0, drag.id);
+    if (finalOrder.every((id, index) => id === ids[index])) return;
     try {
       const response = await fetch("./workspaces/reorder", {
         method: "POST",
@@ -342,20 +342,22 @@ export default function WorkspacesSection({
                   disabled={query.trim() !== ""}
                   onPointerDown={(event) => gripPointerDown(event, workspace.id)}
                   onPointerMove={gripPointerMove}
-                  onPointerUp={() => void gripPointerEnd()}
-                  onPointerCancel={() => void gripPointerEnd()}
+                  onPointerUp={(event) => void gripPointerEnd(event)}
+                  onPointerCancel={(event) => void gripPointerEnd(event)}
                   className="btn-spring flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink active:cursor-grabbing disabled:opacity-40"
                 >
-                  <svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true">
-                    <circle cx="3" cy="3" r="1.5" />
-                    <circle cx="9" cy="3" r="1.5" />
-                    <circle cx="3" cy="9" r="1.5" />
-                    <circle cx="9" cy="9" r="1.5" />
-                    <circle cx="3" cy="15" r="1.5" />
-                    <circle cx="9" cy="15" r="1.5" />
+                  <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" aria-hidden="true">
+                    <circle cx="2.5" cy="2.5" r="1.2" />
+                    <circle cx="7.5" cy="2.5" r="1.2" />
+                    <circle cx="2.5" cy="7.5" r="1.2" />
+                    <circle cx="7.5" cy="7.5" r="1.2" />
+                    <circle cx="2.5" cy="12.5" r="1.2" />
+                    <circle cx="7.5" cy="12.5" r="1.2" />
                   </svg>
                 </button>
+                <div className="flex min-w-0 flex-1 justify-center">
                 <HoldButton
+                  className="w-full max-w-56"
                   leading={
                     <span className="roam-lead shrink-0" aria-hidden="true">
                       <svg
@@ -383,6 +385,7 @@ export default function WorkspacesSection({
                   aria-label={`Workspace ${workspace.name}`}
                   onConfirm={() => void confirmDelete(workspace)}
                 />
+                </div>
                 <span className="workspace-actions flex shrink-0 items-center gap-1">
                 <button
                   type="button"
