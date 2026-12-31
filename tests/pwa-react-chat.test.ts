@@ -108,6 +108,13 @@ test("mobile chat prevents horizontal scrolling and uses full screen width", () 
   assert.match(scroll, /overflow-x:\s*clip;/, "html y body recortan el desborde horizontal");
 });
 
+test("the composer footer does not clip the slash/at menu above it", () => {
+  const chat = source("chat.tsx");
+  // overflow-x-hidden computaría overflow-y a auto y recortaría el menú absolute bottom-full.
+  assert.doesNotMatch(chat, /shrink-0 overflow-x-hidden bg-canvas/, "el pie no recorta en vertical el menú del composer");
+  assert.match(chat, /shrink-0 overflow-x-clip bg-canvas/, "el pie recorta solo en horizontal (clip no fuerza overflow-y)");
+});
+
 test("the composer always uses the stacked card layout (prompt on top, controls below) on desktop and mobile", () => {
   const chat = source("chat.tsx");
   assert.doesNotMatch(chat, /composerExpanded|composerWrapped/, "el composer no alterna a píldora de una fila");
