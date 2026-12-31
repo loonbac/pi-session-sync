@@ -22,7 +22,6 @@ import QuotaPanel, {
 } from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
 import WorkspacesSection from "./components/WorkspacesSection";
-import PendingInbox from "./components/PendingInbox";
 import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
 import PluginUpdateBanner, {
   readPluginUpdateState,
@@ -995,7 +994,8 @@ function App() {
               at: Date.now(),
               title: event.title,
               body: event.body,
-              sessionId: event.sessionId
+              sessionId: event.sessionId,
+              kind: event.kind
             })),
           ...current
         ].slice(0, 20)
@@ -1415,6 +1415,19 @@ function App() {
     }))
     .sort((a, b) => b.at - a.at)
     .slice(0, 12);
+  const homePendingApprovals = allSessions.flatMap((session) =>
+    session.approvals.map((approval) => ({
+      sessionId: session.sessionId,
+      sessionName: sessionLabel(session),
+      approval: {
+        id: approval.id,
+        kind: approval.kind,
+        summary: approval.summary,
+        message: approval.message,
+        questions: approval.questions
+      }
+    }))
+  );
   const rowsByWorkspace: Record<string, TaskRow[]> = {};
   for (const { workspace, sessions: workspaceSessions } of byWorkspace) {
     if (workspaceSessions.length > 0) {
@@ -1518,16 +1531,6 @@ function App() {
             />
           )}
           <PluginUpdateBanner state={pluginUpdate} onUpdate={() => void handleApplyPluginUpdates()} />
-          <PendingInbox
-            sessions={allSessions.map((session) => ({
-              sessionId: session.sessionId,
-              name: sessionLabel(session),
-              approvals: session.approvals
-            }))}
-            token={token}
-            onOpenSession={setSelectedId}
-            onNotice={(message) => pushToast(message, "error")}
-          />
           <WorkspacesSection
             token={token}
             refreshKey={workspacesRefresh}
@@ -1685,6 +1688,7 @@ function App() {
                     token={token}
                     homeAgent={homeAgent}
                     conversations={homeConversations}
+                    pendingApprovals={homePendingApprovals}
                     notifications={homeNotifications}
                     onOpenSession={setSelectedId}
                     onNotice={(message) => pushToast(message, "error")}

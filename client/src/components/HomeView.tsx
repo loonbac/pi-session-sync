@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "../lib/auth-headers";
+import ApprovalCard, { type ApprovalQuestion } from "./primitives/ApprovalCard";
+import ApprovalConfirm, {
+  canRespondToConfirm,
+  type ApprovalConfirmState
+} from "./primitives/ApprovalConfirm";
 
 /**
  * Inicio: home screen of the PWA, in the shape of a chat landing — centered
@@ -9,7 +14,10 @@ import { authHeaders } from "../lib/auth-headers";
  * the free (workspace-less) agent when needed and posts the first message;
  * the session then opens in the normal ChatView. The free-agent session
  * never appears in the rail workspace panel; it is reachable only here.
- * Notifications live below the composer and render only when there are any.
+ *
+ * Approvals awaiting an answer show as an inline answering queue at the top
+ * of Notificaciones: answer the active one and the next takes its place.
+ * Plain notifications (done/error/plugin/app) list below and swipe away.
  */
 
 export interface HomeNotification {
@@ -18,6 +26,7 @@ export interface HomeNotification {
   title: string;
   body: string;
   sessionId?: string;
+  kind?: string;
 }
 
 export interface HomeAgentInfo {
@@ -33,6 +42,18 @@ export interface HomeConversation {
   at: number;
 }
 
+export interface HomePendingApproval {
+  sessionId: string;
+  sessionName: string;
+  approval: {
+    id: string;
+    kind: string;
+    summary: string;
+    message?: string;
+    questions?: ApprovalQuestion[];
+  };
+}
+
 const conversationDate = new Intl.DateTimeFormat("es", { day: "numeric", month: "short" });
 
 function formatTime(at: number): string {
@@ -45,10 +66,118 @@ function formatTime(at: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
+async function postAnswer(
+  sessionId: string,
+  text: string,
+  token: string
+): Promise<{ ok: boolean }> {
+  try {
+    const response = await fetch("./answer", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders(token) },
+      body: JSON.stringify({ sessionId, text })
+    });
+    return { ok: response.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function formatAnswerText(
+  questions: ApprovalQuestion[],
+  answers: Record<number, number[]>,
+  customAnswers: Record<number, string>
+): string {
+  const lines: string[] = [];
+  questions.forEach((question, index) => {
+    const labels = (answers[index] ?? [])
+      .map((optionIndex) => question.options[optionIndex])
+      .filter(Boolean);
+    const custom = customAnswers?.[index]?.trim();
+    const parts = [...labels, ...(custom ? [custom] : [])];
+    if (parts.length > 0) lines.push(`${question.q}: ${parts.join(", ")}`);
+  });
+  return lines.join("\n");
+}
+
+function QueueConfirmItem({
+  pending,
+  token,
+  onAnswered,
+  onNotice
+}: {
+  pending: HomePendingApproval;
+  token: string;
+  onAnswered: () => void;
+  onNotice: (message: string) => void;
+}) {
+  const [state, setState] = useState<ApprovalConfirmState>({ kind: "idle" });
+
+  useEffect(() => {
+    setState({ kind: "idle" });
+  }, [pending.approval.id]);
+
+  const answer = async (granted: boolean) => {
+    if (!canRespondToConfirm(state)) return;
+    setState({ kind: "sending" });
+    const result = await postAnswer(pending.sessionId, granted ? "Yes" : "No", token);
+    if (!result.ok) {
+      onNotice("no se pudo responder el permiso (esa sesión no tiene canal de control abierto)");
+      setState({ kind: "idle" });
+      return;
+    }
+    onAnswered();
+  };
+
+  return (
+    <ApprovalConfirm
+      title={pending.approval.summary}
+      message={pending.approval.message ?? ""}
+      state={state}
+      onAnswer={(granted) => void answer(granted)}
+    />
+  );
+}
+
+function QueueQuestionItem({
+  pending,
+  token,
+  onAnswered,
+  onNotice
+}: {
+  pending: HomePendingApproval;
+  token: string;
+  onAnswered: () => void;
+  onNotice: (message: string) => void;
+}) {
+  const questions = pending.approval.questions ?? [];
+  return (
+    <ApprovalCard
+      key={pending.approval.id}
+      questions={questions}
+      onSubmitted={(answers, customAnswers) => {
+        const text = formatAnswerText(questions, answers, customAnswers);
+        if (!text) {
+          onNotice("elige una opción o escribe una respuesta para responder");
+          return;
+        }
+        void postAnswer(pending.sessionId, text, token).then((result) => {
+          if (!result.ok) {
+            onNotice("no llegó la respuesta a la sesión — inténtalo de nuevo");
+            return;
+          }
+          onAnswered();
+        });
+      }}
+    />
+  );
+}
+
 export default function HomeView({
   token,
   homeAgent,
   conversations,
+  pendingApprovals,
   notifications,
   onOpenSession,
   onNotice
@@ -56,6 +185,7 @@ export default function HomeView({
   token: string;
   homeAgent: HomeAgentInfo;
   conversations: HomeConversation[];
+  pendingApprovals: HomePendingApproval[];
   notifications: HomeNotification[];
   onOpenSession: (sessionId: string) => void;
   onNotice: (message: string) => void;
@@ -63,6 +193,26 @@ export default function HomeView({
   const [draft, setDraft] = useState("");
   const [starting, setStarting] = useState(false);
   const canSend = draft.trim().length > 0 && !starting;
+
+  const [answeredKeys, setAnsweredKeys] = useState<Set<string>>(new Set());
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null);
+  const dragStartRef = useRef<{ id: string; x: number } | null>(null);
+
+  const approvalKey = (pending: HomePendingApproval) => `${pending.sessionId}:${pending.approval.id}`;
+  const queue = pendingApprovals.filter((pending) => !answeredKeys.has(approvalKey(pending)));
+  const activeApproval = queue[0];
+  const feedNotifications = notifications.filter(
+    (notification) => notification.kind !== "approval" && !dismissedIds.has(notification.id)
+  );
+
+  const markAnswered = (pending: HomePendingApproval) => {
+    setAnsweredKeys((current) => new Set(current).add(approvalKey(pending)));
+  };
+
+  const dismissNotification = (id: string) => {
+    setDismissedIds((current) => new Set(current).add(id));
+  };
 
   // "fresh" starts a brand-new free conversation (the hero composer);
   // "latest" resumes the most recent one (the Continuar chip / history).
@@ -191,41 +341,117 @@ export default function HomeView({
             </ul>
           </section>
         )}
-        {notifications.length > 0 && (
+        {(queue.length > 0 || feedNotifications.length > 0) && (
           <section
             aria-label="Notificaciones"
             className="mt-8 w-full rounded-[12px] border border-line bg-surface p-4 shadow-card"
           >
             <h2 className="text-[15px] font-medium text-ink">Notificaciones</h2>
-            <ul className="mt-1 flex flex-col">
-              {notifications.map((notification) => (
-                <li
-                  key={notification.id}
-                  className="flex items-start justify-between gap-3 border-t border-line py-2.5 first:border-t-0 first:pt-1.5"
-                >
-                  <div className="min-w-0">
-                    <p className="text-[13.5px] font-medium text-ink">{notification.title}</p>
-                    {notification.body !== "" && (
-                      <p className="mt-0.5 truncate text-[12.5px] text-ink-2">{notification.body}</p>
-                    )}
+            {activeApproval && (
+              <div key={approvalKey(activeApproval)} className="anim-panel-enter mt-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="min-w-0 truncate text-[12.5px] font-medium text-ink-2">
+                    {activeApproval.sessionName} necesita tu respuesta
+                  </p>
+                  <span className="shrink-0 text-[12px] tabular-nums text-ink-3">
+                    1 de {queue.length} en espera
+                  </span>
+                </div>
+                {activeApproval.approval.kind === "confirm" ? (
+                  <QueueConfirmItem
+                    pending={activeApproval}
+                    token={token}
+                    onAnswered={() => markAnswered(activeApproval)}
+                    onNotice={onNotice}
+                  />
+                ) : activeApproval.approval.questions && activeApproval.approval.questions.length > 0 ? (
+                  <QueueQuestionItem
+                    pending={activeApproval}
+                    token={token}
+                    onAnswered={() => markAnswered(activeApproval)}
+                    onNotice={onNotice}
+                  />
+                ) : (
+                  <div className="rounded-[8px] border border-line bg-inset px-2.5 py-2 text-[12.5px] text-ink-2">
+                    <span className="block">{activeApproval.approval.summary}</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSession(activeApproval.sessionId)}
+                      className="btn-spring mt-1 rounded-[8px] px-2 py-1 text-[12px] font-medium text-ink-3 hover:bg-hover hover:text-ink"
+                    >
+                      Abrir
+                    </button>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                    <span className="text-[12px] tabular-nums text-ink-3">
-                      {formatTime(notification.at)}
-                    </span>
-                    {notification.sessionId && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenSession(notification.sessionId as string)}
-                        className="btn-spring rounded-[8px] px-2 py-1 text-[12px] font-medium text-ink-3 hover:bg-hover hover:text-ink"
-                      >
-                        Abrir
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                )}
+              </div>
+            )}
+            {feedNotifications.length > 0 && (
+              <ul className={`flex flex-col ${activeApproval ? "mt-3" : "mt-1"}`}>
+                {feedNotifications.map((notification) => (
+                  <li
+                    key={notification.id}
+                    data-notification-id={notification.id}
+                    className="touch-pan-y border-t border-line py-2.5 first:border-t-0 first:pt-1.5"
+                    style={
+                      drag?.id === notification.id
+                        ? { transform: `translateX(${drag.dx}px)`, opacity: drag.dx === 0 ? 1 : 0.6 }
+                        : { transition: "transform 180ms ease, opacity 180ms ease" }
+                    }
+                    onPointerDown={(event) => {
+                      dragStartRef.current = { id: notification.id, x: event.clientX };
+                      setDrag({ id: notification.id, dx: 0 });
+                    }}
+                    onPointerMove={(event) => {
+                      const start = dragStartRef.current;
+                      if (!start || start.id !== notification.id) return;
+                      setDrag({ id: notification.id, dx: event.clientX - start.x });
+                    }}
+                    onPointerUp={() => {
+                      const current = dragStartRef.current;
+                      dragStartRef.current = null;
+                      const dx = current && drag?.id === notification.id ? drag.dx : 0;
+                      setDrag(null);
+                      if (Math.abs(dx) > 72) dismissNotification(notification.id);
+                    }}
+                    onPointerCancel={() => {
+                      dragStartRef.current = null;
+                      setDrag(null);
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-medium text-ink">{notification.title}</p>
+                        {notification.body !== "" && (
+                          <p className="mt-0.5 truncate text-[12.5px] text-ink-2">{notification.body}</p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 pt-0.5">
+                        <span className="text-[12px] tabular-nums text-ink-3">
+                          {formatTime(notification.at)}
+                        </span>
+                        {notification.sessionId && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSession(notification.sessionId as string)}
+                            className="btn-spring rounded-[8px] px-2 py-1 text-[12px] font-medium text-ink-3 hover:bg-hover hover:text-ink"
+                          >
+                            Abrir
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Descartar notificación"
+                          onClick={() => dismissNotification(notification.id)}
+                          className="btn-spring flex size-7 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
       </div>
