@@ -315,10 +315,6 @@ export default function HomeView({
               </button>
             )}
           </div>
-          <p className="mt-4 max-w-[34rem] text-center text-[12.5px] leading-[1.5] text-ink-3">
-            El agente libre no pertenece a ningún workspace: no aparece en el panel lateral y su
-            conversación sigue aquí aunque cambies de proyecto.
-          </p>
         </section>
         {conversations.length > 0 && (
           <section aria-label="Conversaciones anteriores" className="mt-8 w-full">
