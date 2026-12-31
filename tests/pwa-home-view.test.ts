@@ -65,6 +65,17 @@ test("main.tsx: Conversaciones anteriores solo incluye ids persistidos del agent
   assert.match(src, /conversations=\{homeConversations\}/, "la lista llega a HomeView");
 });
 
+test("HomeView: cola de aprobación respondible en Inicio y swipe para descartar avisos", () => {
+  const src = source("components/HomeView.tsx");
+  assert.match(src, /fetch\(\s*["']\.\/answer["']/, "responde desde la propia notificación");
+  assert.match(src, /en espera/, "contador de la cola");
+  assert.match(src, /onPointerDown/, "swipe horizontal para descartar");
+  assert.match(src, /dismissNotification/, "descartar quita el aviso y avanza la cola");
+  assert.match(src, /notification\.kind !== "approval"/, "los avisos de aprobación viven en la cola, no duplicados en el feed");
+  const main = source("main.tsx");
+  assert.match(main, /pendingApprovals=\{homePendingApprovals\}/, "main pasa la cola a HomeView");
+});
+
 test("main.tsx: estado del agente vía GET ./home-agent y feed de notificaciones derivado", () => {
   const src = source("main.tsx");
   assert.match(src, /fetch\("\.\/home-agent"/, "main lee el estado del agente");
