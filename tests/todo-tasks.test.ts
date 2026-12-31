@@ -43,6 +43,19 @@ test("TodoTasks starts collapsed on mobile with capped scroll height and stays o
   );
 });
 
+test("boot skeleton reserves the desktop todo sidebar slot by default", () => {
+  const mainSource = readFileSync(join(repoRoot, "client", "src", "main.tsx"), "utf8");
+  const bootStart = mainSource.indexOf("function BootSkeletonScreen()");
+  const bootEnd = mainSource.indexOf("function App()", bootStart);
+  assert.ok(bootStart >= 0 && bootEnd > bootStart, "BootSkeletonScreen is locatable");
+  const bootSource = mainSource.slice(bootStart, bootEnd);
+  assert.match(
+    bootSource,
+    /<aside[^>]*w-80[^>]*border-l[^>]*md:flex[^>]*aria-hidden="true"/,
+    "boot loading screen includes the right sidebar slot"
+  );
+});
+
 test("desktop sidebar space is reserved while the thread loads so the column does not recenter", () => {
   const chatSource = readFileSync(join(repoRoot, "client", "src", "chat.tsx"), "utf8");
   assert.match(

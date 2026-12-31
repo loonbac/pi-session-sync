@@ -387,7 +387,8 @@ function UpdatePill() {
 }
 
 /**
- * Boot entrance: skeleton of the real shell (rail + chat geometry with
+ * Boot entrance: skeleton of the real shell (rail + chat + todo sidebar
+ * geometry with
  * invisible placeholder text) shown until the first aggregate is applied,
  * then cross-faded out via View Transition. The token gate skips it.
  */
@@ -456,6 +457,21 @@ function BootSkeletonScreen() {
           <p className="invisible relative px-4 py-4 text-[15px] leading-snug">Escribe un mensaje…</p>
         </div>
       </main>
+      {/* Right todo sidebar slot reserved by default: without it the chat
+          column is centered in the full width during boot and jumps
+          sideways when the loaded session shows its sidebar. */}
+      <aside className="hidden w-80 shrink-0 flex-col gap-2 border-l border-line p-3 md:flex" aria-hidden="true">
+        <div className="relative w-28">
+          <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+          <p className="invisible relative px-1 py-0.5 text-[13px] leading-[1.45]">Tareas</p>
+        </div>
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="relative">
+            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <p className="invisible relative px-2 py-2 text-[14px] leading-[1.45]">tarea en curso…</p>
+          </div>
+        ))}
+      </aside>
     </div>
   );
 }
