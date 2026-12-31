@@ -308,6 +308,21 @@ function readHeadChunk(filePath: string, maxBytes: number): string | null {
 const MAX_HEAD_META_CACHE = 4096;
 const headCwdCache = new Map<string, { mtimeMs: number; size: number; cwd: string | null }>();
 const headNameCache = new Map<string, { mtimeMs: number; size: number; name: string | null }>();
+const headEntriesCache = new Map<string, { mtimeMs: number; size: number; entries: ReturnType<typeof readHeadEntries> }>();
+
+/** Entradas de la cabeza del transcript, cacheadas por mtime+size (el listado las pide en cada request). */
+function headEntriesCached(filePath: string, mtimeMs: number, size: number): ReturnType<typeof readHeadEntries> {
+  const cached = headEntriesCache.get(filePath);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.entries;
+  const entries = readHeadEntries(filePath);
+  headEntriesCache.set(filePath, { mtimeMs, size, entries });
+  while (headEntriesCache.size > 256) {
+    const oldest = headEntriesCache.keys().next().value;
+    if (oldest === undefined) break;
+    headEntriesCache.delete(oldest);
+  }
+  return entries;
+}
 
 function cacheHeadMeta<K>(cache: Map<string, K>, key: string, value: K): void {
   cache.set(key, value);
@@ -344,15 +359,8 @@ function transcriptHeadCwd(filePath: string, mtimeMs: number, size: number): str
 }
 
 /** Último nombre declarado vía `session_info` en el transcript, o null. */
-function transcriptSessionName(filePath: string, mtimeMs: number, size: number): string | null {
-  const cached = headNameCache.get(filePath);
-  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.name;
-  let raw: string;
-  try {
-    raw = readFileSync(filePath, "utf8");
-  } catch {
-    return null;
-  }
+/** Último nombre `session_info` dentro de un chunk ya leído, o null. */
+function nameFromChunk(raw: string): string | null {
   let name: string | null = null;
   for (const line of raw.split("\n")) {
     if (!line.includes("\"session_info\"")) continue;
@@ -369,6 +377,54 @@ function transcriptSessionName(filePath: string, mtimeMs: number, size: number):
     } catch {
       continue;
     }
+  }
+  return name;
+}
+
+/** Lee hasta `maxBytes` del final del archivo. */
+function readTailChunk(filePath: string, size: number, maxBytes: number): string | null {
+  let fd: number;
+  try {
+    fd = openSync(filePath, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const start = Math.max(0, size - maxBytes);
+    const buffer = Buffer.alloc(Math.min(maxBytes, size));
+    const read = readSync(fd, buffer, 0, buffer.length, start);
+    return buffer.toString("utf8", 0, read);
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function transcriptSessionName(filePath: string, mtimeMs: number, size: number): string | null {
+  const cached = headNameCache.get(filePath);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.name;
+  // Fast path: el título GPT se escribe temprano (cabeza) y un renombre manual
+  // se APPEND-ea al final (cola). Si ninguno trae nombre, se escanea completo.
+  // Borde aceptado: título solo en el medio (>1MB y fuera de la cola) con un
+  // título viejo en la cabeza puede quedar viejo hasta que el archivo cambie.
+  const HEAD_BYTES = 1024 * 1024;
+  const TAIL_BYTES = 256 * 1024;
+  let name: string | null = null;
+  if (size > HEAD_BYTES + TAIL_BYTES) {
+    const headRaw = readHeadChunk(filePath, HEAD_BYTES);
+    const tailRaw = readTailChunk(filePath, size, TAIL_BYTES);
+    name = (tailRaw !== null ? nameFromChunk(tailRaw) : null) ?? (headRaw !== null ? nameFromChunk(headRaw) : null);
+  }
+  if (name === null) {
+    let raw: string;
+    try {
+      raw = readFileSync(filePath, "utf8");
+    } catch {
+      cacheHeadMeta(headNameCache, filePath, { mtimeMs, size, name: null });
+      return null;
+    }
+    name = nameFromChunk(raw);
   }
   cacheHeadMeta(headNameCache, filePath, { mtimeMs, size, name });
   return name;
@@ -420,7 +476,7 @@ function listWorkspaceSessions(sessionsDir: string, workspacePath: string): Work
   }
   candidates.sort((a, b) => b.updatedAt - a.updatedAt);
   return candidates.slice(0, WORKSPACE_SESSIONS_LIMIT).map((candidate) => {
-    const headEntries = readHeadEntries(candidate.filePath);
+    const headEntries = headEntriesCached(candidate.filePath, candidate.updatedAt, candidate.size);
     const entries = headEntries.some((entry) => entry.role === "user")
       ? headEntries
       : (readThreadEntries(sessionsDir, candidate.sessionId) ?? headEntries);
