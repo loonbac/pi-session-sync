@@ -202,6 +202,32 @@ test("session-manager: stop closes stdin immediately and SIGTERMs after the grac
   }
 });
 
+test("session-manager: resume spawn also carries GENTLE_SHELL_INTERACTIVE_HOST=1 and preserves baseEnv without mutating it", async () => {
+  const child = new FakeChild();
+  const calls: Array<{ args: string[]; env?: Record<string, string> }> = [];
+  const baseEnv = { PI_SYNC_HOST: "h", PI_SYNC_PORT: "1", PI_SYNC_TOKEN: "tok" };
+  const manager = createSessionManager({
+    piBin: "pi",
+    baseEnv,
+    killTimeoutMs: 80,
+    spawn: ((_bin: string, args: string[], options: { env?: Record<string, string> }) => {
+      calls.push({ args, env: options.env });
+      return child as unknown as ChildProcess;
+    }) as typeof nodeSpawn
+  });
+  try {
+    await manager.start({ workspaceId: "ws-r", path: "/tmp/whatever", resumeSessionId: "old-id" });
+    assert.deepEqual(calls[0]?.args, ["--mode", "rpc", "--session", "old-id"]);
+    assert.equal(calls[0]?.env?.GENTLE_SHELL_INTERACTIVE_HOST, "1");
+    assert.equal(calls[0]?.env?.PI_SYNC_HOST, "h");
+    assert.equal(calls[0]?.env?.PI_SYNC_TOKEN, "tok");
+    assert.equal(Object.hasOwn(baseEnv, "GENTLE_SHELL_INTERACTIVE_HOST"), false);
+    assert.notEqual(calls[0]?.env, baseEnv);
+  } finally {
+    await manager.stopAll();
+  }
+});
+
 test("session-manager: stopAll stops every managed session (daemon shutdown)", async () => {
   const dir = scratchDir();
   const piBin = writeFakePi(dir);
