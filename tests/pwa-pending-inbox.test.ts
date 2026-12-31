@@ -30,6 +30,8 @@ test("PendingInbox: copia y estructura en español, pide a ./answer y ./autoansw
   assert.match(src, /authHeaders\(token\)/);
   assert.match(src, /granted\s*\?\s*["']Yes["']\s*:\s*["']No["']/);
   assert.match(src, /max-h-[^\s"']+[^"']*overflow-y-auto|overflow-y-auto[^"']*max-h-/);
+  assert.doesNotMatch(src, /max-h-\[45vh\]/, "la lista exterior no recorta las tarjetas: scrollea el rail");
+  assert.match(src, /max-h-\[46dvh\] overflow-y-auto overscroll-contain/, "cada tarjeta scrollea dentro de su propio alto acotado");
   assert.match(src, /onOpenSession/);
   assert.match(src, /onNotice/);
 });
