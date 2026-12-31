@@ -40,26 +40,24 @@ test("main.tsx: el agente de Inicio no aparece en el panel lateral", () => {
   const src = source("main.tsx");
   assert.match(
     src,
-    /groupByProject\(unmatchedSessions\.filter\(\(session\) => session\.sessionId !== homeAgent\.sessionId\)\)/,
-    "visibleGroups excluye al agente de Inicio"
+    /groupByProject\(unmatchedSessions\.filter\(\(session\) => !isHomeAgentSession\(session\)\)\)/,
+    "visibleGroups excluye a TODAS las sesiones del agente de Inicio, no solo la última"
   );
   assert.match(
     src,
-    /allSessions\.some\(\(session\) => session\.sessionId !== homeAgent\.sessionId\)/,
-    "hasAnySessions tampoco cuenta al agente de Inicio"
+    /allSessions\.some\(\(session\) => !isHomeAgentSession\(session\)\)/,
+    "hasAnySessions tampoco cuenta a las sesiones del agente de Inicio"
   );
+  assert.match(src, /session\.homeAgent === true/, "la marca viene del daemon en cada snapshot");
 });
 
 test("main.tsx: Conversaciones anteriores solo incluye ids persistidos del agente de Inicio", () => {
   const src = source("main.tsx");
-  assert.match(
-    src,
-    /homeConversations[\s\S]{0,400}homeConversationIds\.has\(session\.sessionId\)/,
-    "la lista se acota a los ids libres persistidos por el daemon"
-  );
+  assert.match(src, /isHomeAgentSession[\s\S]{0,300}session\.homeAgent === true/, "la marca del daemon manda");
+  assert.match(src, /homeConversationIds\.has\(session\.sessionId\)/, "respaldo por ids persistidos");
   assert.doesNotMatch(
     src,
-    /homeConversations[\s\S]{0,600}workspaces\.some/,
+    /homeConversations[\s\S]{0,300}workspaces\.some/,
     "sin filtro por cwd: las sesiones del PC sin workspace ya no se cuelan"
   );
   assert.match(src, /conversations=\{homeConversations\}/, "la lista llega a HomeView");
@@ -71,6 +69,7 @@ test("HomeView: cola de aprobación respondible en Inicio y swipe para descartar
   assert.match(src, /en espera/, "contador de la cola");
   assert.match(src, /onPointerDown/, "swipe horizontal para descartar");
   assert.match(src, /dismissNotification/, "descartar quita el aviso y avanza la cola");
+  assert.match(src, /min-h-full/, "centrado vertical sin recorte del contenido alto");
   assert.match(src, /notification\.kind !== "approval"/, "los avisos de aprobación viven en la cola, no duplicados en el feed");
   const main = source("main.tsx");
   assert.match(main, /pendingApprovals=\{homePendingApprovals\}/, "main pasa la cola a HomeView");

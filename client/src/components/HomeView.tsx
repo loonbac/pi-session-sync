@@ -258,13 +258,14 @@ export default function HomeView({
 
   return (
     <div
-      className="flex min-h-0 flex-1 overflow-y-auto"
+      className="min-h-0 flex-1 overflow-y-auto"
       style={{
         backgroundImage:
           "radial-gradient(ellipse 62% 52% at 50% 42%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%)"
       }}
     >
-      <div className="m-auto flex w-full max-w-[46rem] flex-col items-center px-4 py-10 sm:px-6">
+      <div className="flex min-h-full w-full flex-col items-center px-4 py-10 sm:px-6">
+       <div className="m-auto flex w-full max-w-[46rem] flex-col items-center">
         <section aria-label="Agente libre" className="flex w-full flex-col items-center">
           <h1 className="text-center text-[26px] font-light tracking-[-0.01em] text-ink sm:text-[34px]">
             ¿Por dónde empezamos?
@@ -450,6 +451,7 @@ export default function HomeView({
             )}
           </section>
         )}
+       </div>
       </div>
     </div>
   );
