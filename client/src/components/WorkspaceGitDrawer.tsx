@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import GitGraphView from "./GitGraphView";
 import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { useScrollLock } from "../lib/use-scroll-lock";
@@ -23,7 +24,7 @@ type GitDrawerState =
   | { kind: "ready"; data: WorkspaceGitSnapshot; refreshing: boolean; refreshError: string | null }
   | { kind: "error"; message: string };
 
-type GitDrawerTab = "branches" | "changes" | "commits" | "repo";
+type GitDrawerTab = "graph" | "branches" | "changes" | "repo";
 
 const CHANGE_BADGE_TONE: Record<GitChangeCode, string> = {
   A: "bg-green-tint text-green",
@@ -64,7 +65,7 @@ export default function WorkspaceGitDrawer({
   onClose: () => void;
 }) {
   const [state, setState] = useState<GitDrawerState>({ kind: "loading" });
-  const [tab, setTab] = useState<GitDrawerTab>("branches");
+  const [tab, setTab] = useState<GitDrawerTab>("graph");
   const [branchQuery, setBranchQuery] = useState("");
   const [remotesExpanded, setRemotesExpanded] = useState(false);
 
@@ -123,7 +124,7 @@ export default function WorkspaceGitDrawer({
   }, []);
 
   useEffect(() => {
-    setTab("branches");
+    setTab("graph");
     setBranchQuery("");
     setRemotesExpanded(false);
     void fetchSnapshot("initial");
@@ -174,7 +175,7 @@ export default function WorkspaceGitDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="git-drawer-title"
-        className="anim-drawer-in relative z-10 flex h-dvh w-full max-w-[520px] flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none"
+        className="anim-drawer-in relative z-10 flex h-dvh w-full max-w-[580px] flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none"
       >
         {/* Header */}
         <header className="shrink-0 border-b border-line px-4 pb-3 pt-3.5">
@@ -333,9 +334,9 @@ export default function WorkspaceGitDrawer({
           >
             {(
               [
+                { id: "graph", label: "Grafo", count: snapshot.recentCommits.length },
                 { id: "branches", label: "Ramas", count: snapshot.branches.length },
                 { id: "changes", label: "Cambios", count: changeCount },
-                { id: "commits", label: "Commits", count: snapshot.recentCommits.length },
                 { id: "repo", label: "Repo", count: repoExtraCount }
               ] as const
             ).map((item) => {
@@ -448,6 +449,15 @@ export default function WorkspaceGitDrawer({
                     )}
                     {(() => {
                       switch (tab) {
+                        case "graph":
+                          return (
+                            <GitGraphView
+                              commits={state.data.recentCommits}
+                              headOid={state.data.head.oid}
+                              remoteNames={state.data.remotes.map((remote) => remote.name)}
+                            />
+                          );
+
                         case "branches":
                           return (
                             <div role="tabpanel" aria-label="Ramas" className="flex flex-col gap-4">
@@ -712,84 +722,6 @@ export default function WorkspaceGitDrawer({
                                     </p>
                                   )}
                                 </>
-                              )}
-                            </div>
-                          );
-
-                        case "commits":
-                          return (
-                            <div role="tabpanel" aria-label="Commits" className="flex flex-col">
-                              {state.data.recentCommits.length === 0 ? (
-                                <p className="rounded-control border border-line bg-surface px-3 py-4 text-center text-[13px] text-ink-3">
-                                  Sin commits registrados en esta rama todavía.
-                                </p>
-                              ) : (
-                                <ol className="relative flex flex-col">
-                                  {state.data.recentCommits.map((commit, index) => {
-                                    const isMerge = commit.parents.length > 1;
-                                    const isHead = index === 0;
-                                    const isLast = index === state.data.recentCommits.length - 1;
-                                    return (
-                                      <li key={commit.oid} className="relative flex gap-3 pb-3.5 last:pb-0">
-                                        <div className="relative flex w-4 shrink-0 flex-col items-center">
-                                          <span
-                                            aria-hidden="true"
-                                            className={`mt-1.5 shrink-0 rounded-full ${
-                                              isHead
-                                                ? "size-2.5 bg-accent"
-                                                : isMerge
-                                                  ? "size-2.5 border-2 border-ink-2 bg-canvas"
-                                                  : "size-2 bg-faint"
-                                            }`}
-                                          />
-                                          {!isLast && (
-                                            <span
-                                              aria-hidden="true"
-                                              className="mt-1 w-px flex-1 bg-line"
-                                            />
-                                          )}
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                          <p className="text-[13.5px] font-medium leading-snug text-ink">
-                                            {commit.subject || "(sin mensaje)"}
-                                          </p>
-                                          {commit.refs.length > 0 && (
-                                            <div className="mt-1 flex flex-wrap gap-1">
-                                              {commit.refs.map((ref) => {
-                                                const tone = ref.startsWith("HEAD")
-                                                  ? "bg-accent-tint text-accent-ink"
-                                                  : ref.startsWith("tag:")
-                                                    ? "bg-orange-tint text-orange"
-                                                    : "bg-field text-ink-2";
-                                                return (
-                                                  <span
-                                                    key={ref}
-                                                    className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${tone}`}
-                                                  >
-                                                    {ref}
-                                                  </span>
-                                                );
-                                              })}
-                                            </div>
-                                          )}
-                                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-3">
-                                            <span className="font-mono tabular-nums text-ink-2">
-                                              {commit.oid}
-                                            </span>
-                                            {commit.author && (
-                                              <span className="truncate">{commit.author}</span>
-                                            )}
-                                            {commit.committedAt > 0 && (
-                                              <span className="tabular-nums">
-                                                {formatGitRelativeTime(commit.committedAt)}
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </li>
-                                    );
-                                  })}
-                                </ol>
                               )}
                             </div>
                           );

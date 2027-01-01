@@ -173,14 +173,44 @@ test("inspectWorkspaceGit reads branches, ahead/behind, dirty working tree, stas
     assert.ok(snapshot.remoteBranches.some((branch) => branch.name === "origin/feat/git-drawer"));
     assert.equal(snapshot.worktrees.length, 1);
     assert.equal(snapshot.worktrees[0]?.isMain, true);
-    assert.equal(snapshot.recentCommits.length, 3);
-    assert.equal(snapshot.recentCommits[0]?.subject, "Second feature commit");
+    assert.ok(snapshot.recentCommits.length >= 3);
+    assert.ok(snapshot.recentCommits.some((c) => c.subject === "Second feature commit"));
+    assert.ok(snapshot.recentCommits.some((c) => c.subject === "Initial commit"));
     assert.equal(snapshot.stashes.length, 1);
     assert.match(snapshot.stashes[0]!.message, /wip stash/);
     assert.equal(snapshot.tags.length, 1);
     assert.equal(snapshot.tags[0]?.name, "v0.1.0");
     assert.equal(snapshot.remotes.length, 1);
     assert.equal(snapshot.remotes[0]?.name, "origin");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("inspectWorkspaceGit includes sibling branch commits in recentCommits (--all --topo-order)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-sync-git-dag-"));
+  const repoDir = join(root, "repo");
+  try {
+    git(root, ["init", "-b", "main", repoDir]);
+    writeFileSync(join(repoDir, "a.txt"), "base\n");
+    git(repoDir, ["add", "a.txt"]);
+    git(repoDir, ["commit", "-m", "Base commit"]);
+
+    git(repoDir, ["checkout", "-b", "feat/side"]);
+    writeFileSync(join(repoDir, "side.txt"), "side\n");
+    git(repoDir, ["add", "side.txt"]);
+    git(repoDir, ["commit", "-m", "Side branch commit"]);
+
+    git(repoDir, ["checkout", "main"]);
+    writeFileSync(join(repoDir, "main.txt"), "main\n");
+    git(repoDir, ["add", "main.txt"]);
+    git(repoDir, ["commit", "-m", "Main branch commit"]);
+
+    const snapshot = await inspectWorkspaceGit({ id: "ws-dag", name: "repo", path: repoDir });
+    const subjects = snapshot.recentCommits.map((c) => c.subject);
+    assert.ok(subjects.includes("Main branch commit"));
+    assert.ok(subjects.includes("Side branch commit"));
+    assert.ok(subjects.includes("Base commit"));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
