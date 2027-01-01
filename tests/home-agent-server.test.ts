@@ -371,3 +371,19 @@ test("resumePersistentHomeSessions resumes persistent ids only, bounded, skippin
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("home agent: mode endpoint requires auth and rejects bad JSON", async () => {
+  await withServer(async (base) => {
+    const noAuth = await fetch(`${base}/home-agent/mode`, {
+      method: "POST",
+      body: JSON.stringify({ sessionId: "x", mode: "persistent" })
+    });
+    assert.equal(noAuth.status, 401);
+    const badJson = await fetch(`${base}/home-agent/mode`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: "{"
+    });
+    assert.equal(badJson.status, 400);
+  });
+});
