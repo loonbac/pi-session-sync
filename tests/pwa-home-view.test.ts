@@ -68,11 +68,14 @@ test("HomeView: cola de aprobación respondible en Inicio y swipe para descartar
   assert.match(src, /fetch\(\s*["']\.\/answer["']/, "responde desde la propia notificación");
   assert.match(src, /en espera/, "contador de la cola");
   assert.match(src, /onPointerDown/, "swipe horizontal para descartar");
+  assert.equal((src.match(/variant="inline"/g) ?? []).length, 2, "tarjeta y permiso inline sin chrome de modal");
+  assert.match(src, /notification\.kind !== "done"/, "avisos de turno terminado fuera del feed de Inicio");
   assert.match(src, /dismissNotification/, "descartar quita el aviso y avanza la cola");
   assert.match(src, /min-h-full/, "centrado vertical sin recorte del contenido alto");
   assert.match(src, /notification\.kind !== "approval"/, "los avisos de aprobación viven en la cola, no duplicados en el feed");
   const main = source("main.tsx");
   assert.match(main, /pendingApprovals=\{homePendingApprovals\}/, "main pasa la cola a HomeView");
+  assert.match(main, /event\.kind !== "done"/, "los eventos done no alimentan el feed de Inicio");
 });
 
 test("main.tsx: estado del agente vía GET ./home-agent y feed de notificaciones derivado", () => {

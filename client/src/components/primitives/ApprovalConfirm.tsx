@@ -49,15 +49,18 @@ export default function ApprovalConfirm({
   message,
   state = { kind: "idle" },
   onAnswer,
+  variant,
 }: {
   title: string;
   message: string;
   state?: ApprovalConfirmState;
   onAnswer: (granted: boolean) => void;
+  variant?: string;
 }) {
+  const inline = variant === "inline";
   if (state.kind === "resolved") {
     return (
-      <div className="mx-auto flex h-10 w-full max-w-[520px] items-center justify-center gap-2 px-2 text-[13px] text-ink-3" aria-live="polite">
+      <div className={inline ? "flex h-10 w-full items-center gap-2 px-2 text-[13px] text-ink-3" : "mx-auto flex h-10 w-full max-w-[520px] items-center justify-center gap-2 px-2 text-[13px] text-ink-3"} aria-live="polite">
         <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-hover-2 text-ink-2">
           {state.decision === "granted" ? (
             <Check />
@@ -77,14 +80,14 @@ export default function ApprovalConfirm({
   const sending = state.kind === "sending";
 
   return (
-    <div className="mx-auto flex w-full max-w-[520px] flex-col">
-      <div role="group" aria-label="Confirmación" className="anim-panel-enter relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line">
-        <div className="flex min-w-0 items-center gap-1.5 border-b border-line bg-inset px-3.5 py-2 text-[12px] text-ink-2">
+    <div className={inline ? "flex w-full flex-col" : "mx-auto flex w-full max-w-[520px] flex-col"}>
+      <div role="group" aria-label="Confirmación" className={inline ? "anim-panel-enter relative overflow-hidden" : "anim-panel-enter relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line"}>
+        <div className={inline ? "hidden" : "flex min-w-0 items-center gap-1.5 border-b border-line bg-inset px-3.5 py-2 text-[12px] text-ink-2"}>
           <span className="shrink-0 font-medium">Permiso</span>
           <span className="opacity-50" aria-hidden="true">·</span>
           <span className="truncate opacity-90">{title}</span>
         </div>
-        <div className="flex gap-3 p-3.5">
+        <div className={inline ? "flex gap-3" : "flex gap-3 p-3.5"}>
           <TerminalTile />
           <div className="min-w-0 flex-1">
             <p className="text-[15px] leading-[20px] font-medium text-ink">¿Permitir esta acción?</p>
@@ -94,7 +97,7 @@ export default function ApprovalConfirm({
           </div>
         </div>
 
-        <div className="flex min-h-[52px] items-center justify-between gap-3 border-t border-line px-3.5 py-2">
+        <div className={inline ? "flex min-h-[52px] items-center justify-between gap-3 py-2" : "flex min-h-[52px] items-center justify-between gap-3 border-t border-line px-3.5 py-2"}>
           <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-3" aria-live="polite">
             <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
             <span className="truncate">{confirmStatusText(state)}</span>

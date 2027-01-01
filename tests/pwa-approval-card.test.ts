@@ -104,8 +104,8 @@ test("ApprovalCard structural: submits answers via onSubmitted and emits onAnswe
 test("ApprovalCard is centered cleanly and pending label stays on one line", () => {
   const src = source("components/primitives/ApprovalCard.tsx");
   assert.doesNotMatch(src, /max-w-80/, "no fixed 320px cap left-aligned on mobile");
-  assert.match(src, /<div className="mx-auto w-full max-w-md">/, "main card centers cleanly and fills mobile width");
-  assert.match(src, /mx-auto flex w-full max-w-md items-center justify-center gap-3/, "sent state centers too");
+  assert.match(src, /inline \? "w-full" : "mx-auto w-full max-w-md"/, "main card centers cleanly and fills mobile width (modal default); inline variant goes full-width");
+  assert.match(src, /inline \? "flex w-full items-center gap-3" : "mx-auto flex w-full max-w-md items-center justify-center gap-3"/, "sent state centers too (modal default)");
   assert.match(src, /mx-auto block w-fit rounded-control/, "reopen button centers too");
 
   const chat = source("chat.tsx");

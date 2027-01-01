@@ -984,10 +984,13 @@ function App() {
       docVisible: typeof document !== "undefined" && document.visibilityState === "visible"
     });
     prevSessionsRef.current = nextSnapshot;
-    if (events.length > 0) {
+    // "done" events still notify at OS level below, but they are noise in
+    // Inicio: a finished turn needs no action and does not belong in the feed.
+    const feedEvents = events.filter((event) => event.kind !== "done");
+    if (feedEvents.length > 0) {
       setHomeNotifications((current) =>
         [
-          ...events
+          ...feedEvents
             .slice()
             .reverse()
             .map((event) => ({

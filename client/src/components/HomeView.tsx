@@ -131,6 +131,7 @@ function QueueConfirmItem({
 
   return (
     <ApprovalConfirm
+      variant="inline"
       title={pending.approval.summary}
       message={pending.approval.message ?? ""}
       state={state}
@@ -154,6 +155,7 @@ function QueueQuestionItem({
   return (
     <ApprovalCard
       key={pending.approval.id}
+      variant="inline"
       questions={questions}
       onSubmitted={(answers, customAnswers) => {
         const text = formatAnswerText(questions, answers, customAnswers);
@@ -203,7 +205,8 @@ export default function HomeView({
   const queue = pendingApprovals.filter((pending) => !answeredKeys.has(approvalKey(pending)));
   const activeApproval = queue[0];
   const feedNotifications = notifications.filter(
-    (notification) => notification.kind !== "approval" && !dismissedIds.has(notification.id)
+    (notification) =>
+      notification.kind !== "approval" && notification.kind !== "done" && !dismissedIds.has(notification.id)
   );
 
   const markAnswered = (pending: HomePendingApproval) => {
