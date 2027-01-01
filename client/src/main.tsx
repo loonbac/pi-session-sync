@@ -21,6 +21,7 @@ import QuotaPanel, {
   type QuotaSnapshot
 } from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
+const WorkspaceGitDrawer = lazy(() => import("./components/WorkspaceGitDrawer"));
 import WorkspacesSection from "./components/WorkspacesSection";
 import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
 import PluginUpdateBanner, {
@@ -489,6 +490,7 @@ function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [gitWorkspace, setGitWorkspace] = useState<Workspace | null>(null);
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
     updatedAt: 0,
@@ -1487,6 +1489,7 @@ function App() {
             selectedId={selectedId}
             onSelectSession={setSelectedId}
             onCloseSession={closeManagedSession}
+            onOpenGit={(workspace) => setGitWorkspace(workspace)}
             query=""
             onStarted={(sessionId, workspace, displayName) => beginOptimisticSession(sessionId, workspace, displayName)}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
@@ -1680,6 +1683,15 @@ function App() {
           onClose={() => withViewTransition(() => setPickerOpen(false))}
           onCreated={() => setWorkspacesRefresh((current) => current + 1)}
         />
+      )}
+      {gitWorkspace && (
+        <Suspense fallback={null}>
+          <WorkspaceGitDrawer
+            workspace={gitWorkspace}
+            token={token}
+            onClose={() => setGitWorkspace(null)}
+          />
+        </Suspense>
       )}
       <ToastViewport />
     </div>
