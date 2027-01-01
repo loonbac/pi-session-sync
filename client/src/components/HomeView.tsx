@@ -32,12 +32,13 @@ export interface HomeNotification {
 export interface HomeAgentInfo {
   sessionId: string | null;
   live: boolean;
-  conversations?: Array<{ sessionId: string; live: boolean }>;
+  conversations?: Array<{ sessionId: string; live: boolean; name?: string; updatedAt?: number }>;
 }
 
 export interface HomeConversation {
   sessionId: string;
   name: string;
+  live?: boolean;
   /** Last activity, ms epoch. */
   at: number;
 }
@@ -223,11 +224,13 @@ export default function HomeView({
 
   // "fresh" starts a brand-new free conversation (the hero composer);
   // "latest" resumes the most recent one (the Continuar chip / history).
-  const openHomeAgent = async (mode: "fresh" | "latest") => {
+  const openHomeAgent = async (mode: "fresh" | "latest", resumeSessionId?: string) => {
     const response = await fetch("./home-agent/start", {
       method: "POST",
       headers: { "content-type": "application/json", ...authHeaders(token) },
-      body: JSON.stringify(mode === "fresh" ? { fresh: true } : {})
+      body: JSON.stringify(
+        resumeSessionId ? { resumeSessionId } : mode === "fresh" ? { fresh: true } : {}
+      )
     });
     if (!response.ok) throw new Error(`home-agent ${response.status}`);
     const data = (await response.json()) as { sessionId?: unknown };
@@ -252,6 +255,14 @@ export default function HomeView({
     setStarting(true);
     void openHomeAgent("fresh")
       .catch(() => onNotice("no se pudo iniciar el agente de Inicio"))
+      .finally(() => setStarting(false));
+  };
+
+  const resumeConversation = (sessionId: string) => {
+    if (starting) return;
+    setStarting(true);
+    void openHomeAgent("latest", sessionId)
+      .catch(() => onNotice("no se pudo reanudar la conversación anterior"))
       .finally(() => setStarting(false));
   };
 
@@ -346,7 +357,11 @@ export default function HomeView({
                 <li key={conversation.sessionId}>
                   <button
                     type="button"
-                    onClick={() => onOpenSession(conversation.sessionId)}
+                    onClick={() =>
+                      conversation.live === false
+                        ? resumeConversation(conversation.sessionId)
+                        : onOpenSession(conversation.sessionId)
+                    }
                     className="btn-spring flex w-full items-center justify-between gap-3 rounded-[10px] px-2.5 py-2.5 text-left hover:bg-hover"
                   >
                     <span className="min-w-0 truncate text-[14.5px] text-ink">{conversation.name}</span>

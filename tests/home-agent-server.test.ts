@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ function createMockManager(options: { failStart?: boolean } = {}): SessionManage
 
 async function withServer(
   run: (base: string, manager: ReturnType<typeof createMockManager>) => Promise<void>,
-  options: { failStart?: boolean; withManager?: boolean } = {}
+  options: { failStart?: boolean; withManager?: boolean; sessionsDir?: string } = {}
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "pi-sync-home-agent-"));
   const manager = createMockManager(options);
@@ -55,6 +55,7 @@ async function withServer(
     registry: createSessionRegistry({ sessionTtlMs: 60_000 }),
     token: TOKEN,
     homeAgentFile: join(dir, "home-agent.json"),
+    ...(options.sessionsDir ? { sessionsDir: options.sessionsDir } : {}),
     ...(options.withManager === false ? {} : { sessionManager: manager })
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -94,7 +95,9 @@ test("home agent: first start spawns fresh in homedir with workspaceId home and 
     assert.deepEqual(after, {
       sessionId: "home-session-1",
       live: true,
-      conversations: [{ sessionId: "home-session-1", live: true }]
+      conversations: [
+        { sessionId: "home-session-1", live: true, name: "Conversación anterior", updatedAt: 0 }
+      ]
     });
   });
 });
@@ -124,7 +127,7 @@ test("home agent: after the session dies, start resumes the persisted id", async
     assert.deepEqual(status, {
       sessionId: "home-session-1",
       live: false,
-      conversations: [{ sessionId: "home-session-1", live: false }]
+      conversations: [{ sessionId: "home-session-1", live: false, name: "Conversación anterior", updatedAt: 0 }]
     });
 
     const restarted = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
@@ -273,5 +276,47 @@ test("home agent: state file presence marks a successful first start", async () 
       server.close((error) => (error ? reject(error) : resolve()));
     });
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("home agent: offline conversations carry transcript name/date so Inicio lists them as recent", async () => {
+  const sessionsDir = mkdtempSync(join(tmpdir(), "pi-sync-home-sessions-"));
+  try {
+    const projectDir = join(sessionsDir, "proj");
+    mkdirSync(projectDir, { recursive: true });
+    const lines = [
+      JSON.stringify({ type: "session", cwd: homedir(), id: "home-session-1" }),
+      JSON.stringify({
+        type: "message",
+        id: "m1",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        message: { role: "user", content: [{ type: "text", text: "Planea mi semana por favor" }] }
+      })
+    ];
+    writeFileSync(
+      join(projectDir, "2026-01-01T00-00-00_home-session-1.jsonl"),
+      `${lines.join("\n")}\n`,
+      "utf8"
+    );
+    await withServer(
+      async (base) => {
+        const started = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+        assert.equal(started.status, 200);
+        const data = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+          conversations: Array<{ sessionId: string; live: boolean; name: string; updatedAt: number }>;
+        };
+        assert.equal(data.conversations.length, 1);
+        assert.equal(data.conversations[0]?.live, true);
+        assert.ok((data.conversations[0]?.updatedAt ?? 0) > 0, "la fecha sale del transcript en disco");
+        assert.ok(
+          (data.conversations[0]?.name ?? "").length > 0 &&
+            data.conversations[0]?.name !== "Conversación anterior",
+          "el nombre sale del transcript, no del fallback"
+        );
+      },
+      { sessionsDir }
+    );
+  } finally {
+    rmSync(sessionsDir, { recursive: true, force: true });
   }
 });

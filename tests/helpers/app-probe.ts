@@ -116,7 +116,7 @@ export async function serveShell(
  * spawnSync bloquearía el event loop y Chromium se quedaría esperando una
  * respuesta que Node ya no puede dar. Ese cuelgue no es un fallo del producto.
  */
-export async function openApp(options: { base: string; query?: string; timeoutMs?: number; windowSize?: { width: number; height: number } }): Promise<string> {
+export async function openApp(options: { base: string; query?: string; timeoutMs?: number; windowSize?: { width: number; height: number }; virtualTimeBudgetMs?: number }): Promise<string> {
   if (!probeBrowser) {
     throw new Error(
       "el probe no encontró un navegador compatible en PATH (helium, chromium, chromium-browser o google-chrome)"
@@ -136,7 +136,7 @@ export async function openApp(options: { base: string; query?: string; timeoutMs
         "--password-store=basic",
         "--use-mock-keychain",
         `--user-data-dir=${profile}`,
-        "--virtual-time-budget=6000",
+        `--virtual-time-budget=${options.virtualTimeBudgetMs ?? 6000}`,
         ...(options.windowSize ? [`--window-size=${options.windowSize.width},${options.windowSize.height}`] : []),
         "--dump-dom",
         `${options.base}/${options.query ?? ""}`
