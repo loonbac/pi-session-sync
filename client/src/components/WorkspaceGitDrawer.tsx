@@ -262,8 +262,8 @@ export default function WorkspaceGitDrawer({
             </div>
           </div>
 
-          {/* HEAD telemetry summary bar */}
-          {snapshot && (
+          {/* HEAD telemetry summary bar (real or mirrored skeleton while loading) */}
+          {snapshot ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface px-3 py-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-[4px] bg-accent-tint px-2 py-0.5 font-mono text-[12.5px] font-medium text-accent-ink">
@@ -322,11 +322,31 @@ export default function WorkspaceGitDrawer({
                     : "Árbol limpio"}
               </button>
             </div>
-          )}
+          ) : state.kind === "loading" ? (
+            <div
+              aria-hidden="true"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface px-3 py-2"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="anim-skeleton inline-flex items-center rounded-[4px] px-2 py-0.5 font-mono text-[12.5px]">
+                  <span className="invisible">main-branch</span>
+                </span>
+                <span className="anim-skeleton inline-block rounded-[3px] font-mono text-[11.5px]">
+                  <span className="invisible">80f3439</span>
+                </span>
+                <span className="anim-skeleton inline-block rounded-[3px] font-mono text-[11.5px]">
+                  <span className="invisible">→ origin/main</span>
+                </span>
+              </div>
+              <span className="anim-skeleton inline-block shrink-0 rounded-[4px] px-2 py-0.5 text-[11.5px]">
+                <span className="invisible">Árbol limpio</span>
+              </span>
+            </div>
+          ) : null}
         </header>
 
-        {/* Tabs */}
-        {snapshot && (
+        {/* Tabs (real or mirrored skeleton while loading to prevent layout jump) */}
+        {snapshot ? (
           <nav
             role="tablist"
             aria-label="Secciones de git"
@@ -376,7 +396,29 @@ export default function WorkspaceGitDrawer({
               );
             })}
           </nav>
-        )}
+        ) : state.kind === "loading" ? (
+          <div
+            aria-hidden="true"
+            className="flex shrink-0 items-center justify-between gap-0.5 overflow-x-auto border-b border-line bg-canvas px-3 sm:justify-start sm:gap-1 sm:px-4"
+          >
+            {(["Grafo", "Ramas", "Cambios", "Repo"] as const).map((label, index) => (
+              <div
+                key={label}
+                className={`relative inline-flex min-h-11 shrink-0 items-center gap-1 px-1.5 text-[12.5px] font-medium sm:min-h-10 sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${
+                  index === 0 ? "text-ink-2" : "text-ink-4"
+                }`}
+              >
+                <span>{label}</span>
+                <span className="anim-skeleton rounded-[3px] px-1 py-0.5 font-mono text-[10.5px] sm:px-1.5 sm:text-[11px]">
+                  <span className="invisible">12</span>
+                </span>
+                {index === 0 && (
+                  <span className="absolute inset-x-1 bottom-0 h-[2px] rounded-full bg-line-strong/40 sm:inset-x-2" />
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
@@ -387,33 +429,132 @@ export default function WorkspaceGitDrawer({
                   <div
                     role="status"
                     aria-label="Cargando estado de git"
-                    className="flex flex-col gap-2.5"
+                    className="flex flex-col gap-3"
                   >
-                    <div className="relative overflow-hidden rounded-control border border-line bg-surface" aria-hidden="true">
-                      <div className="anim-skeleton absolute inset-0" />
-                      <div className="relative flex items-center justify-between px-3 py-2.5">
-                        <span className="invisible font-mono text-[13px]">main · 80f3439 → origin/main</span>
-                        <span className="invisible text-[12px]">Árbol limpio</span>
-                      </div>
+                    {/* Mirrored graph filter input */}
+                    <div
+                      aria-hidden="true"
+                      className="rounded-control border border-line bg-surface px-3 py-2"
+                    >
+                      <span className="anim-skeleton inline-block w-52 max-w-full rounded-[3px] text-[13px]">
+                        <span className="invisible">Filtrar grafo por rama…</span>
+                      </span>
                     </div>
-                    {[0, 1, 2, 3, 4].map((row) => (
-                      <div
-                        key={row}
-                        className="relative overflow-hidden rounded-control border border-line bg-surface"
-                        aria-hidden="true"
-                      >
-                        <div className="anim-skeleton absolute inset-0" />
-                        <div className="relative flex flex-col gap-1 px-3 py-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="invisible font-mono text-[13px]">feat/branch-name-example</span>
-                            <span className="invisible font-mono text-[11px]">↑2 ↓0</span>
-                          </div>
-                          <span className="invisible text-[12px]">
-                            Último commit de ejemplo para reservar el alto real de la fila
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+
+                    {/* Mirrored GitGraphView card with 2-lane DAG rail and commit rows */}
+                    <div
+                      aria-hidden="true"
+                      className="overflow-hidden rounded-control border border-line bg-canvas"
+                    >
+                      <ol className="flex flex-col divide-y divide-line/60">
+                        {(
+                          [
+                            { width: "w-4/5", hasRef: true, lane: 0, isHead: true, forkOut: true, mergeIn: false, passLane1: false },
+                            { width: "w-2/3", hasRef: true, lane: 1, isHead: false, forkOut: false, mergeIn: false, passLane1: false },
+                            { width: "w-3/4", hasRef: false, lane: 1, isHead: false, forkOut: false, mergeIn: true, passLane1: false },
+                            { width: "w-4/5", hasRef: true, lane: 0, isHead: false, forkOut: false, mergeIn: false, passLane1: false },
+                            { width: "w-3/5", hasRef: false, lane: 0, isHead: false, forkOut: false, mergeIn: false, passLane1: false },
+                            { width: "w-2/3", hasRef: false, lane: 0, isHead: false, forkOut: false, mergeIn: false, passLane1: false }
+                          ] as const
+                        ).map((row, index, list) => {
+                          const cx = row.lane === 0 ? 12 : 28;
+                          const isFirst = index === 0;
+                          const isLast = index === list.length - 1;
+                          return (
+                            <li
+                              key={index}
+                              className={`flex items-stretch ${row.isHead ? "bg-surface/80" : ""}`}
+                            >
+                              <div className="relative w-11 shrink-0 self-stretch">
+                                <svg
+                                  width={44}
+                                  className="pointer-events-none absolute inset-0 block h-full w-full overflow-visible"
+                                >
+                                  {/* Primary lane 0 line */}
+                                  <line
+                                    x1={12}
+                                    y1={isFirst ? 20 : 0}
+                                    x2={12}
+                                    y2={isLast ? 20 : "100%"}
+                                    stroke="var(--line)"
+                                    strokeWidth="2"
+                                  />
+                                  {/* Fork from lane 0 to lane 1 */}
+                                  {row.forkOut && (
+                                    <>
+                                      <path
+                                        d="M 12 20 C 12 32, 28 32, 28 44"
+                                        fill="none"
+                                        stroke="var(--line)"
+                                        strokeWidth="2"
+                                      />
+                                      <line x1={28} y1={44} x2={28} y2="100%" stroke="var(--line)" strokeWidth="2" />
+                                    </>
+                                  )}
+                                  {/* Active lane 1 vertical segment */}
+                                  {row.lane === 1 && (
+                                    <line
+                                      x1={28}
+                                      y1="0"
+                                      x2={28}
+                                      y2={row.mergeIn ? 20 : "100%"}
+                                      stroke="var(--line)"
+                                      strokeWidth="2"
+                                    />
+                                  )}
+                                  {/* Merge curve from lane 1 back to lane 0 */}
+                                  {row.mergeIn && (
+                                    <path
+                                      d="M 28 20 C 28 32, 12 32, 12 44"
+                                      fill="none"
+                                      stroke="var(--line)"
+                                      strokeWidth="2"
+                                    />
+                                  )}
+                                  {/* Node dot */}
+                                  {row.isHead ? (
+                                    <g>
+                                      <circle cx={cx} cy={20} r="6" fill="var(--canvas)" stroke="var(--faint)" strokeWidth="2.25" />
+                                      <circle cx={cx} cy={20} r="2.75" fill="var(--faint)" />
+                                    </g>
+                                  ) : (
+                                    <circle cx={cx} cy={20} r="4" fill="var(--faint)" stroke="var(--canvas)" strokeWidth="1.5" />
+                                  )}
+                                </svg>
+                              </div>
+                              <div className="min-w-0 flex-1 py-2 pr-3 pl-1">
+                                {row.hasRef && (
+                                  <div className="mb-1 flex items-center gap-1">
+                                    <span className="anim-skeleton inline-block rounded-[3px] px-1.5 py-0.5 font-mono text-[10.5px] leading-tight">
+                                      <span className="invisible">origin/main</span>
+                                    </span>
+                                    {row.isHead && (
+                                      <span className="anim-skeleton inline-block rounded-[3px] px-1.5 py-0.5 font-mono text-[10.5px] leading-tight">
+                                        <span className="invisible">feat/branch</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className={`anim-skeleton ${row.width} rounded-[3px] text-[13px] leading-snug`}>
+                                  <span className="invisible">Commit message placeholder</span>
+                                </div>
+                                <div className="mt-1 flex items-center gap-2 text-[11px]">
+                                  <span className="anim-skeleton rounded-[3px] font-mono">
+                                    <span className="invisible">97f5980</span>
+                                  </span>
+                                  <span className="anim-skeleton rounded-[3px]">
+                                    <span className="invisible">Autor</span>
+                                  </span>
+                                  <span className="anim-skeleton ml-auto rounded-[3px]">
+                                    <span className="invisible">hace 2 h</span>
+                                  </span>
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
                   </div>
                 );
 

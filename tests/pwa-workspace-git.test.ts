@@ -125,6 +125,7 @@ test("Git button lives in the right main header (not inside WorkspacesSection) a
   assert.match(drawer, /createPortal\(drawer,\s*document\.body\)/, "WorkspaceGitDrawer se monta en portal sobre body");
   assert.match(drawer, /anim-drawer-in/, "WorkspaceGitDrawer usa animación deslizante desde la derecha");
   assert.match(drawer, /<GitGraphView/, "WorkspaceGitDrawer renderiza GitGraphView");
+  assert.match(drawer, /Mirrored GitGraphView card with 2-lane DAG rail/, "el skeleton de carga espeja el grafo DAG real");
   assert.match(graphView, /buildGitGraphLayout/, "GitGraphView usa el motor puro buildGitGraphLayout");
   assert.match(motion, /@keyframes drawer-slide-in/, "motion.css define drawer-slide-in");
 });
