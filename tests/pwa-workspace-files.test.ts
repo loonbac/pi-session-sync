@@ -188,4 +188,6 @@ test("Archivos button lives beside Ramas in the main and mobile headers and moun
   assert.match(drawer, /transition-\[max-width\] duration-200/, "la expansión anima el ancho del panel");
   assert.match(drawer, /w-\[300px\][\s\S]*?Explorador de archivos/, "con un archivo abierto el arbol queda a la izquierda en escritorio");
   assert.match(drawer, /renderNodes\(tree, 0\)/, "el panel izquierdo reutiliza el arbol de archivos");
+  assert.match(drawer, /useExitAnimation\(onClose\)/, "el cierre anima la salida antes de desmontar");
+  assert.match(drawer, /anim-drawer-out/, "el drawer tiene animacion de salida");
 });

@@ -7,6 +7,7 @@ import FileTypeIcon, { type FileIconTone } from "./FileTypeIcon";
 import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { useScrollLock } from "../lib/use-scroll-lock";
+import { useExitAnimation } from "../lib/use-exit-animation";
 import { readCallFailure, type Workspace } from "../lib/workspaces";
 import {
   buildWorkspaceFileTree,
@@ -118,6 +119,7 @@ export default function WorkspaceFilesDrawer({
   const fileRequestRef = useRef(0);
 
   useScrollLock(true);
+  const { closing, requestClose } = useExitAnimation(onClose);
 
   const fetchFiles = useCallback(async (mode: "initial" | "refresh") => {
     const reqId = ++listRequestRef.current;
@@ -226,13 +228,13 @@ export default function WorkspaceFilesDrawer({
           fileRequestRef.current++;
           setOpenFile(null);
         } else {
-          onClose();
+          requestClose();
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, openFile]);
+  }, [openFile, requestClose]);
 
   const files = state.kind === "ready" ? state.files : null;
   const summary = useMemo(() => (files ? summarizeWorkspaceFiles(files) : null), [files]);
@@ -391,14 +393,14 @@ export default function WorkspaceFilesDrawer({
 
   const drawer = (
     <div className="fixed inset-0 z-50 flex justify-end" role="presentation">
-      <div aria-hidden="true" onClick={onClose} className="anim-backdrop-fade absolute inset-0 bg-black/30 dark:bg-black/50" />
+      <div aria-hidden="true" onClick={requestClose} className={`${closing ? "anim-backdrop-out" : "anim-backdrop-fade"} absolute inset-0 bg-black/30 dark:bg-black/50`} />
       <aside
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="files-drawer-title"
-        className={`anim-drawer-in relative z-10 flex h-dvh w-full flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none transition-[max-width] duration-200 ease-out ${
+        className={`${closing ? "anim-drawer-out" : "anim-drawer-in"} relative z-10 flex h-dvh w-full flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none transition-[max-width] duration-200 ease-out ${
           openFile ? "max-w-[min(94vw,980px)]" : "max-w-[560px]"
         }`}
       >
@@ -464,7 +466,7 @@ export default function WorkspaceFilesDrawer({
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 aria-label="Cerrar explorador de archivos"
                 title="Cerrar (Esc)"
                 className="btn-spring inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink sm:min-h-8 sm:min-w-8"

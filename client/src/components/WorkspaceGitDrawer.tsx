@@ -6,6 +6,7 @@ import GitGraphView from "./GitGraphView";
 import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { useScrollLock } from "../lib/use-scroll-lock";
+import { useExitAnimation } from "../lib/use-exit-animation";
 import { readCallFailure, type Workspace } from "../lib/workspaces";
 import {
   filterGitBranches,
@@ -77,6 +78,7 @@ export default function WorkspaceGitDrawer({
   const requestIdRef = useRef(0);
 
   useScrollLock(true);
+  const { closing, requestClose } = useExitAnimation(onClose);
 
   const fetchSnapshot = useCallback(async (mode: "initial" | "refresh") => {
     const reqId = ++requestIdRef.current;
@@ -138,12 +140,12 @@ export default function WorkspaceGitDrawer({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        requestClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [requestClose]);
 
   const snapshot = state.kind === "ready" ? state.data : null;
   const filteredLocal = useMemo(
@@ -166,8 +168,8 @@ export default function WorkspaceGitDrawer({
     <div className="fixed inset-0 z-50 flex justify-end" role="presentation">
       <div
         aria-hidden="true"
-        onClick={onClose}
-        className="anim-backdrop-fade absolute inset-0 bg-black/30 dark:bg-black/50"
+        onClick={requestClose}
+        className={`${closing ? "anim-backdrop-out" : "anim-backdrop-fade"} absolute inset-0 bg-black/30 dark:bg-black/50`}
       />
       <aside
         ref={panelRef}
@@ -175,7 +177,7 @@ export default function WorkspaceGitDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="git-drawer-title"
-        className="anim-drawer-in relative z-10 flex h-dvh w-full max-w-[580px] flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none"
+        className={`${closing ? "anim-drawer-out" : "anim-drawer-in"} relative z-10 flex h-dvh w-full max-w-[580px] flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none`}
       >
         {/* Header */}
         <header className="shrink-0 border-b border-line px-4 pb-3 pt-3.5">
@@ -240,7 +242,7 @@ export default function WorkspaceGitDrawer({
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 aria-label="Cerrar panel de git"
                 title="Cerrar (Esc)"
                 className="btn-spring inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink sm:min-h-8 sm:min-w-8"

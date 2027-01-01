@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { useScrollLock } from "../lib/use-scroll-lock";
+import { useExitAnimation } from "../lib/use-exit-animation";
 import {
   folderLabel,
   foldersUrl,
@@ -74,17 +75,18 @@ export default function WorkspacePicker({
   }, [load]);
 
   useScrollLock(true);
+  const { closing, requestClose } = useExitAnimation(onClose);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        requestClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [requestClose]);
 
   const isGit = isCurrentFolderGit(listing, knownGitFlags);
   const parent = parentFolderPath(listing);
@@ -115,7 +117,7 @@ export default function WorkspacePicker({
         current.path
       );
       onCreated(created);
-      onClose();
+      requestClose();
     } catch {
       setError("sin conexión — no se pudo crear el workspace");
     } finally {
@@ -128,11 +130,11 @@ export default function WorkspacePicker({
       role="dialog"
       aria-modal="true"
       aria-labelledby="workspace-picker-title"
-      className="anim-backdrop-enter fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-3 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
+      className={`${closing ? "anim-backdrop-out" : "anim-backdrop-enter"} fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-3 backdrop-blur-sm sm:items-center`}
+      onClick={requestClose}
     >
       <div
-        className="anim-panel-enter flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-[12px] border border-line bg-surface shadow-overlay"
+        className={`${closing ? "anim-panel-out" : "anim-panel-enter"} flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-[12px] border border-line bg-surface shadow-overlay`}
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -143,7 +145,7 @@ export default function WorkspacePicker({
           <button
             type="button"
             aria-label="Cerrar"
-            onClick={onClose}
+            onClick={requestClose}
             className="btn-spring flex size-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
