@@ -1676,7 +1676,6 @@ function App() {
         </div>
         <HomeView
           token={token}
-          homeAgent={homeAgent}
           conversations={homeConversations}
           pendingApprovals={homePendingApprovals}
           notifications={homeNotifications}
@@ -1930,8 +1929,7 @@ function App() {
                 return (
                   <HomeView
                     token={token}
-                    homeAgent={homeAgent}
-                    conversations={homeConversations}
+                              conversations={homeConversations}
                     pendingApprovals={homePendingApprovals}
                     notifications={homeNotifications}
                     onOpenSession={setSelectedId}
