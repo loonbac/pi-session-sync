@@ -376,7 +376,7 @@ export default function HomeView({
                         ? resumeConversation(conversation.sessionId)
                         : onOpenSession(conversation.sessionId)
                     }
-                    className="btn-spring flex min-w-0 flex-1 basis-48 items-center justify-between gap-3 py-0.5 text-left"
+                    className="flex min-w-0 flex-1 basis-48 items-center justify-between gap-3 py-0.5 text-left transition-colors"
                   >
                     <span className="min-w-0 truncate text-[14.5px] text-ink">{conversation.name}</span>
                     <span className="shrink-0 text-[12.5px] tabular-nums text-ink-3">

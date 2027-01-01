@@ -85,6 +85,16 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
       const rowRect = row.getBoundingClientRect();
       out.chipsInsideRow = persRect.right <= liRect.right + 1 && persRect.left >= liRect.left - 1;
       out.sameLineGap = Math.abs(rowRect.top - persRect.top) < 4 ? Math.round(persRect.left - rowRect.right) : -1;
+      // Hover coverage (regresion del usuario): el fondo hover vive en el li
+      // contenedor completo y NO en el boton interior; en reposo su fondo es
+      // transparente para que el :hover pinte toda la fila de una vez.
+      out.liHasHover = rowLi.className.includes("hover:bg-hover");
+      out.buttonHasHover = row.className.includes("hover:bg-hover");
+      out.liBgRest = getComputedStyle(rowLi).backgroundColor;
+      // Sin btn-spring en el boton interior: su :hover scale(1.06) lo
+      // desbordaba a la izquierda (la "V" fuera del fondo) y a la derecha
+      // invadiendo el chip Persistente.
+      out.buttonHasSpring = row.className.includes("btn-spring");
     }
     row.click();
     await waitFor(
@@ -111,6 +121,10 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
       rowVisible?: boolean;
       chipsInsideRow?: boolean;
       sameLineGap?: number;
+      liHasHover?: boolean;
+      buttonHasHover?: boolean;
+      liBgRest?: string;
+      buttonHasSpring?: boolean;
       resumedToChat?: boolean;
       flowError?: string;
       boundaryShown?: boolean;
@@ -120,6 +134,10 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
     assert.equal(out.rowVisible, true, "la conversacion offline tiene fila visible");
     assert.equal(out.chipsInsideRow, true, "los chips de modo quedan dentro del rectangulo de la fila (hover completo)");
     assert.ok((out.sameLineGap ?? -1) === -1 || out.sameLineGap >= 4, "gap limpio entre la fecha y el chip Persistente en la misma linea");
+    assert.equal(out.liHasHover, true, "el hover esta en el li contenedor de toda la fila");
+    assert.equal(out.buttonHasHover, false, "el boton interior NO tiene hover propio (no recorta el fondo)");
+    assert.equal(out.liBgRest, "rgba(0, 0, 0, 0)", "en reposo el fondo de la fila es transparente y el :hover lo pinta completo");
+    assert.equal(out.buttonHasSpring, false, "sin btn-spring: su scale(1.06) al hover desborda el titulo y la fecha sobre los chips");
     assert.equal(out.resumedToChat, true, "tocarla la reanuda y abre el chat");
     assert.equal(out.boundaryShown, false, "sin pantalla de error");
     assert.equal(started, true, "el servidor recibio POST /home-agent/start");
