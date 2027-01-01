@@ -155,7 +155,9 @@ export default function ApprovalCard({
   onSubmitted,
   onAnswerChange,
   resettable = true,
+  variant,
 }: ApprovalCardProps) {
+  const inline = variant === "inline";
   const t = { ...DEFAULT_LABELS, ...labels };
   const [qi, setQi] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number[]>>({});
@@ -260,7 +262,7 @@ export default function ApprovalCard({
 
   if (sent) {
     return (
-      <div className="mx-auto flex w-full max-w-md items-center justify-center gap-3" style={{ animation: "pop-in 260ms cubic-bezier(0.23,1,0.32,1) both" }}>
+      <div className={inline ? "flex w-full items-center gap-3" : "mx-auto flex w-full max-w-md items-center justify-center gap-3"} style={{ animation: "pop-in 260ms cubic-bezier(0.23,1,0.32,1) both" }}>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-surface py-1 pr-2.5 pl-1 text-[14.5px] font-medium text-green shadow-raised ring-1 ring-line">
           <span className="flex size-4.5 items-center justify-center rounded-full bg-green text-white">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
@@ -277,9 +279,9 @@ export default function ApprovalCard({
   }
 
   return (
-    <div className="mx-auto w-full max-w-md">
-      <div className="anim-panel-enter relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line">
-        <div className="flex min-w-0 items-center justify-between gap-2 border-b border-line bg-inset px-3.5 py-2 text-[12px] text-ink-2">
+    <div className={inline ? "w-full" : "mx-auto w-full max-w-md"}>
+      <div className={inline ? "anim-panel-enter relative overflow-hidden" : "anim-panel-enter relative overflow-hidden rounded-[12px] bg-surface shadow-card ring-1 ring-line"}>
+        <div className={inline ? "hidden" : "flex min-w-0 items-center justify-between gap-2 border-b border-line bg-inset px-3.5 py-2 text-[12px] text-ink-2"}>
           <span className="truncate font-medium">Pregunta</span>
           <button
             type="button"
@@ -290,7 +292,7 @@ export default function ApprovalCard({
             <Ico size={14} sw={2.2} path={<path d="M18 6L6 18M6 6l12 12" />} />
           </button>
         </div>
-        <div className="p-3.5">
+        <div className={inline ? "" : "p-3.5"}>
           {/* the question itself is the heading. Intentional exception to the
               no-layout-animation rule: this single viewport's height must
               track the sliding question track; cost is one card on change. */}
