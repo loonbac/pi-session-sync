@@ -26,7 +26,8 @@ test("EngramView provides a minimal overview -> project -> reading flow backed b
 
 test("main.tsx adds Memoria Engram rail action and mounts EngramView in place of chat", () => {
   const main = source("main.tsx");
-  assert.match(main, /import EngramView from "\.\/components\/EngramView"/);
-  assert.match(main, /<span className="roam-name">Memoria Engram<\/span>/);
+  assert.match(main, /lazy\(\(\) => import\("\.\/components\/EngramView"\)\)/, "EngramView se carga lazy");
+  assert.match(source("components/HomeView.tsx"), /Memoria Engram/, "chip de Inicio a Memoria Engram");
+  assert.match(main, /onOpenEngram=\{\(\) => withViewTransition\(\(\) => setMainView\(\{ kind: "engram"/, "el chip de Inicio abre EngramView");
   assert.match(main, /<EngramView/);
 });

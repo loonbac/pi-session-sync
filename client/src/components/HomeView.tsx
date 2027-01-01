@@ -182,6 +182,8 @@ export default function HomeView({
   pendingApprovals,
   notifications,
   onOpenSession,
+  onNewWorkspace,
+  onOpenEngram,
   onNotice
 }: {
   token: string;
@@ -190,6 +192,8 @@ export default function HomeView({
   pendingApprovals: HomePendingApproval[];
   notifications: HomeNotification[];
   onOpenSession: (sessionId: string) => void;
+  onNewWorkspace: () => void;
+  onOpenEngram: () => void;
   onNotice: (message: string) => void;
 }) {
   const [draft, setDraft] = useState("");
@@ -301,13 +305,27 @@ export default function HomeView({
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
             </button>
           </form>
-          <div className="mt-3.5 flex items-center justify-center gap-2">
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
             <span
               aria-current="true"
               className="rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink shadow-card"
             >
               Chat
             </span>
+            <button
+              type="button"
+              onClick={onNewWorkspace}
+              className="btn-spring rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink-2 shadow-card hover:text-ink"
+            >
+              Nuevo workspace
+            </button>
+            <button
+              type="button"
+              onClick={onOpenEngram}
+              className="btn-spring rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink-2 shadow-card hover:text-ink"
+            >
+              Memoria Engram
+            </button>
             {homeAgent.live && (
               <button
                 type="button"
