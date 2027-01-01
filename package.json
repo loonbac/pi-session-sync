@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "test": "tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "prepare": "npm run build",
-    "pretest": "node scripts/ensure-shell.mjs"
+    "pretest": "node scripts/ensure-shell.mjs",
+    "test:devices": "tsx --test tests/pwa-device-matrix-probe.test.ts tests/pwa-mobile-navigation-probe.test.ts"
   },
   "pi": {
     "extensions": [
