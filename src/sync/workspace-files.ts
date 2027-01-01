@@ -40,6 +40,10 @@ export interface WorkspaceFileEntry {
   stagedStatus: GitChangeCode | null;
   /** Worktree (unstaged) change code, when the file also has unstaged changes. */
   unstagedStatus: GitChangeCode | null;
+  /** True when gitignore excludes this entry (shown greyed, VS Code style). */
+  ignored: boolean;
+  /** True for collapsed placeholder folders of ignored directories (lazy). */
+  stub: boolean;
 }
 
 export type WorkspaceFileErrorCode = "invalid_path" | "not_found" | "not_file" | "too_large" | "binary";
@@ -146,8 +150,14 @@ function walkFallbackFiles(root: string, dir: string, depth: number, out: string
  * per-file git status indicator (`M`/`A`/`D`/`R`/`?`/`U`) like VS Code's
  * explorer decorations. Non-git folders fall back to a bounded walk.
  */
-export async function listWorkspaceFiles(workspacePath: string): Promise<WorkspaceFileEntry[]> {
+export async function listWorkspaceFiles(
+  workspacePath: string,
+  prefix?: string
+): Promise<WorkspaceFileEntry[]> {
   const root = resolve(workspacePath);
+  if (prefix !== undefined && prefix !== "") {
+    return listWorkspaceFilesUnderPrefix(root, prefix);
+  }
   const filesStdout = await runGitList(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   const paths: string[] = [];
   let statusMap = new Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket; stagedStatus: GitChangeCode | null; unstagedStatus: GitChangeCode | null }>();
@@ -184,11 +194,126 @@ export async function listWorkspaceFiles(workspacePath: string): Promise<Workspa
       status: found ? found.status : null,
       bucket: found ? found.bucket : null,
       stagedStatus: found ? found.stagedStatus : null,
-      unstagedStatus: found ? found.unstagedStatus : null
+      unstagedStatus: found ? found.unstagedStatus : null,
+      ignored: false,
+      stub: false
     };
   });
   entries.sort((a, b) => a.path.localeCompare(b.path));
+
+  // Ignored entries (VS Code shows them greyed): top-level ignored files are
+  // listed directly; ignored directories become collapsed stubs whose
+  // contents load lazily via ?prefix= (avoids enumerating node_modules).
+  if (filesStdout !== null) {
+    const ignoredStdout = await runGitList(root, [
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard"
+    ]);
+    if (ignoredStdout !== null) {
+      const listed = new Set(entries.map((e) => e.path));
+      const stubs = new Set<string>();
+      for (const rawPath of ignoredStdout.split("\0")) {
+        if (!rawPath) continue;
+        const slash = rawPath.indexOf("/");
+        if (slash < 0) {
+          if (!listed.has(rawPath)) {
+            entries.push({
+              path: rawPath,
+              status: null,
+              bucket: null,
+              stagedStatus: null,
+              unstagedStatus: null,
+              ignored: true,
+              stub: false
+            });
+          }
+        } else {
+          const dir = rawPath.slice(0, slash);
+          if (!SKIP_ROOT_STUBS.has(dir)) stubs.add(dir);
+        }
+        if (stubs.size >= 50) break;
+      }
+      for (const dir of stubs) {
+        const stubPath = `${dir}/`;
+        if (!listed.has(stubPath)) {
+          entries.push({
+            path: stubPath,
+            status: null,
+            bucket: null,
+            stagedStatus: null,
+            unstagedStatus: null,
+            ignored: true,
+            stub: true
+          });
+        }
+      }
+      entries.sort((a, b) => a.path.localeCompare(b.path));
+    }
+  }
   return entries;
+}
+
+const SKIP_ROOT_STUBS = new Set([".git"]);
+
+function assertSafePrefix(root: string, prefix: string): string {
+  const rel = prefix.trim().replace(/\/$/, "");
+  if (
+    !rel ||
+    rel.length > 512 ||
+    rel.includes("\0") ||
+    isAbsolute(rel) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel) ||
+    rel.split(/[\\/]/).some((part) => part === "..")
+  ) {
+    throw new WorkspaceFileError("invalid_path", "Ruta de carpeta inválida.");
+  }
+  const candidate = resolve(root, rel);
+  if (candidate !== root && !candidate.startsWith(`${root}${sep}`)) {
+    throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+  }
+  // El propio prefijo no puede ser un symlink ni resolver fuera del root:
+  // listar un enlace escaparía nombres fuera del workspace.
+  try {
+    if (lstatSync(candidate).isSymbolicLink()) {
+      throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+    }
+    const realRoot = realpathSync(root);
+    const realCandidate = realpathSync(candidate);
+    if (realCandidate !== realRoot && !realCandidate.startsWith(`${realRoot}${sep}`)) {
+      throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+    }
+  } catch (error) {
+    if (error instanceof WorkspaceFileError) throw error;
+    throw new WorkspaceFileError("not_found", "La carpeta no existe en este workspace.");
+  }
+  return candidate;
+}
+
+/**
+ * Lazily lists one subtree (used to expand ignored stub folders). Walk is
+ * bounded and never follows symlinked directories.
+ */
+function listWorkspaceFilesUnderPrefix(root: string, prefix: string): WorkspaceFileEntry[] {
+  const dir = assertSafePrefix(root, prefix);
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    throw new WorkspaceFileError("not_found", "La carpeta no existe en este workspace.");
+  }
+  const out: string[] = [];
+  walkFallbackFiles(root, dir, 0, out);
+  return out
+    .map((path) => ({
+      path,
+      status: null,
+      bucket: null,
+      stagedStatus: null,
+      unstagedStatus: null,
+      ignored: true,
+      stub: false
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 const LANGUAGE_BY_EXTENSION: Record<string, string> = {

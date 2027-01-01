@@ -27,6 +27,7 @@ type FilesDrawerState =
 type OpenFileState =
   | { kind: "loading"; path: string }
   | { kind: "ready"; path: string; content: string; language: string; sizeBytes: number; truncated: boolean }
+  | { kind: "deleted"; path: string }
   | { kind: "error"; path: string; message: string };
 
 const MAX_RENDERED_LINES = 2000;
@@ -106,6 +107,7 @@ export default function WorkspaceFilesDrawer({
   const [onlyChanged, setOnlyChanged] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [openFile, setOpenFile] = useState<OpenFileState | null>(null);
+  const [loadedStubs, setLoadedStubs] = useState<Set<string>>(new Set());
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -156,7 +158,7 @@ export default function WorkspaceFilesDrawer({
     }
   }, []);
 
-  const openWorkspaceFile = useCallback(async (path: string) => {
+  const openWorkspaceFile = useCallback(async (path: string, entryStatus?: string | null) => {
     const reqId = ++fileRequestRef.current;
     const currentWs = workspaceRef.current;
     setOpenFile({ kind: "loading", path });
@@ -165,6 +167,11 @@ export default function WorkspaceFilesDrawer({
       const response = await fetch(url, { headers: authHeaders(tokenRef.current), cache: "no-store" });
       if (reqId !== fileRequestRef.current) return;
       if (!response.ok) {
+        if (response.status === 404 && entryStatus === "D") {
+          if (reqId !== fileRequestRef.current) return;
+          setOpenFile({ kind: "deleted", path });
+          return;
+        }
         const message = await readCallFailure(response, "no se pudo abrir el archivo");
         if (reqId !== fileRequestRef.current) return;
         setOpenFile({ kind: "error", path, message });
@@ -198,6 +205,7 @@ export default function WorkspaceFilesDrawer({
     setQuery("");
     setOnlyChanged(false);
     setCollapsed(new Set());
+    setLoadedStubs(new Set());
     setOpenFile(null);
     void fetchFiles("initial");
   }, [workspace.id, fetchFiles]);
@@ -231,23 +239,76 @@ export default function WorkspaceFilesDrawer({
   const tree = useMemo(() => buildWorkspaceFileTree(visibleFiles), [visibleFiles]);
   const isRefreshing = state.kind === "ready" && state.refreshing;
 
-  const toggleFolder = useCallback((path: string) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  }, []);
+  const loadStubChildren = useCallback(
+    async (prefix: string) => {
+      if (loadedStubs.has(prefix)) return;
+      setLoadedStubs((prev) => new Set(prev).add(prefix));
+      try {
+        const response = await fetch(
+          `./workspaces/${encodeURIComponent(workspaceRef.current.id)}/files?prefix=${encodeURIComponent(prefix)}`,
+          { headers: authHeaders(tokenRef.current), cache: "no-store" }
+        );
+        if (!response.ok) return;
+        const body = (await response.json()) as { files?: unknown };
+        const loaded = normalizeWorkspaceFiles(body?.files);
+        setState((prev) => {
+          if (prev.kind !== "ready") return prev;
+          const byPath = new Map(prev.files.map((f) => [f.path, f]));
+          for (const f of loaded) byPath.set(f.path, f);
+          return { ...prev, files: [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path)) };
+        });
+      } catch {
+        // La carpeta stub queda expandible para reintentar al volver a tocarla.
+        setLoadedStubs((prev) => {
+          const next = new Set(prev);
+          next.delete(prefix);
+          return next;
+        });
+      }
+    },
+    [loadedStubs]
+  );
+
+  const toggleFolder = useCallback(
+    (path: string, isStub: boolean) => {
+      const expanding = collapsed.has(path);
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (next.has(path)) next.delete(path);
+        else next.add(path);
+        return next;
+      });
+      if (expanding && isStub) void loadStubChildren(path);
+    },
+    [collapsed, loadStubChildren]
+  );
 
   const fullTree = useMemo(() => (files ? buildWorkspaceFileTree(files) : []), [files]);
   const filtering = query.trim() !== "" || onlyChanged;
   useEffect(() => {
     if (files) {
-      setCollapsed(new Set(collectFolderPaths(fullTree)));
+      const all = collectFolderPaths(fullTree);
+      let saved: string[] | null = null;
+      try {
+        const raw = localStorage.getItem(`piFilesExpanded:${workspace.id}`);
+        if (raw) saved = JSON.parse(raw) as string[];
+      } catch {
+        saved = null;
+      }
+      setCollapsed(new Set(saved ? all.filter((path) => !saved.includes(path)) : all));
     }
     // Solo al cambiar el workspace/archivos; el filtro expande temporalmente.
   }, [workspace.id, files]);
+
+  useEffect(() => {
+    if (!files) return;
+    try {
+      const expanded = collectFolderPaths(fullTree).filter((path) => !collapsed.has(path));
+      localStorage.setItem(`piFilesExpanded:${workspace.id}`, JSON.stringify(expanded));
+    } catch {
+      // Sin almacenamiento: el explorador sigue trabajando sin persistencia.
+    }
+  }, [collapsed, workspace.id]);
 
   const renderNodes = (nodes: WorkspaceFileTreeNode[], depth: number): React.ReactNode => (
     <ul className="flex flex-col">
@@ -258,7 +319,7 @@ export default function WorkspaceFilesDrawer({
             <li key={node.path}>
               <button
                 type="button"
-                onClick={() => toggleFolder(node.path)}
+                onClick={() => toggleFolder(node.path, node.entry?.stub === true)}
                 aria-expanded={!isCollapsed}
                 className="btn-row-spring flex min-h-8 w-full items-center gap-1 rounded-[3px] py-1 pr-2 text-left text-[13px] text-ink-2 hover:bg-hover"
                 style={{ paddingLeft: `${6 + depth * 14}px` }}
@@ -278,7 +339,7 @@ export default function WorkspaceFilesDrawer({
                   <path d="m6 9 6 6 6-6" />
                 </svg>
                 <FileTypeIcon path={node.path} kind="folder" tone={node.tone ? (TONE_ICON[node.tone] ?? "ink3") : "ink3"} />
-                <span className={`min-w-0 flex-1 truncate font-medium ${node.tone ? (TONE_NAME_CLASS[node.tone] ?? "text-ink-2") : "text-ink-2"}`}>{node.name}</span>
+                <span className={`min-w-0 flex-1 truncate font-medium ${node.entry?.stub ? "text-ink-4" : node.tone ? (TONE_NAME_CLASS[node.tone] ?? "text-ink-2") : "text-ink-2"}`}>{node.name}</span>
                 {node.tone && <span aria-label="Contiene cambios" title="Contiene archivos con cambios" className={`size-1.5 shrink-0 rounded-full ${TONE_DOT_CLASS[node.tone] ?? "bg-orange"}`} />}
               </button>
               {!isCollapsed && renderNodes(node.children, depth + 1)}
@@ -290,7 +351,9 @@ export default function WorkspaceFilesDrawer({
         const stagedStatus = entry?.stagedStatus ?? null;
         const unstagedStatus = entry?.unstagedStatus ?? null;
         const nameTone =
-          entry?.bucket === "conflicted" || status === "U"
+          entry?.ignored
+            ? "text-ink-4"
+            : entry?.bucket === "conflicted" || status === "U"
             ? "text-red"
             : entry?.bucket === "untracked" || status === "?"
               ? "text-green"
@@ -301,7 +364,7 @@ export default function WorkspaceFilesDrawer({
           <li key={node.path}>
             <button
               type="button"
-              onClick={() => void openWorkspaceFile(node.path)}
+              onClick={() => void openWorkspaceFile(node.path, status)}
               title={entry ? `${node.path} — ${describeWorkspaceFileStatus(entry)}` : node.path}
               className="btn-row-spring flex min-h-8 w-full items-center gap-1.5 rounded-[3px] py-1 pr-2 text-left text-[13px] hover:bg-hover"
               style={{ paddingLeft: `${6 + depth * 14 + 16}px` }}
@@ -441,6 +504,15 @@ export default function WorkspaceFilesDrawer({
                 ))}
               </div>
             )}
+            {openFile.kind === "deleted" && (
+              <div className="flex flex-col items-center gap-2 rounded-control border border-line bg-surface px-4 py-8 text-center">
+                <span className="inline-flex size-9 items-center justify-center rounded-[4px] bg-red-tint font-mono text-[14px] font-bold text-red">D</span>
+                <p className="text-[14px] font-medium text-ink">Archivo eliminado</p>
+                <p className="max-w-[36ch] text-[12.5px] text-ink-3">
+                  Este archivo ya no existe en el disco (borrado en git). Su contenido no se puede mostrar.
+                </p>
+              </div>
+            )}
             {openFile.kind === "error" && (
               <div className="flex flex-col gap-3">
                 <InlineAlert role="alert" message={openFile.message} />
@@ -460,7 +532,11 @@ export default function WorkspaceFilesDrawer({
                 <CodeBlock
                   variant="Code"
                   filename={openFile.path.split("/").pop() ?? openFile.path}
-                  lines={openFile.content.replace(/\r\n/g, "\n").split("\n").slice(0, MAX_RENDERED_LINES)}
+                  lines={openFile.content
+                    .replace(/\r\n/g, "\n")
+                    .split("\n")
+                    .slice(0, MAX_RENDERED_LINES)
+                    .map((line) => (line.length > 500 ? `${line.slice(0, 500)} …` : line))}
                   code={openFile.content}
                 />
                 {openFile.truncated && (

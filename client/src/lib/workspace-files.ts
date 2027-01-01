@@ -12,6 +12,8 @@ export interface WorkspaceFileEntry {
   bucket: WorkspaceFileStatusBucket | null;
   stagedStatus: WorkspaceFileChangeCode | null;
   unstagedStatus: WorkspaceFileChangeCode | null;
+  ignored: boolean;
+  stub: boolean;
 }
 
 export interface WorkspaceFileTreeNode {
@@ -41,6 +43,8 @@ export function normalizeWorkspaceFiles(raw: unknown): WorkspaceFileEntry[] {
     if (!isRecord(item) || typeof item.path !== "string") continue;
     const path = item.path.trim();
     if (!path || path.startsWith("/") || path.split("/").includes("..")) continue;
+    const stub = item.stub === true;
+    if (!stub && path.endsWith("/")) continue;
     const asCode = (v: unknown): WorkspaceFileChangeCode | null =>
       typeof v === "string" && VALID_CODES.has(v as WorkspaceFileChangeCode)
         ? (v as WorkspaceFileChangeCode)
@@ -53,7 +57,9 @@ export function normalizeWorkspaceFiles(raw: unknown): WorkspaceFileEntry[] {
           ? (item.bucket as WorkspaceFileStatusBucket)
           : null,
       stagedStatus: asCode(item.stagedStatus),
-      unstagedStatus: asCode(item.unstagedStatus)
+      unstagedStatus: asCode(item.unstagedStatus),
+      ignored: item.ignored === true,
+      stub
     });
   }
   out.sort((a, b) => a.path.localeCompare(b.path));
@@ -133,6 +139,22 @@ export function buildWorkspaceFileTree(files: readonly WorkspaceFileEntry[]): Wo
   };
 
   for (const entry of files) {
+    if (entry.stub) {
+      const folderPath = entry.path.replace(/\/$/, "");
+      const name = folderPath.split("/").pop() ?? folderPath;
+      if (!root.children.some((c) => c.path === folderPath)) {
+        root.children.push({
+          name,
+          path: folderPath,
+          kind: "folder",
+          children: [],
+          entry,
+          hasChanges: false,
+          tone: null
+        });
+      }
+      continue;
+    }
     const parts = entry.path.split("/").filter((part) => part.length > 0);
     if (parts.length === 0) continue;
     let node = root;

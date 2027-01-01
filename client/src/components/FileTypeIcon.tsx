@@ -130,29 +130,122 @@ export default function FileTypeIcon({
 
   const fileKind = workspaceFileKind(path);
   const color = TONE_VAR[fileKind.tone];
-  const fontSize = fileKind.label.length >= 3 ? 5.2 : 6.4;
+  const stroke = { fill: "none", stroke: color, strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  const glyph = (() => {
+    switch (fileKind.label) {
+      case "TS":
+      case "JS":
+        return (
+          <text x="12" y="15.8" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="6" fontWeight="800" fill={color}>
+            {fileKind.label}
+          </text>
+        );
+      case "{}":
+        return <path d="M8 4c-1.5 0-2 1-2 3v3c0 1-.5 1.5-1.5 2C5.5 13 6 13.5 6 14.5v3c0 2 .5 3 2 3M16 4c1.5 0 2 1 2 3v3c0 1 .5 1.5 1.5 2-.5 0-1.5.5-1.5 2.5v3c0 2-.5 3-2 3" {...stroke} />;
+      case "MD":
+        return (
+          <g {...stroke}>
+            <path d="M6 6h12M6 10h8M6 14h10M6 18h6" />
+          </g>
+        );
+      case "#":
+        return (
+          <g {...stroke}>
+            <path d="M9 4 7.5 20M16.5 4 15 20M4.5 9h16M3.5 15h16" />
+          </g>
+        );
+      case "<>":
+        return <path d="M8 7 3.5 12 8 17M16 7l4.5 5L16 17" {...stroke} />;
+      case ">_":
+        return (
+          <g {...stroke}>
+            <path d="M5 8l4 4-4 4M12 17h7" />
+          </g>
+        );
+      case "GIT":
+        return (
+          <g {...stroke}>
+            <circle cx="6" cy="6" r="2.2" fill={color} stroke="none" />
+            <circle cx="6" cy="18" r="2.2" fill={color} stroke="none" />
+            <circle cx="17" cy="8" r="2.2" fill={color} stroke="none" />
+            <path d="M6 8.2v7.6M17 10.2c0 4-6 3.4-9 5.4" />
+          </g>
+        );
+      case "IMG":
+      case "SVG":
+        return (
+          <g {...stroke}>
+            <rect x="4" y="5" width="16" height="14" rx="1.5" />
+            <circle cx="9" cy="10" r="1.6" fill={color} stroke="none" />
+            <path d="m4 16 5-4 3.5 3L17 11l3 3" />
+          </g>
+        );
+      case "PDF":
+        return (
+          <g {...stroke}>
+            <path d="M6 7h9M6 11h12M6 15h7" />
+            <path d="M15 3v18" strokeOpacity="0.6" />
+          </g>
+        );
+      case "ZIP":
+        return (
+          <g {...stroke}>
+            <rect x="5" y="4" width="14" height="16" rx="1.5" />
+            <path d="M12 4v5M12 12v2M12 17v2" strokeWidth="2.4" />
+          </g>
+        );
+      case "SQL":
+        return (
+          <g {...stroke}>
+            <ellipse cx="12" cy="6" rx="7" ry="2.6" />
+            <path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6" />
+          </g>
+        );
+      case "CFG":
+      case "TML":
+      case "YML":
+        return (
+          <g {...stroke}>
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9 18 18M18 6l-2.1 2.1M8.1 15.9 6 18" />
+          </g>
+        );
+      case "FNT":
+        return (
+          <text x="12" y="16.5" textAnchor="middle" fontFamily="Georgia, serif" fontSize="10" fontWeight="700" fill={color}>
+            A
+          </text>
+        );
+      case "BIN":
+        return (
+          <g fill={color}>
+            <rect x="5" y="5" width="4" height="4" rx="1" />
+            <rect x="15" y="5" width="4" height="4" rx="1" />
+            <rect x="10" y="10" width="4" height="4" rx="1" />
+            <rect x="5" y="15" width="4" height="4" rx="1" />
+            <rect x="15" y="15" width="4" height="4" rx="1" />
+          </g>
+        );
+      default:
+        return (
+          <text x="12" y="15.8" textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize={fileKind.label.length >= 3 ? 5.2 : 6.4} fontWeight="700" fill={color}>
+            {fileKind.label}
+          </text>
+        );
+    }
+  })();
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
       <path
         d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"
         fill="none"
         stroke={color}
-        strokeOpacity="0.55"
-        strokeWidth="1.6"
+        strokeOpacity="0.5"
+        strokeWidth="1.5"
         strokeLinejoin="round"
       />
-      <path d="M14 2v6h6" fill="none" stroke={color} strokeOpacity="0.55" strokeWidth="1.6" strokeLinejoin="round" />
-      <text
-        x="12"
-        y="15.5"
-        textAnchor="middle"
-        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-        fontSize={fontSize}
-        fontWeight="700"
-        fill={color}
-      >
-        {fileKind.label}
-      </text>
+      <path d="M14 2v6h6" fill="none" stroke={color} strokeOpacity="0.5" strokeWidth="1.5" strokeLinejoin="round" />
+      {glyph}
     </svg>
   );
 }

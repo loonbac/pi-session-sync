@@ -1624,11 +1624,17 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
           return;
         }
-        listWorkspaceFiles(workspace.path).then(
+        const prefixParam = new URL(req.url ?? "", "http://127.0.0.1").searchParams.get("prefix");
+        listWorkspaceFiles(workspace.path, prefixParam ?? undefined).then(
           (files) => {
             sendJson(req, res, 200, JSON.stringify({ files }), { "cache-control": "no-cache" });
           },
-          () => {
+          (error: unknown) => {
+            if (error instanceof WorkspaceFileError) {
+              const status = error.code === "invalid_path" ? 400 : 404;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+              return;
+            }
             res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "io_error" }));
           }
         );
