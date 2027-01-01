@@ -135,11 +135,19 @@ const EFFORT_LEVELS: Array<{ value: string; label: string }> = [
 
 function formatTokenCount(count: number): string {
   if (count < 1000) return `${Math.round(count)}`;
+  if (count >= 1_000_000) {
+    const millions = count / 1_000_000;
+    return `${millions >= 10 ? Math.round(millions) : millions.toFixed(1).replace(/\.0$/, "")}M`;
+  }
   const thousands = count / 1000;
   return `${thousands >= 100 ? Math.round(thousands) : thousands.toFixed(1).replace(/\.0$/, "")}k`;
 }
 
-async function fetchThread(token: string, sessionId: string, since?: string): Promise<{ entries: ChatEntry[]; todos: TodoTask[] }> {
+async function fetchThread(
+  token: string,
+  sessionId: string,
+  since?: string
+): Promise<{ entries: ChatEntry[]; todos: TodoTask[]; thinkingLevel?: string }> {
   const params = new URLSearchParams({ sessionId });
   if (since) params.set("since", since);
   const response = await fetch(`./thread?${params.toString()}`, {
@@ -149,12 +157,17 @@ async function fetchThread(token: string, sessionId: string, since?: string): Pr
   const body = (await response.json()) as {
     entries?: ChatEntry[];
     todos?: Array<{ id: number; title: string; status: string; note?: string }>;
+    thinkingLevel?: string;
   };
   const todos: TodoTask[] = (body.todos ?? []).map((todo) => ({
     ...todo,
     status: parseTodoStatus(todo.status)
   }));
-  return { entries: body.entries ?? [], todos };
+  const thinkingLevel =
+    typeof body.thinkingLevel === "string" && body.thinkingLevel.trim().length > 0
+      ? body.thinkingLevel.trim()
+      : undefined;
+  return { entries: body.entries ?? [], todos, ...(thinkingLevel ? { thinkingLevel } : {}) };
 }
 
 /** Lo que la cabecera dice además del nombre: solo estados, no trabajo. */
@@ -367,6 +380,7 @@ export default function ChatView({
   const [modelState, setModelState] = useState<"idle" | "switching" | "switched" | "failed">("idle");
   const [contextOpen, setContextOpen] = useState(false);
   const [effortOverride, setEffortOverride] = useState<string | null>(null);
+  const [threadThinkingLevel, setThreadThinkingLevel] = useState<string | null>(null);
 
   useEffect(() => {
     if (thinkingLevel) setEffortOverride(null);
@@ -421,8 +435,10 @@ export default function ChatView({
   const rootRef = useRef<HTMLDivElement>(null);
   const composerAnchorRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLButtonElement>(null);
+  const contextRef = useRef<HTMLButtonElement>(null);
   const selectedModelRef = useRef<HTMLButtonElement>(null);
   const [modelMenuPos, setModelMenuPos] = useState<{ left: number; bottom: number; maxHeight: number }>({ left: 8, bottom: 0, maxHeight: 320 });
+  const [contextMenuPos, setContextMenuPos] = useState<{ left: number; bottom: number; maxHeight: number }>({ left: 8, bottom: 0, maxHeight: 360 });
   const pinnedRef = useRef(true);
   const showDebug = new URLSearchParams(location.search).get("debug") === "1";
   const [debugInfo, setDebugInfo] = useState("");
@@ -477,6 +493,7 @@ export default function ChatView({
         const applyFresh = () => {
         if (!mountedRef.current) return;
         setTodos(fresh.todos);
+        if (fresh.thinkingLevel) setThreadThinkingLevel(fresh.thinkingLevel);
         const { partial, committed, nextCursor } = partitionThreadEntries(fresh.entries);
         if (nextCursor) {
           cursor.current = nextCursor;
@@ -508,6 +525,8 @@ export default function ChatView({
 
   useEffect(() => {
     queuedSendsRef.current = [];
+    setThreadThinkingLevel(null);
+    setContextOpen(false);
     setResumeOpen(false);
     setResumeSessions([]);
     setResumeError("");
@@ -857,9 +876,9 @@ export default function ChatView({
     isReachable: isReachable && source !== "transcript"
   });
   const isWorking = workIndicatorLabel !== "";
-  // Se puede detener mientras la sesión reporta trabajo, aunque ya esté
-  // saliendo texto: por eso mira la actividad viva y no `isWorking`.
-  const canStop = working !== "" && isReachable && !isStarting;
+  // Se puede detener mientras la sesión reporta trabajo o tiene una tarea en
+  // curso, aunque ya esté saliendo texto: así coincide con el indicador vivo.
+  const canStop = (working !== "" || hasActiveTodo) && isReachable && !isStarting;
 
   // Reafirma el fondo por frame mientras la respuesta llega o el turno trabaja,
   // solo si el usuario está al fondo.
@@ -1241,6 +1260,19 @@ export default function ChatView({
     });
   }, [modelMenuOpen, model, provider]);
 
+  useLayoutEffect(() => {
+    if (!contextOpen) return;
+    const trigger = contextRef.current;
+    if (!trigger) return;
+    const t = trigger.getBoundingClientRect();
+    const width = Math.min(300, window.innerWidth - 24);
+    setContextMenuPos({
+      left: Math.max(12, Math.min(t.left, window.innerWidth - width - 12)),
+      bottom: window.innerHeight - t.top + 8,
+      maxHeight: Math.max(160, Math.min(440, t.top - 16))
+    });
+  }, [contextOpen, entries.length]);
+
   type ComposerMenuItem = {
     key: string;
     glyph: "clip" | "at" | "slash" | "up" | "dir";
@@ -1425,18 +1457,29 @@ export default function ChatView({
   const isPlusOpen = composerMenu.kind === "plus";
 
   useEffect(() => {
-    if (!modelMenuOpen && !isComposerMenuExplicit) return;
+    if (!modelMenuOpen && !contextOpen && !isComposerMenuExplicit) return;
     const close = (event: PointerEvent) => {
       if (!(event.target as Element).closest("[data-composer]")) {
         setModelMenuOpen(false);
+        setContextOpen(false);
         setComposerMenu((current) =>
           current.kind === "plus" || current.kind === "commands" ? { kind: "closed" } : current
         );
       }
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setModelMenuOpen(false);
+        setContextOpen(false);
+      }
+    };
     document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [modelMenuOpen, isComposerMenuExplicit]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [modelMenuOpen, contextOpen, isComposerMenuExplicit]);
 
   useEffect(() => {
     if (!previewImage) return;
@@ -1481,9 +1524,13 @@ export default function ChatView({
     const windowTokens = models?.find((candidate) => candidate.provider === provider && candidate.id === model)
       ?.contextWindow;
     const pct = windowTokens ? Math.min(100, Math.round((used / windowTokens) * 100)) : null;
-    return { used, window: windowTokens, pct, usage: last.usage, modelName: last.model ?? currentModelName };
+    const matchedLastModel = last.model
+      ? models?.find((candidate) => candidate.id === last.model)
+      : undefined;
+    const modelName = matchedLastModel?.name ?? currentModelName ?? last.model;
+    return { used, window: windowTokens, pct, usage: last.usage, modelName };
   })();
-  const currentEffort = effortOverride ?? thinkingLevel ?? null;
+  const currentEffort = effortOverride ?? thinkingLevel ?? threadThinkingLevel ?? null;
   const contextBarColor = !contextUsage || contextUsage.pct === null
     ? "var(--line-strong)"
     : contextUsage.pct >= 90
@@ -1991,10 +2038,17 @@ export default function ChatView({
             </div>
           )}
 
-          {/* compact gliding model menu */}
+          {/* compact context & effort popover anchored to the Ctx chip */}
           {contextOpen && contextUsage && (
             <div
-              className="anim-panel-enter absolute right-0 bottom-full z-20 mb-2 w-[300px] max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-surface p-3.5 shadow-raised"
+              className="fixed z-[100] w-[300px] max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-surface p-3.5 shadow-overlay"
+              style={{
+                left: contextMenuPos.left,
+                bottom: contextMenuPos.bottom,
+                maxHeight: contextMenuPos.maxHeight,
+                animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both",
+                transformOrigin: "bottom left"
+              }}
               role="dialog"
               aria-label="Contexto y esfuerzo del modelo"
             >
@@ -2004,7 +2058,7 @@ export default function ChatView({
                   type="button"
                   aria-label="Cerrar contexto"
                   onClick={() => setContextOpen(false)}
-                  className="btn-spring flex size-8 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
+                  className="btn-spring flex size-7 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover hover:text-ink"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
@@ -2043,9 +2097,16 @@ export default function ChatView({
                   El modelo actual no declara su ventana de contexto; se muestra solo el uso del último turno.
                 </p>
               )}
-              <div className="mt-4 border-t border-line pt-3">
-                <h3 className="mb-2 text-[13px] font-semibold text-ink">Esfuerzo de razonamiento</h3>
-                <div className="flex flex-col gap-1" role="listbox" aria-label="Esfuerzo de razonamiento">
+              <div className="mt-3 border-t border-line pt-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold text-ink">Esfuerzo de razonamiento</h3>
+                  {currentEffort && (
+                    <span className="text-[12px] font-medium text-accent">
+                      {EFFORT_LEVELS.find((item) => item.value === currentEffort)?.label ?? currentEffort}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5" role="listbox" aria-label="Esfuerzo de razonamiento">
                   {EFFORT_LEVELS.map((level) => {
                     const selected = currentEffort === level.value;
                     return (
@@ -2056,21 +2117,16 @@ export default function ChatView({
                         aria-selected={selected}
                         disabled={!isReachable}
                         onClick={() => void applyEffort(level.value)}
-                        className={`btn-row-spring flex h-8 w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[13px] disabled:opacity-40 ${selected ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover"}`}
+                        className={`btn-spring inline-flex h-7 items-center gap-1 rounded-[7px] border px-2.5 text-[12.5px] disabled:opacity-40 ${selected ? "border-accent bg-accent-tint font-medium text-ink" : "border-line bg-canvas text-ink-2 hover:bg-hover hover:text-ink"}`}
                       >
                         <span>{level.label}</span>
                         {selected && (
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent"><path d="M20 6L9 17l-5-5" /></svg>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent"><path d="M20 6L9 17l-5-5" /></svg>
                         )}
                       </button>
                     );
                   })}
                 </div>
-                {currentEffort && (
-                  <p className="mt-2 text-[12px] text-ink-3">
-                    Actual: {EFFORT_LEVELS.find((item) => item.value === currentEffort)?.label ?? currentEffort}
-                  </p>
-                )}
               </div>
             </div>
           )}
@@ -2258,6 +2314,7 @@ export default function ChatView({
 
               {contextUsage && (
                 <button
+                  ref={contextRef}
                   type="button"
                   aria-expanded={contextOpen}
                   aria-label="Contexto y esfuerzo del modelo"

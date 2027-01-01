@@ -80,6 +80,7 @@ interface PiHost {
   getCommands?: () => readonly CommandLikeView[];
   getAllTools?: () => Array<{ name: string; sourceInfo?: { path?: string } }>;
   setModel?: (model: ModelLikeView) => Promise<boolean>;
+  getThinkingLevel?: () => string;
   setThinkingLevel?: (level: string) => void;
   setSessionName?: (name: string) => void;
   sendUserMessage?: (
@@ -1169,6 +1170,19 @@ export default function (pi: PiHost): void {
     const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
     const isSubagent = process.env.GENTLE_PI_AGENTS_CHILD === "1";
     const envParentSessionId = process.env.GENTLE_PI_PARENT_SESSION_ID?.trim() || undefined;
+    let initialThinkingLevel: string | undefined;
+    try {
+      const liveThinking = pi.getThinkingLevel?.()?.trim();
+      if (liveThinking) {
+        initialThinkingLevel = liveThinking;
+      } else {
+        const sessionsDir =
+          process.env.PI_SYNC_SESSIONS_DIR?.trim() || join(homedir(), ".pi", "agent", "sessions");
+        initialThinkingLevel = readLatestThinkingLevel(sessionsDir, sessionId);
+      }
+    } catch {
+      // ignore
+    }
     state.startSession({
       sessionId,
       name: initialName ?? fallbackName,
@@ -1179,6 +1193,7 @@ export default function (pi: PiHost): void {
       lastPromptAtMs: Date.now(),
       approvals: [],
       host: syncConfig.hostLabel,
+      ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
       ...(sessionModels ? { models: sessionModels } : {}),
       ...(sessionCommands ? { commands: sessionCommands } : {}),
       ...(askWrapper !== undefined ? { askWrapper } : {}),
@@ -1198,6 +1213,13 @@ export default function (pi: PiHost): void {
     const model = (event as { model?: { provider: string; id: string } }).model;
     if (!model) return;
     state.update({ provider: model.provider, model: model.id });
+    await publishCurrent();
+  });
+
+  pi.on("thinking_level_select", async (event: unknown) => {
+    const level = isRecord(event) && typeof event.level === "string" ? event.level.trim() : "";
+    if (!level) return;
+    state.update({ thinkingLevel: level });
     await publishCurrent();
   });
 

@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readThreadEntries } from "../src/shared/thread.js";
+import registerExtension from "../src/extension/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = (rel: string) => readFileSync(join(here, "..", rel), "utf8");
@@ -75,6 +78,12 @@ test("context chip, effort selector, /thinking endpoint and extension handler ar
   assert.ok(chat.includes("contextUsage"), "el chip calcula el uso desde las entries con usage");
   assert.match(chat, /w-\[300px\][^\n]*max-h-\[70vh\]/, "panel de contexto compacto (300px, alto por contenido)");
   assert.doesNotMatch(chat, /absolute inset-x-0 bottom-full z-20 mb-2 max-h-\[70vh\]/, "sin panel a todo el ancho del composer");
+  assert.doesNotMatch(chat, /absolute right-0 bottom-full z-20 mb-2 w-\[300px\]/, "el panel de contexto no va pegado a right-0 lejos del chip Ctx");
+  assert.ok(chat.includes("contextMenuPos"), "el panel de contexto se ancla a su propio chip Ctx");
+  assert.match(chat, /flex flex-wrap gap-1\.5" role="listbox"/, "los niveles de esfuerzo van en chips compactos, no en lista vertical gigante");
+  assert.match(chat, /1_000_000|1000_000|1e6/, "formatTokenCount formatea millones (1M en vez de 1049k)");
+  assert.ok(chat.includes("threadThinkingLevel"), "chat lee thinkingLevel de /thread como respaldo");
+  assert.match(chat, /const canStop = \(working !== "" \|\| hasActiveTodo\)/, "tarea en curso habilita el botón Detener");
 
   assert.ok(server.includes('path === "/thinking"'), "endpoint /thinking en el daemon");
   assert.ok(server.includes('"set-thinking-level"'), "comando de control set-thinking-level");
@@ -83,4 +92,87 @@ test("context chip, effort selector, /thinking endpoint and extension handler ar
   assert.ok(extension.includes("setThinkingLevel"), "la extensión aplica pi.setThinkingLevel");
   assert.ok(controlServer.includes('"set-thinking-level"'), "el socket de control admite set-thinking-level");
   assert.ok(types.includes("THINKING_LEVELS"), "niveles compartidos tipados");
+});
+
+test("extension publishes initial thinkingLevel from getThinkingLevel and updates on thinking_level_select", async () => {
+  const published: Array<{ thinkingLevel?: string }> = [];
+  const server = http.createServer((req, res) => {
+    if (req.url === "/publish" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString("utf8");
+      });
+      req.on("end", () => {
+        try {
+          published.push(JSON.parse(body) as { thinkingLevel?: string });
+        } catch {
+          // ignore
+        }
+        res.writeHead(204).end();
+      });
+      return;
+    }
+    res.writeHead(204).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+
+  const prev = {
+    url: process.env.PI_SYNC_URL,
+    host: process.env.PI_SYNC_HOST,
+    port: process.env.PI_SYNC_PORT,
+    token: process.env.PI_SYNC_TOKEN,
+    inbox: process.env.PI_SYNC_INBOX
+  };
+  delete process.env.PI_SYNC_URL;
+  process.env.PI_SYNC_HOST = "127.0.0.1";
+  process.env.PI_SYNC_PORT = String(port);
+  process.env.PI_SYNC_TOKEN = "test-token";
+  process.env.PI_SYNC_INBOX = "0";
+
+  const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
+  const pi = {
+    getThinkingLevel: () => "max",
+    on(event: string, handler: (event: unknown, ctx: unknown) => unknown) {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+    },
+    events: {
+      on() {
+        return () => undefined;
+      }
+    }
+  };
+  const ctx = {
+    cwd: "/tmp/port",
+    model: { provider: "opencode-go", id: "muse-ember-1.1" },
+    sessionManager: {
+      getSessionId: () => "sess-thinking-1",
+      getSessionName: () => "Test thinking"
+    }
+  };
+  const emit = async (eventName: string, payload: unknown = {}) => {
+    for (const fn of handlers.get(eventName) ?? []) {
+      await fn(payload, ctx);
+    }
+  };
+
+  try {
+    registerExtension(pi as never);
+    await emit("session_start");
+    assert.equal(published[published.length - 1]?.thinkingLevel, "max", "publica thinkingLevel inicial desde getThinkingLevel");
+
+    await emit("thinking_level_select", { level: "high", previousLevel: "max" });
+    assert.equal(published[published.length - 1]?.thinkingLevel, "high", "actualiza thinkingLevel cuando cambia en la sesión");
+
+    await emit("session_shutdown");
+  } finally {
+    if (prev.url === undefined) delete process.env.PI_SYNC_URL; else process.env.PI_SYNC_URL = prev.url;
+    if (prev.host === undefined) delete process.env.PI_SYNC_HOST; else process.env.PI_SYNC_HOST = prev.host;
+    if (prev.port === undefined) delete process.env.PI_SYNC_PORT; else process.env.PI_SYNC_PORT = prev.port;
+    if (prev.token === undefined) delete process.env.PI_SYNC_TOKEN; else process.env.PI_SYNC_TOKEN = prev.token;
+    if (prev.inbox === undefined) delete process.env.PI_SYNC_INBOX; else process.env.PI_SYNC_INBOX = prev.inbox;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
