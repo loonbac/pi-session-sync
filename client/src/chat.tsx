@@ -323,6 +323,7 @@ export default function ChatView({
   workspaceId,
   openSessionIds = [],
   onOpenGit,
+  onOpenFiles,
   onResumeSession,
   onClientError
 }: {
@@ -347,6 +348,7 @@ export default function ChatView({
   workspaceId?: string;
   openSessionIds?: readonly string[];
   onOpenGit?: () => void;
+  onOpenFiles?: () => void;
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
   onClientError?: (input: {
     kind: "network";
@@ -1641,6 +1643,29 @@ export default function ChatView({
             headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>
           )}
         </div>
+        {!embedded && onOpenFiles && (
+          <button
+            type="button"
+            onClick={onOpenFiles}
+            aria-label="Ver archivos del proyecto"
+            title="Ver archivos del proyecto"
+            className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            </svg>
+          </button>
+        )}
         {!embedded && onOpenGit && (
           <button
             type="button"

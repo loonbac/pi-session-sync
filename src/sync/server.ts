@@ -25,6 +25,11 @@ import { EngramUnavailableError, type EngramReader } from "./engram.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
 import { inspectWorkspaceGit, WorkspaceGitError } from "./workspace-git.js";
+import {
+  listWorkspaceFiles,
+  readWorkspaceTextFile,
+  WorkspaceFileError
+} from "./workspace-files.js";
 import { SessionManagerError, type SessionManager } from "./session-manager.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
@@ -1604,6 +1609,57 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
             res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "git_failed" }));
           }
         );
+        return;
+      }
+      if (req.method === "GET" && rest.endsWith("/files")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/files".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        listWorkspaceFiles(workspace.path).then(
+          (files) => {
+            sendJson(req, res, 200, JSON.stringify({ files }), { "cache-control": "no-cache" });
+          },
+          () => {
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "io_error" }));
+          }
+        );
+        return;
+      }
+      if (req.method === "GET" && rest.endsWith("/file")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/file".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        const requested = new URL(req.url ?? "", "http://127.0.0.1").searchParams.get("path") ?? "";
+        try {
+          const file = readWorkspaceTextFile(workspace.path, requested);
+          sendJson(req, res, 200, JSON.stringify(file), { "cache-control": "no-cache" });
+        } catch (error) {
+          if (error instanceof WorkspaceFileError) {
+            const status =
+              error.code === "invalid_path" ? 400 : error.code === "not_found" || error.code === "not_file" ? 404 : error.code === "too_large" ? 413 : 422;
+            res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+            return;
+          }
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "io_error" }));
+        }
         return;
       }
       if (req.method === "GET" && rest.endsWith("/sessions")) {

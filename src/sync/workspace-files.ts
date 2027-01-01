@@ -1,0 +1,266 @@
+import { execFile } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { parsePorcelainV2Status, type GitChangeCode } from "./workspace-git.js";
+
+const execFileAsync = promisify(execFile);
+
+const GIT_TIMEOUT_MS = 6_000;
+const GIT_MAX_BUFFER = 8 * 1024 * 1024;
+const MAX_FILES_LISTED = 3_000;
+const MAX_FILE_BYTES = 1_048_576;
+const MAX_WALK_DEPTH = 7;
+
+const SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  "target",
+  "dist",
+  "build",
+  ".next",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".svelte-kit",
+  ".turbo",
+  ".cache",
+  "coverage",
+  ".worktrees"
+]);
+
+export type WorkspaceFileStatusBucket = "staged" | "unstaged" | "untracked" | "conflicted";
+
+export interface WorkspaceFileEntry {
+  /** Workspace-relative POSIX path. */
+  path: string;
+  status: GitChangeCode | null;
+  bucket: WorkspaceFileStatusBucket | null;
+}
+
+export type WorkspaceFileErrorCode = "invalid_path" | "not_found" | "not_file" | "too_large" | "binary";
+
+export class WorkspaceFileError extends Error {
+  readonly code: WorkspaceFileErrorCode;
+
+  constructor(code: WorkspaceFileErrorCode, message: string) {
+    super(message);
+    this.name = "WorkspaceFileError";
+    this.code = code;
+  }
+}
+
+async function runGitList(cwd: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-c", "core.fsmonitor=false", ...args], {
+      cwd,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: GIT_MAX_BUFFER,
+      encoding: "utf8",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" }
+    });
+    return stdout;
+  } catch {
+    return null;
+  }
+}
+
+function buildStatusMap(statusStdout: string): Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket }> {
+  const map = new Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket }>();
+  const apply = (items: { path: string; status: GitChangeCode }[], bucket: WorkspaceFileStatusBucket) => {
+    for (const item of items) {
+      // Conflicts win over staged/unstaged; unstaged wins over staged.
+      const existing = map.get(item.path);
+      if (bucket === "conflicted" || !existing || existing.bucket === "staged") {
+        map.set(item.path, { status: item.status, bucket });
+      }
+    }
+  };
+  try {
+    const parsed = parsePorcelainV2Status(statusStdout);
+    apply(parsed.workingTree.staged, "staged");
+    apply(parsed.workingTree.unstaged, "unstaged");
+    apply(parsed.workingTree.untracked, "untracked");
+    apply(parsed.workingTree.conflicted, "conflicted");
+  } catch {
+    // A status parse failure still leaves the plain file list usable.
+  }
+  return map;
+}
+
+function walkFallbackFiles(root: string, dir: string, depth: number, out: string[]): void {
+  if (depth > MAX_WALK_DEPTH || out.length >= MAX_FILES_LISTED) return;
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  names.sort();
+  for (const name of names) {
+    if (out.length >= MAX_FILES_LISTED) return;
+    const full = join(dir, name);
+    let isDir = false;
+    try {
+      isDir = statSync(full).isDirectory();
+    } catch {
+      continue;
+    }
+    if (isDir) {
+      if (!SKIP_DIRS.has(name)) walkFallbackFiles(root, full, depth + 1, out);
+    } else {
+      out.push(relative(root, full).split(sep).join("/"));
+    }
+  }
+}
+
+/**
+ * Lists workspace files (git-tracked + untracked, gitignore-aware) with a
+ * per-file git status indicator (`M`/`A`/`D`/`R`/`?`/`U`) like VS Code's
+ * explorer decorations. Non-git folders fall back to a bounded walk.
+ */
+export async function listWorkspaceFiles(workspacePath: string): Promise<WorkspaceFileEntry[]> {
+  const root = resolve(workspacePath);
+  const filesStdout = await runGitList(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  const paths: string[] = [];
+  let statusMap = new Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket }>();
+
+  if (filesStdout !== null) {
+    for (const entry of filesStdout.split("\0")) {
+      if (!entry) continue;
+      paths.push(entry);
+      if (paths.length >= MAX_FILES_LISTED) break;
+    }
+    const statusStdout = await runGitList(root, [
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "-z",
+      "--untracked-files=all"
+    ]);
+    if (statusStdout !== null) {
+      statusMap = buildStatusMap(statusStdout);
+    }
+  } else {
+    walkFallbackFiles(root, root, 0, paths);
+  }
+
+  const entries: WorkspaceFileEntry[] = paths.map((path) => {
+    const found = statusMap.get(path);
+    return {
+      path,
+      status: found ? found.status : null,
+      bucket: found ? found.bucket : null
+    };
+  });
+  entries.sort((a, b) => a.path.localeCompare(b.path));
+  return entries;
+}
+
+const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+  ".ts": "TypeScript",
+  ".tsx": "TypeScript",
+  ".js": "JavaScript",
+  ".jsx": "JavaScript",
+  ".mjs": "JavaScript",
+  ".cjs": "JavaScript",
+  ".json": "JSON",
+  ".md": "Markdown",
+  ".rs": "Rust",
+  ".py": "Python",
+  ".go": "Go",
+  ".css": "CSS",
+  ".scss": "SCSS",
+  ".html": "HTML",
+  ".xml": "XML",
+  ".yml": "YAML",
+  ".yaml": "YAML",
+  ".toml": "TOML",
+  ".sh": "Shell",
+  ".bash": "Shell",
+  ".zsh": "Shell",
+  ".sql": "SQL",
+  ".java": "Java",
+  ".c": "C",
+  ".h": "C",
+  ".cpp": "C++",
+  ".cc": "C++",
+  ".rb": "Ruby",
+  ".php": "PHP",
+  ".swift": "Swift",
+  ".kt": "Kotlin",
+  ".lua": "Lua"
+};
+
+export function workspaceFileLanguage(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  if (base === "Dockerfile" || base === "Makefile") return base;
+  return LANGUAGE_BY_EXTENSION[extname(base).toLowerCase()] ?? "Texto";
+}
+
+export interface WorkspaceTextFile {
+  path: string;
+  content: string;
+  language: string;
+  sizeBytes: number;
+}
+
+/**
+ * Reads one workspace-relative text file for the read-only viewer. Rejects
+ * absolute paths, `..` escapes, symlinks out of the workspace, directories,
+ * oversized files, and binary content.
+ */
+export function readWorkspaceTextFile(workspacePath: string, requestedPath: string): WorkspaceTextFile {
+  const rel = requestedPath.trim();
+  if (
+    !rel ||
+    rel.length > 1024 ||
+    rel.includes("\0") ||
+    isAbsolute(rel) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel) ||
+    rel.split(/[\\/]/).some((part) => part === "..")
+  ) {
+    throw new WorkspaceFileError("invalid_path", "Ruta de archivo inválida.");
+  }
+  const root = resolve(workspacePath);
+  const candidate = resolve(root, rel);
+  if (candidate !== root && !candidate.startsWith(`${root}${sep}`)) {
+    throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+  }
+  if (!existsSync(candidate)) {
+    throw new WorkspaceFileError("not_found", "El archivo no existe en este workspace.");
+  }
+
+  let realRoot: string;
+  let realCandidate: string;
+  try {
+    realRoot = realpathSync(root);
+    realCandidate = realpathSync(candidate);
+  } catch {
+    throw new WorkspaceFileError("not_found", "El archivo no existe en este workspace.");
+  }
+  if (realCandidate !== realRoot && !realCandidate.startsWith(`${realRoot}${sep}`)) {
+    throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+  }
+
+  const stat = statSync(realCandidate);
+  if (!stat.isFile()) {
+    throw new WorkspaceFileError("not_file", "La ruta no es un archivo.");
+  }
+  if (stat.size > MAX_FILE_BYTES) {
+    throw new WorkspaceFileError("too_large", "El archivo supera el límite de lectura (1 MiB).");
+  }
+
+  const buffer = readFileSync(realCandidate);
+  if (buffer.subarray(0, 8192).includes(0)) {
+    throw new WorkspaceFileError("binary", "El archivo es binario y no se puede mostrar como texto.");
+  }
+
+  const normalizedPath = relative(root, candidate).split(sep).join("/");
+  return {
+    path: normalizedPath,
+    content: buffer.toString("utf8"),
+    language: workspaceFileLanguage(normalizedPath),
+    sizeBytes: stat.size
+  };
+}

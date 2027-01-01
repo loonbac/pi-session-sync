@@ -29,6 +29,7 @@ import {
 } from "./lib/client-error-reporter";
 import { APP_VERSION } from "./version";
 const WorkspaceGitDrawer = lazy(() => import("./components/WorkspaceGitDrawer"));
+const WorkspaceFilesDrawer = lazy(() => import("./components/WorkspaceFilesDrawer"));
 import WorkspacesSection from "./components/WorkspacesSection";
 import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
 import PluginUpdateBanner, {
@@ -596,6 +597,7 @@ function App() {
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [gitWorkspace, setGitWorkspace] = useState<Workspace | null>(null);
+  const [filesWorkspace, setFilesWorkspace] = useState<Workspace | null>(null);
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
     updatedAt: 0,
@@ -1504,6 +1506,7 @@ function App() {
           workspaceId={selectedWorkspace?.id}
           openSessionIds={openSessionIds}
           onOpenGit={selectedWorkspace ? () => setGitWorkspace(selectedWorkspace) : undefined}
+          onOpenFiles={selectedWorkspace ? () => setFilesWorkspace(selectedWorkspace) : undefined}
           onResumeSession={
             selectedWorkspace
               ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
@@ -1517,6 +1520,15 @@ function App() {
               workspace={gitWorkspace}
               token={token}
               onClose={() => setGitWorkspace(null)}
+            />
+          </Suspense>
+        )}
+        {filesWorkspace && (
+          <Suspense fallback={null}>
+            <WorkspaceFilesDrawer
+              workspace={filesWorkspace}
+              token={token}
+              onClose={() => setFilesWorkspace(null)}
             />
           </Suspense>
         )}
@@ -1808,6 +1820,30 @@ function App() {
                 <span>Ramas</span>
               </button>
             )}
+            {selected && selectedWorkspace && (
+              <button
+                type="button"
+                onClick={() => setFilesWorkspace(selectedWorkspace)}
+                aria-label={`Archivos de ${selectedWorkspace.name}`}
+                title="Ver archivos del proyecto"
+                className="btn-spring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                </svg>
+                <span>Archivos</span>
+              </button>
+            )}
           </header>
           {(() => {
             switch (mainView.kind) {
@@ -1885,6 +1921,15 @@ function App() {
             workspace={gitWorkspace}
             token={token}
             onClose={() => setGitWorkspace(null)}
+          />
+        </Suspense>
+      )}
+      {filesWorkspace && (
+        <Suspense fallback={null}>
+          <WorkspaceFilesDrawer
+            workspace={filesWorkspace}
+            token={token}
+            onClose={() => setFilesWorkspace(null)}
           />
         </Suspense>
       )}
