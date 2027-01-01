@@ -110,22 +110,20 @@ test("QuotaPanel cubre los cuatro estados explícitos y sin default", () => {
   assert.match(panel, /roam-quota-refresh/, "el botón de refresco tiene clase propia");
 });
 
-test("QuotaPanel es retraíble con toggle accesible y preferencia persistida", () => {
+test("QuotaPanel abre un globo flotante sin porcentaje único ambiguo", () => {
   const panel = source("client/src/components/QuotaPanel.tsx");
-  assert.match(panel, /btn-row-spring[\s\S]*?rounded-control[\s\S]*?hover:bg-hover/, "cabecera con el lenguaje spring del rail");
-  assert.match(panel, /aria-expanded=\{!collapsed\}/, "el toggle anuncia el estado expandido");
-  assert.match(panel, /aria-controls=\{bodyId\}/, "el toggle controla el cuerpo del panel");
-  assert.match(panel, /gridTemplateRows: collapsed \? "0fr" : "1fr"/, "el cuerpo colapsa con grid-rows animado");
-  assert.match(panel, /transition-\[grid-template-rows,opacity\] duration-300/, "transición de 300ms como el resto de acordeones");
-  assert.match(panel, /cubic-bezier\(0\.23, 1, 0\.32, 1\)/, "misma curva de easing del proyecto");
-  assert.match(panel, /rotate\(-90deg\)/, "el chevron rota al retraer");
-  assert.match(panel, /inert=\{collapsed\}/, "el cuerpo retraído no es enfocable");
-  assert.match(panel, /pi-sync-quota-collapsed/, "la preferencia se persiste en localStorage");
-  assert.match(panel, />Uso<\/span>/, "la cabecera se titula Uso");
-  assert.match(panel, /lowestPercent/, "retraído muestra la cuota restante más baja");
+  assert.match(panel, /btn-row-spring[\s\S]*?rounded-control[\s\S]*?hover:bg-hover/, "botón Uso con el lenguaje spring del rail");
+  assert.match(panel, /aria-expanded=\{open\}/, "el botón anuncia el estado abierto del globo");
+  assert.match(panel, /aria-controls=\{popoverId\}/, "el botón apunta al globo flotante");
+  assert.match(panel, /role="dialog"/, "el globo flotante se anuncia como diálogo");
+  assert.match(panel, /fixed z-\[100\]/, "el globo flota por encima del rail");
+  assert.match(panel, /Escape/, "cierra el globo al pulsar Escape");
+  assert.match(panel, /pointerdown/, "cierra el globo al hacer clic fuera");
+  assert.match(panel, />Uso<\/span>/, "el botón se titula Uso");
+  assert.doesNotMatch(panel, /lowestRemainingPercent|lowestPercent/, "no resume varios proveedores en un único porcentaje ambiguo");
 });
 
-test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel en el rail", () => {
+test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel junto a ThemeToggle en la misma barra", () => {
   const main = source("client/src/main.tsx");
   assert.match(main, /from "\.\/components\/QuotaPanel"/, "importa el componente de cuota");
   assert.match(main, /eventName === "quota"/, "distingue el evento SSE quota");
@@ -140,4 +138,8 @@ test("main.tsx escucha SSE de quota, refresca por POST y monta QuotaPanel en el 
   assert.match(main, /onRefresh=\{handleRefreshQuota\}/, "conecta el botón al refresco manual");
   assert.match(main, /roam-rail-scroll min-h-0 flex-1 overflow-y-auto/, "la lista de sesiones conserva su scroll interno");
   assert.match(main, /applySessions\(payload as Aggregate\)/, "los eventos SSE de sesiones siguen igual");
+  const footer = main.slice(main.indexOf('<footer className="roam-foot">'), main.indexOf("</footer>"));
+  assert.match(footer, /<QuotaPanel/, "QuotaPanel vive dentro de la misma barra roam-foot");
+  assert.match(footer, /<ThemeToggle/, "ThemeToggle vive dentro de la misma barra roam-foot");
+  assert.doesNotMatch(main, /roam-quota-footer/, "sin segunda barra apilada para cuota");
 });
