@@ -184,4 +184,6 @@ test("Archivos button lives beside Ramas in the main and mobile headers and moun
   assert.match(drawer, /<CodeBlock/, "el visor reutiliza CodeBlock con líneas y colores");
   assert.match(drawer, /solo lectura/, "el visor se declara de solo lectura");
   assert.match(drawer, /describeWorkspaceFileStatus/, "los indicadores muestran el estado git con tooltip");
+  assert.match(drawer, /openFile \? "max-w-\[min\(94vw,980px\)\]" : "max-w-\[560px\]"/, "el panel se expande al abrir un archivo");
+  assert.match(drawer, /transition-\[max-width\] duration-200/, "la expansión anima el ancho del panel");
 });
