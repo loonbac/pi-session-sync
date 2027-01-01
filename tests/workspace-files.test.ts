@@ -43,7 +43,7 @@ function makeRepo(): { root: string; repoDir: string } {
   return { root, repoDir };
 }
 
-test("listWorkspaceFiles decorates staged, unstaged, untracked files and hides ignored ones", async () => {
+test("listWorkspaceFiles decorates staged, unstaged, untracked files and lists ignored entries greyed/stubbed", async () => {
   const { root, repoDir } = makeRepo();
   try {
     writeFileSync(join(repoDir, "src", "tracked.ts"), "export const a = 2;\n"); // unstaged M
@@ -53,7 +53,10 @@ test("listWorkspaceFiles decorates staged, unstaged, untracked files and hides i
     writeFileSync(join(repoDir, "src", "staged.ts"), "export const b = 1;\n");
     git(repoDir, ["add", "src/staged.ts"]); // staged A
     writeFileSync(join(repoDir, "notes.tmp"), "untracked\n"); // ?
-    writeFileSync(join(repoDir, "ignored.log"), "secret\n"); // gitignored, must not list
+    writeFileSync(join(repoDir, "ignored.log"), "secret\n"); // gitignored: se lista como ignored
+    mkdirSync(join(repoDir, "ignored-dir"), { recursive: true });
+    writeFileSync(join(repoDir, "ignored-dir", "x.txt"), "x\n");
+    writeFileSync(join(repoDir, ".gitignore"), "ignored.log\nignored-dir/\n");
 
     const files = await listWorkspaceFiles(repoDir);
     const byPath = new Map(files.map((f) => [f.path, f]));
@@ -66,8 +69,10 @@ test("listWorkspaceFiles decorates staged, unstaged, untracked files and hides i
     assert.equal(byPath.get("src/both.ts")?.unstagedStatus, "M");
     assert.equal(byPath.get("notes.tmp")?.status, "?");
     assert.equal(byPath.get("notes.tmp")?.bucket, "untracked");
-    assert.equal(byPath.get(".gitignore")?.status, null);
-    assert.equal(byPath.has("ignored.log"), false);
+    assert.equal(byPath.get(".gitignore")?.status, "M"); // reescrito en la prueba
+    const ignoredFile = byPath.get("ignored.log");
+      assert.equal(ignoredFile?.ignored, true, "los ignorados de raiz se listan marcados ignored");
+      assert.equal(ignoredFile?.stub, false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -81,6 +86,29 @@ test("listWorkspaceFiles still shows staged deletions even though ls-files omits
     const deleted = files.find((f) => f.path === "src/tracked.ts");
     assert.equal(deleted?.status, "D");
     assert.equal(deleted?.bucket, "staged");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("ignored stub folders expand lazily via prefix listing", async () => {
+  const { root, repoDir } = makeRepo();
+  try {
+    mkdirSync(join(repoDir, "ignored-dir"), { recursive: true });
+    writeFileSync(join(repoDir, "ignored-dir", "deep.txt"), "deep\n");
+    writeFileSync(join(repoDir, ".gitignore"), "ignored.log\nignored-dir/\n");
+    const rootFiles = await listWorkspaceFiles(repoDir);
+    const stub = rootFiles.find((f) => f.path === "ignored-dir/");
+    assert.equal(stub?.stub, true);
+    assert.equal(stub?.ignored, true);
+    const expanded = await listWorkspaceFiles(repoDir, "ignored-dir");
+    assert.equal(expanded.length, 1);
+    assert.equal(expanded[0]?.path, "ignored-dir/deep.txt");
+    assert.equal(expanded[0]?.ignored, true);
+    await assert.rejects(
+      () => listWorkspaceFiles(repoDir, "../outside"),
+      (err: unknown) => err instanceof WorkspaceFileError && err.code === "invalid_path"
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
