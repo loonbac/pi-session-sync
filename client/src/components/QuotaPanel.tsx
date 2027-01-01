@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 /* ─────────────────────────────────────────────────────────
- * QUOTA PANEL — panel compacto de cuota de Antigravity en el
- * pie del rail izquierdo (ventanas semanal y 5h por pool).
+ * QUOTA PANEL — botón compacto «Uso» en el pie del rail izquierdo
+ * que despliega un globo flotante con las cuotas de todos los
+ * proveedores (Antigravity, OpenCode Go, WorkBuddy).
  * ───────────────────────────────────────────────────────── */
 
 export type QuotaWindow = "monthly" | "weekly" | "5h" | "pack";
@@ -51,23 +52,6 @@ export interface QuotaPanelProps {
 }
 
 const MINUTE_MS = 60_000;
-const QUOTA_COLLAPSED_KEY = "pi-sync-quota-collapsed";
-
-function readQuotaCollapsedPreference(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(QUOTA_COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeQuotaCollapsedPreference(collapsed: boolean): void {
-  try {
-    globalThis.localStorage?.setItem(QUOTA_COLLAPSED_KEY, collapsed ? "1" : "0");
-  } catch {
-    // Sin almacenamiento (modo privado): el panel simplemente no recuerda la elección.
-  }
-}
 
 /** Devuelve la fracción restante (0..1) saneada para calcular tono y barra. */
 function clampQuotaFraction(remainingFraction: number): number {
@@ -555,20 +539,6 @@ function ProviderQuotaSection({
   }
 }
 
-function lowestRemainingPercent(states: ProviderQuotaState[]): number | null {
-  let lowest: number | null = null;
-  for (const state of states) {
-    if (state.kind !== "ok" && state.kind !== "stale") continue;
-    for (const group of state.groups) {
-      for (const bucket of group.buckets) {
-        const pct = Math.round(clampQuotaFraction(bucket.remainingFraction) * 100);
-        if (lowest === null || pct < lowest) lowest = pct;
-      }
-    }
-  }
-  return lowest;
-}
-
 export default function QuotaPanel({
   antigravity,
   opencode,
@@ -577,14 +547,17 @@ export default function QuotaPanel({
   onRefresh
 }: QuotaPanelProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [collapsed, setCollapsed] = useState(readQuotaCollapsedPreference);
-  const bodyId = useId();
-  const toggleCollapsed = () => {
-    setCollapsed((current) => {
-      writeQuotaCollapsedPreference(!current);
-      return !current;
-    });
-  };
+  const [open, setOpen] = useState(false);
+  const popoverId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; bottom: number; maxHeight: number; arrowLeft: number }>({
+    left: 12,
+    bottom: 56,
+    maxHeight: 420,
+    arrowLeft: 28
+  });
+
   const live =
     antigravity.kind === "ok" ||
     antigravity.kind === "stale" ||
@@ -599,65 +572,145 @@ export default function QuotaPanel({
     return () => clearInterval(timer);
   }, [live]);
 
-  const lowestPercent = lowestRemainingPercent([antigravity, opencode, workbuddy]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const width = Math.min(280, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+      const arrowLeft = Math.max(16, Math.min(width - 26, rect.left + rect.width / 2 - left - 5));
+      setPos({
+        left,
+        bottom: window.innerHeight - rect.top + 10,
+        maxHeight: Math.max(200, Math.min(480, rect.top - 22)),
+        arrowLeft
+      });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    return () => window.removeEventListener("resize", updatePosition);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   return (
-    <section className="roam-quota" aria-label="Cuota de proveedores">
+    <div className="relative flex min-w-0 items-center">
       <button
+        ref={triggerRef}
         type="button"
-        className="btn-row-spring -mx-1.5 flex w-full items-center gap-1.5 rounded-control px-1.5 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover"
-        aria-expanded={!collapsed}
-        aria-controls={bodyId}
-        onClick={toggleCollapsed}
-        title={collapsed ? "Mostrar uso" : "Ocultar uso"}
+        className={`btn-row-spring inline-flex items-center gap-1.5 rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-hover ${open ? "bg-hover text-ink" : "text-ink-2 hover:text-ink"}`}
+        aria-expanded={open}
+        aria-controls={popoverId}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((current) => !current)}
+        title={open ? "Ocultar uso" : "Ver uso de proveedores"}
       >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-200" style={{ transform: collapsed ? "rotate(-90deg)" : "rotate(0deg)" }} aria-hidden="true">
-          <path d="M6 9l6 6 6-6" />
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="shrink-0 text-ink-3"
+          aria-hidden="true"
+        >
+          <path d="M4 20V14" />
+          <path d="M10 20V10" />
+          <path d="M16 20V6" />
+          <path d="M22 20V12" />
         </svg>
         <span className="font-medium text-ink">Uso</span>
-        {collapsed && lowestPercent !== null && (
-          <span className="ml-auto shrink-0 tabular-nums text-ink-3" title="Cuota restante más baja entre proveedores">
-            {lowestPercent}%
-          </span>
-        )}
+        <svg
+          width="11"
+          height="11"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="shrink-0 text-ink-3 transition-transform duration-200"
+          style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)" }}
+          aria-hidden="true"
+        >
+          <path d="M18 15l-6-6-6 6" />
+        </svg>
       </button>
-      <div
-        id={bodyId}
-        className="grid transition-[grid-template-rows,opacity] duration-300"
-        style={{ gridTemplateRows: collapsed ? "0fr" : "1fr", opacity: collapsed ? 0 : 1, transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" }}
-        aria-hidden={collapsed}
-        inert={collapsed}
-      >
-        <div className="min-h-0 overflow-hidden">
-          <div className="flex flex-col gap-2 pt-1">
-      <ProviderQuotaSection
-        title="Antigravity"
-        logo={<AntigravityLogo />}
-        state={antigravity}
-        nowMs={nowMs}
-        showGroupTitles
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-      />
-      <div className="roam-quota-divider" role="separator" aria-hidden="true" />
-      <ProviderQuotaSection
-        title="OpenCode Go"
-        logo={<OpenCodeLogo />}
-        state={opencode}
-        nowMs={nowMs}
-        showGroupTitles={false}
-      />
-      <div className="roam-quota-divider" role="separator" aria-hidden="true" />
-      <ProviderQuotaSection
-        title="WorkBuddy"
-        logo={<WorkbuddyLogo />}
-        state={workbuddy}
-        nowMs={nowMs}
-        showGroupTitles={false}
-      />
+      {open && (
+        <div
+          ref={popoverRef}
+          id={popoverId}
+          role="dialog"
+          aria-label="Cuota de proveedores"
+          className="fixed z-[100] w-[280px] max-w-[calc(100vw-24px)]"
+          style={{
+            left: pos.left,
+            bottom: pos.bottom,
+            animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) both",
+            transformOrigin: "bottom left"
+          }}
+        >
+          <div
+            className="overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-surface p-3.5 shadow-overlay"
+            style={{ maxHeight: pos.maxHeight }}
+          >
+            <section className="roam-quota" aria-label="Cuota de proveedores">
+              <ProviderQuotaSection
+                title="Antigravity"
+                logo={<AntigravityLogo />}
+                state={antigravity}
+                nowMs={nowMs}
+                showGroupTitles
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+              />
+              <div className="roam-quota-divider" role="separator" aria-hidden="true" />
+              <ProviderQuotaSection
+                title="OpenCode Go"
+                logo={<OpenCodeLogo />}
+                state={opencode}
+                nowMs={nowMs}
+                showGroupTitles={false}
+              />
+              <div className="roam-quota-divider" role="separator" aria-hidden="true" />
+              <ProviderQuotaSection
+                title="WorkBuddy"
+                logo={<WorkbuddyLogo />}
+                state={workbuddy}
+                nowMs={nowMs}
+                showGroupTitles={false}
+              />
+            </section>
           </div>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-[5px] size-2.5 rotate-45 border-r border-b border-line bg-surface"
+            style={{ left: pos.arrowLeft }}
+          />
         </div>
-      </div>
-    </section>
+      )}
+    </div>
   );
 }

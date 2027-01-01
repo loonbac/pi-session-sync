@@ -1562,11 +1562,6 @@ function App() {
           </div>
           </div>
           <footer className="roam-foot">
-            <div className="roam-foot-theme">
-              <ThemeToggle />
-            </div>
-          </footer>
-          <div className="roam-quota-footer flex-shrink-0">
             <QuotaPanel
               antigravity={quota.providers.antigravity}
               opencode={quota.providers.opencode}
@@ -1574,7 +1569,10 @@ function App() {
               refreshing={quotaRefreshing}
               onRefresh={handleRefreshQuota}
             />
-          </div>
+            <div className="roam-foot-theme">
+              <ThemeToggle />
+            </div>
+          </footer>
         </nav>
         <div className="roam-desktop-main relative">
           <header className="roam-main-topbar">
