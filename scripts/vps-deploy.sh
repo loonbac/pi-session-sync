@@ -169,3 +169,7 @@ fi
 echo "$remote_rev" > "$APP_DIR/.deployed-rev"
 deploying=0
 rm -f "$APP_DIR/.failed-rev" "$APP_DIR/.failed-until"
+# A merge may have landed while this run built: re-check origin/main and
+# re-run so back-to-back merges are not coalesced into this snapshot.
+git fetch --quiet origin main
+if [ "$(git rev-parse origin/main)" != "$remote_rev" ]; then exec "$0"; fi

@@ -87,4 +87,4 @@ UNIT
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now pi-session-sync-deploy.timer
-echo "auto-deploy armed (manual trigger: systemctl start pi-session-sync-deploy.service)"
+echo "auto-deploy armed (manual trigger: sudo systemctl start pi-session-sync-deploy.service)"
