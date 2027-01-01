@@ -117,6 +117,21 @@ test("readWorkspaceTextFile reads text with language and rejects traversal, bina
   }
 });
 
+test("readWorkspaceTextFile rejects NUL bytes after the first 8 KiB (verifier regression)", () => {
+  const { root, repoDir } = makeRepo();
+  try {
+    const buf = Buffer.alloc(9000, 0x41);
+    buf[8500] = 0;
+    writeFileSync(join(repoDir, "late-nul.dat"), buf);
+    assert.throws(
+      () => readWorkspaceTextFile(repoDir, "late-nul.dat"),
+      (err: unknown) => err instanceof WorkspaceFileError && err.code === "binary"
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("GET /workspaces/:id/files and /file enforce auth, 404 and traversal protection", async () => {
   const { root, repoDir } = makeRepo();
   try {
@@ -134,6 +149,11 @@ test("GET /workspaces/:id/files and /file enforce auth, 404 and traversal protec
     const base = `http://127.0.0.1:${port}`;
     try {
       assert.equal((await fetch(`${base}/workspaces/${ws.id}/files`)).status, 401);
+      assert.equal(
+        (await fetch(`${base}/workspaces/${ws.id}/file?path=${encodeURIComponent("src/tracked.ts")}`)).status,
+        401,
+        "el endpoint de lectura de un archivo tambien exige auth sin token"
+      );
       assert.equal(
         (await fetch(`${base}/workspaces/nope/files`, { headers: { authorization: `Bearer ${token}` } })).status,
         404

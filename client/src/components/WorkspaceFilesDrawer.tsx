@@ -160,6 +160,7 @@ export default function WorkspaceFilesDrawer({
   }, []);
 
   useEffect(() => {
+    fileRequestRef.current++;
     setQuery("");
     setOnlyChanged(false);
     setCollapsed(new Set());
@@ -300,6 +301,7 @@ export default function WorkspaceFilesDrawer({
                       <path d="M15 18l-6-6 6-6" />
                     </svg>
                   </button>
+                  <span id="files-drawer-title" className="sr-only">{openFile.path}</span>
                   <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-ink" title={openFile.path}>
                     {openFile.path}
                   </span>
