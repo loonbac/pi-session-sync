@@ -10,10 +10,16 @@
   color-scheme: dark;
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
 .roam-app {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
