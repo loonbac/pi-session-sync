@@ -1994,7 +1994,7 @@ export default function ChatView({
           {/* compact gliding model menu */}
           {contextOpen && contextUsage && (
             <div
-              className="anim-panel-enter absolute inset-x-0 bottom-full z-20 mb-2 max-h-[70vh] overflow-y-auto rounded-[12px] border border-line bg-surface p-3.5 shadow-raised"
+              className="anim-panel-enter absolute right-0 bottom-full z-20 mb-2 w-[300px] max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto overscroll-contain rounded-[12px] border border-line bg-surface p-3.5 shadow-raised"
               role="dialog"
               aria-label="Contexto y esfuerzo del modelo"
             >
@@ -2056,7 +2056,7 @@ export default function ChatView({
                         aria-selected={selected}
                         disabled={!isReachable}
                         onClick={() => void applyEffort(level.value)}
-                        className={`btn-row-spring flex min-h-11 w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[13px] disabled:opacity-40 ${selected ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover"}`}
+                        className={`btn-row-spring flex h-8 w-full items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-[13px] disabled:opacity-40 ${selected ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover"}`}
                       >
                         <span>{level.label}</span>
                         {selected && (

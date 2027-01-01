@@ -73,6 +73,8 @@ test("context chip, effort selector, /thinking endpoint and extension handler ar
   assert.ok(chat.includes("Esfuerzo de razonamiento"), "selector de esfuerzo en el panel");
   assert.ok(chat.includes('fetch("./thinking"'), "el cliente aplica el esfuerzo vía POST /thinking");
   assert.ok(chat.includes("contextUsage"), "el chip calcula el uso desde las entries con usage");
+  assert.match(chat, /w-\[300px\][^\n]*max-h-\[70vh\]/, "panel de contexto compacto (300px, alto por contenido)");
+  assert.doesNotMatch(chat, /absolute inset-x-0 bottom-full z-20 mb-2 max-h-\[70vh\]/, "sin panel a todo el ancho del composer");
 
   assert.ok(server.includes('path === "/thinking"'), "endpoint /thinking en el daemon");
   assert.ok(server.includes('"set-thinking-level"'), "comando de control set-thinking-level");
