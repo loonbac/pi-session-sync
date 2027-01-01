@@ -10,6 +10,7 @@ import {
   splitGitPath,
   totalWorkingTreeChanges
 } from "../client/src/lib/workspace-git.ts";
+import { buildGitGraphLayout, classifyGitRef } from "../client/src/lib/git-graph.ts";
 
 function clientSource(rel: string): string {
   return readFileSync(resolve(process.cwd(), "client/src", rel), "utf8");
@@ -77,10 +78,38 @@ test("filterGitBranches matches by branch name or last commit subject", () => {
   );
 });
 
+test("buildGitGraphLayout assigns lanes and Bezier edges across forks and merges", () => {
+  const layout = buildGitGraphLayout(
+    [
+      { oid: "m1", parents: ["c2", "f1"], subject: "Merge feat", author: "dev", committedAt: 4000, refs: ["HEAD -> main"] },
+      { oid: "f1", parents: ["c1"], subject: "Feat work", author: "dev", committedAt: 3000, refs: ["feat/x"] },
+      { oid: "c2", parents: ["c1"], subject: "Main work", author: "dev", committedAt: 2000, refs: [] },
+      { oid: "c1", parents: [], subject: "Initial", author: "dev", committedAt: 1000, refs: ["tag: v0.1"] }
+    ],
+    "m1"
+  );
+
+  assert.equal(layout.rows.length, 4);
+  assert.ok(layout.maxLanes >= 2, "merge + fork opens at least 2 parallel lanes");
+  assert.equal(layout.rows[0]?.isHead, true);
+  assert.equal(layout.rows[0]?.isMerge, true);
+  assert.equal(layout.rows[0]?.outgoing.length, 2, "merge commit emits two outgoing edges");
+  assert.notEqual(layout.rows[1]?.lane, layout.rows[2]?.lane, "divergent branches occupy distinct lanes");
+  assert.equal(layout.rows[3]?.outgoing.length, 0, "root commit terminates its rail");
+});
+
+test("classifyGitRef distinguishes HEAD, local, remote and tag decorations", () => {
+  assert.deepEqual(classifyGitRef("HEAD -> main"), { raw: "HEAD -> main", label: "main", kind: "head" });
+  assert.deepEqual(classifyGitRef("tag: v1.0.0"), { raw: "tag: v1.0.0", label: "v1.0.0", kind: "tag" });
+  assert.deepEqual(classifyGitRef("origin/main"), { raw: "origin/main", label: "origin/main", kind: "remote" });
+  assert.deepEqual(classifyGitRef("feat/graph"), { raw: "feat/graph", label: "feat/graph", kind: "local" });
+});
+
 test("WorkspacesSection exposes a right-side git button inside workspace-actions and main mounts WorkspaceGitDrawer", () => {
   const section = clientSource("components/WorkspacesSection.tsx");
   const main = clientSource("main.tsx");
   const drawer = clientSource("components/WorkspaceGitDrawer.tsx");
+  const graphView = clientSource("components/GitGraphView.tsx");
   const motion = clientSource("motion.css");
 
   assert.match(section, /onOpenGit\?:\s*\(workspace:\s*Workspace\)\s*=>\s*void/, "WorkspacesSection acepta onOpenGit");
@@ -93,5 +122,7 @@ test("WorkspacesSection exposes a right-side git button inside workspace-actions
   assert.match(drawer, /aria-modal="true"/, "WorkspaceGitDrawer es modal accesible");
   assert.match(drawer, /createPortal\(drawer,\s*document\.body\)/, "WorkspaceGitDrawer se monta en portal sobre body");
   assert.match(drawer, /anim-drawer-in/, "WorkspaceGitDrawer usa animación deslizante desde la derecha");
+  assert.match(drawer, /<GitGraphView/, "WorkspaceGitDrawer renderiza GitGraphView");
+  assert.match(graphView, /buildGitGraphLayout/, "GitGraphView usa el motor puro buildGitGraphLayout");
   assert.match(motion, /@keyframes drawer-slide-in/, "motion.css define drawer-slide-in");
 });

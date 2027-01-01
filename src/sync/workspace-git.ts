@@ -9,7 +9,7 @@ const GIT_TIMEOUT_MS = 6_000;
 const GIT_MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_STATUS_ENTRIES = 200;
 const MAX_REMOTE_BRANCHES = 80;
-const MAX_RECENT_COMMITS = 25;
+const MAX_RECENT_COMMITS = 60;
 const MAX_TAGS = 12;
 
 export type GitRepoOperation = "clean" | "merge" | "rebase" | "cherry-pick" | "revert" | "bisect";
@@ -576,7 +576,10 @@ export async function inspectWorkspaceGit(workspace: {
     runGit(workspace.path, ["worktree", "list", "--porcelain"]),
     runGit(workspace.path, [
       "log",
-      `-n`,
+      "--all",
+      "--topo-order",
+      "--abbrev=7",
+      "-n",
       `${MAX_RECENT_COMMITS}`,
       "--format=%h%x1f%p%x1f%s%x1f%an%x1f%ct%x1f%D%x1e"
     ]),
