@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
-import { createSyncServer } from "../sync/server.js";
+import { createSyncServer, resumePersistentHomeSessions } from "../sync/server.js";
 import { createWorkspaceStore } from "../sync/workspaces.js";
 import { createSessionManager } from "../sync/session-manager.js";
 import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
@@ -154,6 +154,15 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
       const address = server.address() as AddressInfo;
       const base = `http://${address.address}:${address.port}`;
       pluginUpdater.startBackgroundCheck();
+      void resumePersistentHomeSessions(sessionManager, join(config.stateDir, "home-agent.json"))
+        .then((resumed) => {
+          if (resumed.length > 0) {
+            console.warn(`[home-agent] auto-resumed persistent sessions: ${resumed.join(", ")}`);
+          }
+        })
+        .catch((error: unknown) => {
+          console.warn("[home-agent] auto-resume failed:", error instanceof Error ? error.message : error);
+        });
       let closed = false;
       return {
         base,
