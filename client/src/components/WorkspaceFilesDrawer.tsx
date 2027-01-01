@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import CodeBlock from "./CodeBlock";
+import FileTypeIcon, { type FileIconTone } from "./FileTypeIcon";
 import InlineAlert from "./primitives/InlineAlert";
 import { authHeaders } from "../lib/auth-headers";
 import { useScrollLock } from "../lib/use-scroll-lock";
 import { readCallFailure, type Workspace } from "../lib/workspaces";
 import {
   buildWorkspaceFileTree,
+  collectFolderPaths,
   describeWorkspaceFileStatus,
   filterWorkspaceFiles,
   normalizeWorkspaceFiles,
@@ -46,6 +48,38 @@ const STATUS_NAME_CLASS: Record<string, string> = {
   D: "text-red",
   U: "text-red"
 };
+
+const TONE_DOT_CLASS: Record<string, string> = {
+  conflict: "bg-red",
+  modified: "bg-orange",
+  untracked: "bg-green",
+  staged: "bg-accent"
+};
+
+const TONE_NAME_CLASS: Record<string, string> = {
+  conflict: "text-red",
+  modified: "text-orange",
+  untracked: "text-green",
+  staged: "text-ink"
+};
+
+const TONE_ICON: Record<string, FileIconTone> = {
+  conflict: "red",
+  modified: "orange",
+  untracked: "green",
+  staged: "accent"
+};
+
+function statusBadge(code: string, key: string) {
+  return (
+    <span
+      key={key}
+      className={`inline-flex w-5 shrink-0 items-center justify-center rounded-[3px] py-0.5 font-mono text-[10px] font-semibold ${STATUS_BADGE_CLASS[code] ?? "bg-field text-ink-3"}`}
+    >
+      {code}
+    </span>
+  );
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -206,11 +240,20 @@ export default function WorkspaceFilesDrawer({
     });
   }, []);
 
+  const fullTree = useMemo(() => (files ? buildWorkspaceFileTree(files) : []), [files]);
+  const filtering = query.trim() !== "" || onlyChanged;
+  useEffect(() => {
+    if (files) {
+      setCollapsed(new Set(collectFolderPaths(fullTree)));
+    }
+    // Solo al cambiar el workspace/archivos; el filtro expande temporalmente.
+  }, [workspace.id, files]);
+
   const renderNodes = (nodes: WorkspaceFileTreeNode[], depth: number): React.ReactNode => (
     <ul className="flex flex-col">
       {nodes.map((node) => {
         if (node.kind === "folder") {
-          const isCollapsed = collapsed.has(node.path) && query.trim() === "";
+          const isCollapsed = collapsed.has(node.path) && !filtering;
           return (
             <li key={node.path}>
               <button
@@ -234,11 +277,9 @@ export default function WorkspaceFilesDrawer({
                 >
                   <path d="m6 9 6 6 6-6" />
                 </svg>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-3">
-                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                </svg>
-                <span className="min-w-0 flex-1 truncate font-medium">{node.name}</span>
-                {node.hasChanges && <span aria-label="Contiene cambios" title="Contiene archivos con cambios" className="size-1.5 shrink-0 rounded-full bg-orange" />}
+                <FileTypeIcon path={node.path} kind="folder" tone={node.tone ? (TONE_ICON[node.tone] ?? "ink3") : "ink3"} />
+                <span className={`min-w-0 flex-1 truncate font-medium ${node.tone ? (TONE_NAME_CLASS[node.tone] ?? "text-ink-2") : "text-ink-2"}`}>{node.name}</span>
+                {node.tone && <span aria-label="Contiene cambios" title="Contiene archivos con cambios" className={`size-1.5 shrink-0 rounded-full ${TONE_DOT_CLASS[node.tone] ?? "bg-orange"}`} />}
               </button>
               {!isCollapsed && renderNodes(node.children, depth + 1)}
             </li>
@@ -246,6 +287,16 @@ export default function WorkspaceFilesDrawer({
         }
         const entry = node.entry;
         const status = entry?.status ?? null;
+        const stagedStatus = entry?.stagedStatus ?? null;
+        const unstagedStatus = entry?.unstagedStatus ?? null;
+        const nameTone =
+          entry?.bucket === "conflicted" || status === "U"
+            ? "text-red"
+            : entry?.bucket === "untracked" || status === "?"
+              ? "text-green"
+              : status
+                ? (STATUS_NAME_CLASS[status] ?? "text-ink")
+                : "text-ink-2";
         return (
           <li key={node.path}>
             <button
@@ -255,16 +306,15 @@ export default function WorkspaceFilesDrawer({
               className="btn-row-spring flex min-h-8 w-full items-center gap-1.5 rounded-[3px] py-1 pr-2 text-left text-[13px] hover:bg-hover"
               style={{ paddingLeft: `${6 + depth * 14 + 16}px` }}
             >
-              <span className={`min-w-0 flex-1 truncate ${status ? (STATUS_NAME_CLASS[status] ?? "text-ink") : "text-ink-2"}`}>
-                {node.name}
-              </span>
-              {status && (
-                <span
-                  className={`inline-flex w-5 shrink-0 items-center justify-center rounded-[3px] py-0.5 font-mono text-[10px] font-semibold ${STATUS_BADGE_CLASS[status] ?? "bg-field text-ink-3"}`}
-                >
-                  {status}
+              <FileTypeIcon path={node.path} />
+              <span className={`min-w-0 flex-1 truncate ${nameTone}`}>{node.name}</span>
+              {stagedStatus && unstagedStatus && stagedStatus !== unstagedStatus && (
+                <span className="flex shrink-0 items-center gap-1">
+                  {statusBadge(stagedStatus, "staged")}
+                  {statusBadge(unstagedStatus, "unstaged")}
                 </span>
               )}
+              {status && !(stagedStatus && unstagedStatus && stagedStatus !== unstagedStatus) && statusBadge(status, "primary")}
             </button>
           </li>
         );
