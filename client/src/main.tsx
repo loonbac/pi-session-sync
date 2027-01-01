@@ -389,82 +389,165 @@ function UpdatePill() {
  * then cross-faded out via View Transition. The token gate skips it.
  */
 function BootSkeletonScreen() {
-  const railBar = (label: string, key: number) => (
-    <div key={key} className="relative flex min-h-11 items-center gap-2.5 rounded-[8px] px-2.5" aria-hidden="true">
-      <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
-      <span className="invisible relative size-5 shrink-0" />
-      <span className="invisible relative min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">{label}</span>
-    </div>
-  );
   return (
     <div className="anim-panel-enter fixed inset-0 z-[90] flex bg-canvas" role="status" aria-label="Cargando Ressy-Agents">
-      <aside className="hidden w-[280px] shrink-0 flex-col gap-2 border-r border-line p-3 md:flex" aria-hidden="true">
-        <div className="relative h-7 w-36">
-          <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
-          <p className="invisible relative px-2 py-1 text-[15px] font-semibold leading-snug">Ressy-Agents</p>
-        </div>
-        {railBar("Nuevo workspace", 0)}
-        {railBar("Memoria Engram", 1)}
-        <div className="relative flex h-9 items-center rounded-[10px] border border-line px-3.5">
-          <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
-          <p className="invisible relative text-[13.5px] leading-snug">Buscar</p>
-        </div>
-        {[0, 1, 2].map((row) => (
-          <div key={row} className="relative flex min-h-11 items-center gap-1 rounded-[10px] border border-line px-2.5" aria-hidden="true">
-            <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
-            <span className="invisible relative size-7 shrink-0" />
-            <span className="invisible relative min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">workspace</span>
-            <span className="invisible relative size-11 shrink-0" />
-            <span className="invisible relative size-11 shrink-0" />
+      <aside className="hidden w-[304px] shrink-0 flex-col border-r border-line bg-canvas md:flex" aria-hidden="true">
+        {/* Rail header (matches .roam-rail-head 64px) */}
+        <div className="flex min-h-[64px] shrink-0 items-center justify-between border-b border-line px-4">
+          <div className="flex items-center gap-2.5">
+            <span className="relative size-6 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            </span>
+            <span className="relative">
+              <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <span className="invisible relative text-[15px] font-semibold leading-snug">Ressy-Agents</span>
+            </span>
           </div>
-        ))}
-        <div className="mt-auto flex flex-col gap-1.5" aria-hidden="true">
-          {[0, 1, 2].map((row) => (
-            <div key={row} className="relative">
-              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-              <p className="invisible relative px-2 py-0.5 text-[12px] leading-[1.45]">cuota del proveedor</p>
-            </div>
-          ))}
+          <span className="relative size-8 shrink-0">
+            <span className="anim-skeleton absolute inset-0 rounded-control" />
+          </span>
+        </div>
+
+        {/* Rail body: Inicio + Workspaces (no removed search/actions) */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-2.5">
+          <div className="flex min-h-11 items-center gap-2.5 rounded-[8px] bg-surface px-2.5">
+            <span className="relative size-5 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+            </span>
+            <span className="relative w-16">
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+              <span className="invisible relative text-[14px] font-medium leading-snug">Inicio</span>
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="relative ml-1 w-20">
+              <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+              <span className="invisible relative text-[12px] font-medium leading-snug">Workspaces</span>
+            </span>
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="flex min-h-11 items-center gap-1 rounded-[10px] border border-line bg-surface pr-1">
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative h-3.5 w-2.5">
+                    <span className="anim-skeleton absolute inset-0 rounded-[2px]" />
+                  </span>
+                </span>
+                <span className="relative size-5 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                </span>
+                <span className={`relative mx-1.5 min-w-0 flex-1 ${row === 1 ? "max-w-[96px]" : "max-w-[120px]"}`}>
+                  <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+                  <span className="invisible relative block truncate text-[14px] font-medium leading-snug">workspace</span>
+                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative size-5">
+                    <span className="anim-skeleton absolute inset-0 rounded-control" />
+                  </span>
+                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative size-5">
+                    <span className="anim-skeleton absolute inset-0 rounded-control" />
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Unified footer bar: Uso ⌃ + ThemeToggle */}
+        <div className="mt-auto flex items-center justify-between border-t border-line px-3 py-2">
+          <span className="relative w-16">
+            <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <span className="invisible relative px-1.5 py-1 text-[13px] leading-snug">Uso ⌃</span>
+          </span>
+          <span className="relative size-8 shrink-0">
+            <span className="anim-skeleton absolute inset-0 rounded-full" />
+          </span>
         </div>
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col gap-3 p-4" aria-hidden="true">
-        <div className="flex justify-end pl-6 sm:pl-12">
-          <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
-            <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
-            <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">Mensaje anterior del usuario ocupando su lugar real</p>
-          </div>
+
+      {/* Main pane with reserved 64px .roam-main-topbar */}
+      <main className="flex min-w-0 flex-1 flex-col" aria-hidden="true">
+        <div className="flex min-h-[64px] shrink-0 flex-col justify-center gap-1 border-b border-line px-4">
+          <span className="relative w-36">
+            <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <span className="invisible relative text-[15px] font-semibold leading-snug">Sesión activa</span>
+          </span>
+          <span className="relative w-52">
+            <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+            <span className="invisible relative text-[13px] leading-snug">Estado actual de la sesión</span>
+          </span>
         </div>
-        <div className="flex flex-col gap-1.5 pr-6 sm:pr-12">
-          <div className="relative">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Primera línea completa de la respuesta del asistente ocupando su lugar</p>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+          <div className="flex justify-end pl-6 sm:pl-12">
+            <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
+              <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
+              <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">Mensaje anterior del usuario ocupando su lugar real</p>
+            </div>
           </div>
-          <div className="relative">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Segunda línea también completa con más texto invisible de relleno</p>
+          <div className="flex flex-col gap-1.5 pr-6 sm:pr-12">
+            <div className="relative">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Primera línea completa de la respuesta del asistente ocupando su lugar</p>
+            </div>
+            <div className="relative">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Segunda línea también completa con más texto invisible de relleno</p>
+            </div>
+            <div className="relative w-1/2">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">corta</p>
+            </div>
           </div>
-          <div className="relative w-1/2">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">corta</p>
+          {/* Stacked composer skeleton matching PromptBar */}
+          <div className="mt-auto flex flex-col gap-2 rounded-[16px] border border-line bg-surface p-3">
+            <span className="relative w-48">
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+              <span className="invisible relative text-[15px] leading-snug">Escribe un mensaje…</span>
+            </span>
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-1.5">
+                <span className="relative size-7">
+                  <span className="anim-skeleton absolute inset-0 rounded-control" />
+                </span>
+                <span className="relative h-7 w-24">
+                  <span className="anim-skeleton absolute inset-0 rounded-control" />
+                </span>
+              </div>
+              <span className="relative size-7">
+                <span className="anim-skeleton absolute inset-0 rounded-full" />
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="relative mt-auto h-14 rounded-[16px] border border-line">
-          <div className="anim-skeleton absolute inset-0 rounded-[16px]" />
-          <p className="invisible relative px-4 py-4 text-[15px] leading-snug">Escribe un mensaje…</p>
         </div>
       </main>
       {/* Right todo sidebar slot reserved by default: without it the chat
           column is centered in the full width during boot and jumps
           sideways when the loaded session shows its sidebar. */}
       <aside className="hidden w-80 shrink-0 flex-col gap-2 border-l border-line p-3 md:flex" aria-hidden="true">
-        <div className="relative w-28">
-          <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-          <p className="invisible relative px-1 py-0.5 text-[13px] leading-[1.45]">Tareas</p>
+        <div className="mb-0.5 flex items-center gap-2 px-1 py-1">
+          <span className="relative w-14">
+            <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+            <span className="invisible relative text-[13px] font-medium leading-snug">Tareas</span>
+          </span>
+          <span className="relative w-8">
+            <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+            <span className="invisible relative text-[13px] leading-snug">1/3</span>
+          </span>
         </div>
         {[0, 1, 2].map((row) => (
-          <div key={row} className="relative">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-2 py-2 text-[14px] leading-[1.45]">tarea en curso…</p>
+          <div key={row} className="flex min-h-11 items-center gap-2.5 rounded-[14px] bg-surface px-2.5 shadow-card">
+            <span className="relative size-6 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-full" />
+            </span>
+            <span className={`relative min-w-0 flex-1 ${row === 1 ? "max-w-[130px]" : "max-w-[165px]"}`}>
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+              <span className="invisible relative block truncate text-[13.5px] leading-snug">tarea en curso…</span>
+            </span>
+            <span className="relative ml-auto w-12 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+              <span className="invisible relative text-[12px] leading-snug">Hecha</span>
+            </span>
           </div>
         ))}
       </aside>

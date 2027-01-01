@@ -2435,14 +2435,20 @@ export default function ChatView({
           </div>
         ) : initialLoading && renderedEntries.length === 0 && !isStarting ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-            <div className="relative w-24">
-              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-              <p className="invisible relative px-1 py-0.5 text-[13px] leading-[1.45]">Tareas</p>
-            </div>
+            <div className="flex items-center gap-2 p-1"><span className="relative w-14"><span className="anim-skeleton absolute inset-0 rounded-[5px]" /><span className="invisible relative text-[13px] font-medium">Tareas</span></span><span className="relative w-8"><span className="anim-skeleton absolute inset-0 rounded-[4px]" /><span className="invisible relative text-[13px]">1/3</span></span></div>
             {[0, 1, 2].map((row) => (
-              <div key={row} className="relative">
-                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-                <p className="invisible relative px-2 py-2 text-[14px] leading-[1.45]">tarea en curso…</p>
+              <div key={row} className="flex min-h-11 items-center gap-2.5 rounded-[14px] bg-surface px-2.5 shadow-card">
+                <span className="relative size-6 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-full" />
+                </span>
+                <span className={`relative min-w-0 flex-1 ${row === 1 ? "max-w-[130px]" : "max-w-[165px]"}`}>
+                  <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+                  <span className="invisible relative block truncate text-[13.5px] leading-snug">tarea en curso…</span>
+                </span>
+                <span className="relative ml-auto w-12 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                  <span className="invisible relative text-[12px] leading-snug">Hecha</span>
+                </span>
               </div>
             ))}
           </div>

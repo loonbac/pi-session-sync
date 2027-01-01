@@ -188,14 +188,21 @@ export default function WorkspacePicker({
             <InlineAlert role="alert" message={error} onDismiss={() => setError("")} className="mx-1 my-1" />
           )}
           {loading && entries.length === 0 && (
-            <div role="status" aria-label="Cargando carpetas" className="flex flex-col p-1.5">
+            <div role="status" aria-label="Cargando carpetas" className="flex flex-col">
               {[0, 1, 2, 3].map((row) => (
-                <div key={row} className="relative flex min-h-11 items-center gap-2.5 rounded-control px-2.5 py-1.5" aria-hidden="true">
-                  <div className="anim-skeleton absolute inset-0 rounded-control" />
-                  <span className="invisible relative size-5 shrink-0" />
-                  <span className="invisible relative min-w-0 flex-1 truncate text-[15px] leading-snug">carpeta</span>
+                <div key={row} className="flex min-h-11 items-center gap-2.5 rounded-control px-2.5 py-1.5" aria-hidden="true">
+                  <span className="relative size-5 shrink-0">
+                    <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                  </span>
+                  <span className={`relative min-w-0 flex-1 ${row % 2 === 0 ? "max-w-[160px]" : "max-w-[120px]"}`}>
+                    <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+                    <span className="invisible relative block truncate text-[15px] leading-snug">carpeta</span>
+                  </span>
                   {row % 2 === 0 && (
-                    <span className="invisible relative shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-snug">git</span>
+                    <span className="relative ml-auto shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-snug">
+                      <span className="anim-skeleton absolute inset-0 rounded-full" />
+                      <span className="invisible relative">git</span>
+                    </span>
                   )}
                 </div>
               ))}
