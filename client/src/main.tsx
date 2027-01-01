@@ -782,7 +782,11 @@ function App() {
                     updatedAt:
                       typeof (entry as { updatedAt?: unknown }).updatedAt === "number"
                         ? (entry as { updatedAt: number }).updatedAt
-                        : undefined
+                        : undefined,
+                    mode:
+                      (entry as { mode?: unknown }).mode === "close-on-switch"
+                        ? ("close-on-switch" as const)
+                        : ("persistent" as const)
                   }
                 ]
               : []
@@ -801,6 +805,24 @@ function App() {
   useEffect(() => {
     void refreshHomeAgent();
   }, [refreshHomeAgent]);
+
+  const setHomeConversationMode = useCallback(
+    async (sessionId: string, mode: "persistent" | "close-on-switch") => {
+      try {
+        const response = await fetch("./home-agent/mode", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...authHeaders(token) },
+          body: JSON.stringify({ sessionId, mode })
+        });
+        if (!response.ok) throw new Error(`home-agent/mode ${response.status}`);
+        await refreshHomeAgent();
+      } catch {
+        pushToast("no se pudo guardar el modo de la sesión", "error");
+      }
+    },
+    [token, refreshHomeAgent]
+  );
+
 
   useEffect(() => {
     if (mainView.kind === "empty" || mainView.kind === "home") void refreshHomeAgent();
@@ -1076,6 +1098,23 @@ function App() {
     selectedIdRef.current = selectedId;
     errorBridge?.onSessionIdChange(selectedId);
   }, [selectedId, errorBridge]);
+
+  const prevSelectedIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = prevSelectedIdRef.current;
+    prevSelectedIdRef.current = selectedId;
+    if (!prev || prev === selectedId) return;
+    const mode =
+      (homeAgent.conversations ?? []).find((c) => c.sessionId === prev)?.mode ?? "persistent";
+    if (mode !== "close-on-switch") return;
+    void fetch("./sessions/stop", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders(token) },
+      body: JSON.stringify({ sessionId: prev })
+    }).catch(() => {
+      pushToast("no se pudo cerrar la sesión anterior", "error");
+    });
+  }, [selectedId, homeAgent.conversations, token]);
 
   useEffect(() => {
     const liveIds = new Set(sessions.map((session) => session.sessionId));
@@ -1574,7 +1613,8 @@ function App() {
           ? conversation.updatedAt * 1000
           : conversation.updatedAt
         : 0,
-      live: false
+      live: false,
+      mode: conversation.mode ?? "persistent"
     }));
   const homeConversations = [
     ...[...allSessions]
@@ -1583,7 +1623,10 @@ function App() {
         sessionId: session.sessionId,
         name: sessionLabel(session),
         at: Math.max(session.startedAt * 1000, session.livePartial?.updatedAtMs ?? 0),
-        live: true
+        live: true,
+        mode:
+          (homeAgent.conversations ?? []).find((c) => c.sessionId === session.sessionId)?.mode ??
+          "persistent"
       })),
     ...offlineHomeConversations
   ]
@@ -1638,6 +1681,7 @@ function App() {
           pendingApprovals={homePendingApprovals}
           notifications={homeNotifications}
           onOpenSession={setSelectedId}
+          onSetConversationMode={(sessionId, mode) => void setHomeConversationMode(sessionId, mode)}
           onNewWorkspace={() => withViewTransition(() => setPickerOpen(true))}
           onOpenEngram={() => withViewTransition(() => setMainView({ kind: "engram" }))}
           onNotice={(message) => pushToast(message, "error")}
@@ -1891,6 +1935,7 @@ function App() {
                     pendingApprovals={homePendingApprovals}
                     notifications={homeNotifications}
                     onOpenSession={setSelectedId}
+                    onSetConversationMode={(sessionId, mode) => void setHomeConversationMode(sessionId, mode)}
                     onNewWorkspace={() => withViewTransition(() => setPickerOpen(true))}
                     onOpenEngram={() => withViewTransition(() => setMainView({ kind: "engram" }))}
                     onNotice={(message) => pushToast(message, "error")}

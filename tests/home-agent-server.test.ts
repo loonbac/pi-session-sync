@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createSessionRegistry } from "../src/sync/registry.js";
-import { createSyncServer } from "../src/sync/server.js";
+import { createSyncServer, resumePersistentHomeSessions } from "../src/sync/server.js";
 import { SessionManagerError, type ManagedSessionInfo, type SessionManager } from "../src/sync/session-manager.js";
 
 const TOKEN = "test-token-home-agent";
@@ -96,7 +96,7 @@ test("home agent: first start spawns fresh in homedir with workspaceId home and 
       sessionId: "home-session-1",
       live: true,
       conversations: [
-        { sessionId: "home-session-1", live: true, name: "Conversación anterior", updatedAt: 0 }
+        { sessionId: "home-session-1", live: true, name: "Conversación anterior", updatedAt: 0, mode: "persistent" }
       ]
     });
   });
@@ -127,7 +127,7 @@ test("home agent: after the session dies, start resumes the persisted id", async
     assert.deepEqual(status, {
       sessionId: "home-session-1",
       live: false,
-      conversations: [{ sessionId: "home-session-1", live: false, name: "Conversación anterior", updatedAt: 0 }]
+      conversations: [{ sessionId: "home-session-1", live: false, name: "Conversación anterior", updatedAt: 0, mode: "persistent" }]
     });
 
     const restarted = await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
@@ -318,5 +318,56 @@ test("home agent: offline conversations carry transcript name/date so Inicio lis
     );
   } finally {
     rmSync(sessionsDir, { recursive: true, force: true });
+  }
+});
+
+test("home agent: mode endpoint persists close-on-switch, validates input, and auto-resume skips it", async () => {
+  await withServer(async (base, manager) => {
+    await fetch(`${base}/home-agent/start`, { method: "POST", headers: AUTH });
+    const bad = await fetch(`${base}/home-agent/mode`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "home-session-1", mode: "forever" })
+    });
+    assert.equal(bad.status, 400);
+    const missing = await fetch(`${base}/home-agent/mode`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "nope", mode: "persistent" })
+    });
+    assert.equal(missing.status, 404);
+    const ok = await fetch(`${base}/home-agent/mode`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: "home-session-1", mode: "close-on-switch" })
+    });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { sessionId: "home-session-1", mode: "close-on-switch" });
+    const status = (await (await fetch(`${base}/home-agent`, { headers: AUTH })).json()) as {
+      conversations: Array<{ mode: string }>;
+    };
+    assert.equal(status.conversations[0]?.mode, "close-on-switch");
+    await manager.stop("home-session-1");
+  });
+});
+
+test("resumePersistentHomeSessions resumes persistent ids only, bounded, skipping live ones", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-sync-home-resume-"));
+  try {
+    const file = join(dir, "home-agent.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sessionId: "a",
+        sessionIds: ["a", "b", "c", "d"],
+        modes: { a: "persistent", b: "close-on-switch", c: "persistent", d: "persistent" }
+      }),
+      "utf8"
+    );
+    const manager = createMockManager();
+    const resumed = await resumePersistentHomeSessions(manager, file, 2);
+    assert.deepEqual(resumed, ["a", "c"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

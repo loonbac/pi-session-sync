@@ -64,13 +64,20 @@ const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
  * id persists across daemon restarts (state file) so the same free-form
  * conversation resumes, and it never appears as a workspace session.
  */
+export type HomeSessionMode = "persistent" | "close-on-switch";
+
 interface HomeAgentState {
   latest: string | null;
   sessionIds: string[];
+  modes: Record<string, HomeSessionMode>;
+}
+
+export function homeSessionMode(state: HomeAgentState, sessionId: string): HomeSessionMode {
+  return state.modes[sessionId] ?? "persistent";
 }
 
 function readHomeAgentState(file: string | undefined): HomeAgentState {
-  const empty: HomeAgentState = { latest: null, sessionIds: [] };
+  const empty: HomeAgentState = { latest: null, sessionIds: [], modes: {} };
   if (!file) return empty;
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
@@ -82,7 +89,13 @@ function readHomeAgentState(file: string | undefined): HomeAgentState {
       typeof parsed.sessionId === "string" && parsed.sessionId.length > 0
         ? parsed.sessionId
         : (ids[0] ?? null);
-    return { latest, sessionIds: latest && !ids.includes(latest) ? [latest, ...ids] : ids };
+    const modes: Record<string, HomeSessionMode> = {};
+    if (isRecord(parsed.modes)) {
+      for (const [id, mode] of Object.entries(parsed.modes)) {
+        if (mode === "persistent" || mode === "close-on-switch") modes[id] = mode;
+      }
+    }
+    return { latest, sessionIds: latest && !ids.includes(latest) ? [latest, ...ids] : ids, modes };
   } catch {
     // Missing or corrupt state reads as "never started".
     return empty;
@@ -93,11 +106,43 @@ function writeHomeAgentState(file: string | undefined, state: HomeAgentState): v
   if (!file) return;
   try {
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ sessionId: state.latest, sessionIds: state.sessionIds }), "utf8");
+    writeFileSync(
+      tmp,
+      JSON.stringify({ sessionId: state.latest, sessionIds: state.sessionIds, modes: state.modes }),
+      "utf8"
+    );
     renameSync(tmp, file);
   } catch {
     // Persistence is best-effort: the spawn already succeeded.
   }
+}
+
+/**
+ * Auto-resumes persistent home conversations after a daemon restart (the
+ * deploy restart used to kill the free-agent session with no way back but
+ * manual resume). close-on-switch conversations stay dead until opened.
+ * Bounded to the most recent `max` persistent ids, spawned sequentially.
+ */
+export async function resumePersistentHomeSessions(
+  manager: SessionManager,
+  homeAgentFile: string | undefined,
+  max = 3
+): Promise<string[]> {
+  const state = readHomeAgentState(homeAgentFile);
+  const live = new Set(manager.list().map((session) => session.sessionId));
+  const targets = state.sessionIds
+    .filter((id) => !live.has(id) && homeSessionMode(state, id) === "persistent")
+    .slice(0, Math.max(1, max));
+  const resumed: string[] = [];
+  for (const sessionId of targets) {
+    try {
+      const result = await manager.start({ workspaceId: "home", path: homedir(), resumeSessionId: sessionId });
+      resumed.push(result.sessionId);
+    } catch {
+      // One failed resume must not block the others or daemon startup.
+    }
+  }
+  return resumed;
 }
 
 export interface SyncServerOptions {
@@ -1863,7 +1908,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
-    if (path === "/home-agent" || path === "/home-agent/start") {
+    if (path === "/home-agent" || path === "/home-agent/start" || path === "/home-agent/mode") {
       const manager = options.sessionManager;
       if (!manager) {
         res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
@@ -1900,10 +1945,52 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                 sessionId,
                 live: isHomeLive(sessionId),
                 name: meta?.name ?? "Conversación anterior",
-                updatedAt: meta?.updatedAt ?? 0
+                updatedAt: meta?.updatedAt ?? 0,
+                mode: homeSessionMode(homeState, sessionId)
               };
             })
           })
+        );
+        return;
+      }
+      if (path === "/home-agent/mode") {
+        if (req.method !== "POST") {
+          res.writeHead(405).end("Method Not Allowed");
+          return;
+        }
+        readBody(req).then(
+          (text) => {
+            let value: unknown = {};
+            try {
+              value = text.trim() ? JSON.parse(text) : {};
+            } catch {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            const modeSessionId =
+              isRecord(value) && typeof value.sessionId === "string" ? value.sessionId : null;
+            const mode =
+              isRecord(value) && (value.mode === "persistent" || value.mode === "close-on-switch")
+                ? value.mode
+                : null;
+            if (!modeSessionId || !mode) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_mode" }));
+              return;
+            }
+            if (!homeState.sessionIds.includes(modeSessionId)) {
+              res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+              return;
+            }
+            writeHomeAgentState(options.homeAgentFile, {
+              latest: homeState.latest,
+              sessionIds: homeState.sessionIds,
+              modes: { ...homeState.modes, [modeSessionId]: mode }
+            });
+            sendJson(req, res, 200, JSON.stringify({ sessionId: modeSessionId, mode }));
+          },
+          () => {
+            res.writeHead(400).end("Bad Request");
+          }
         );
         return;
       }
@@ -1930,7 +2017,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           const targetId = fresh ? null : (requestedId ?? homeState.latest);
           if (targetId && isHomeLive(targetId)) {
             if (homeState.latest !== targetId) {
-              writeHomeAgentState(options.homeAgentFile, { latest: targetId, sessionIds: homeState.sessionIds });
+              writeHomeAgentState(options.homeAgentFile, {
+                latest: targetId,
+                sessionIds: homeState.sessionIds,
+                modes: homeState.modes
+              });
               refreshHomeAgentIds();
             }
             sendJson(
@@ -1965,7 +2056,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                   sessionIds: [
                     result.sessionId,
                     ...homeState.sessionIds.filter((id) => id !== result.sessionId)
-                  ].slice(0, 50)
+                  ].slice(0, 50),
+                  modes: {
+                    ...homeState.modes,
+                    [result.sessionId]: homeState.modes[result.sessionId] ?? "persistent"
+                  }
                 });
                 refreshHomeAgentIds();
                 sendJson(req, res, 200, JSON.stringify(result));
@@ -2685,8 +2780,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path.startsWith("/engram/"))) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start" || path === "/client-errors"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path === "/home-agent/mode" || path.startsWith("/engram/"))) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start" || path === "/home-agent/mode" || path === "/client-errors"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
