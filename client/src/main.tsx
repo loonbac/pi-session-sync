@@ -1466,7 +1466,7 @@ function App() {
               <NotificationToggle token={token} />
             </div>
           </div>
-          <div className="roam-rail-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="roam-rail-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="roam-rail-actions">
             <button
               type="button"
