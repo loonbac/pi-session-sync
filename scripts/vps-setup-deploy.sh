@@ -62,25 +62,29 @@ Environment=HOME=/home/loonbac
 ExecStart=/usr/local/bin/pi-session-sync-deploy
 UNIT
 
+# No poll timer on purpose: deploys trigger immediately after each merge
+# (`systemctl start pi-session-sync-deploy.service`), so a change is live
+# in seconds instead of waiting for a tick. The service stays oneshot.
+
+sudo tee /etc/sudoers.d/pi-session-sync-deploy >/dev/null <<UNIT
+$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart pi-session-sync.service, /usr/bin/systemctl start pi-session-sync-deploy.service, /usr/bin/install -m755 $SRC_DIR/scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy
+UNIT
+sudo chmod 440 /etc/sudoers.d/pi-session-sync-deploy
+
 sudo tee /etc/systemd/system/pi-session-sync-deploy.timer >/dev/null <<'UNIT'
 [Unit]
-Description=Poll GitHub main for pi-session-sync every two minutes
+Description=Reconcile pi-session-sync deploy hourly (safety net; normal deploys trigger immediately after each merge)
 
 [Timer]
 OnBootSec=1min
-OnCalendar=*:0/2
-AccuracySec=30s
+OnCalendar=hourly
+AccuracySec=5min
 Unit=pi-session-sync-deploy.service
 
 [Install]
 WantedBy=timers.target
 UNIT
 
-sudo tee /etc/sudoers.d/pi-session-sync-deploy >/dev/null <<UNIT
-$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart pi-session-sync.service, /usr/bin/install -m755 $SRC_DIR/scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy
-UNIT
-sudo chmod 440 /etc/sudoers.d/pi-session-sync-deploy
-
 sudo systemctl daemon-reload
 sudo systemctl enable --now pi-session-sync-deploy.timer
-echo "auto-deploy armed"
+echo "auto-deploy armed (manual trigger: sudo systemctl start pi-session-sync-deploy.service)"

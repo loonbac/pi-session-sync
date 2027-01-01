@@ -2,8 +2,9 @@
 # Publish the latest main commit of pi-session-sync into /opt/pi-session-sync.
 #
 # Lives in the repo so the deploy rules are versioned; it is installed at
-# /usr/local/bin/pi-session-sync-deploy, where pi-session-sync-deploy.timer
-# runs it every two minutes. A run fetches origin/main and exits untouched
+# /usr/local/bin/pi-session-sync-deploy. It is triggered on demand right
+# after each merge (systemctl start pi-session-sync-deploy.service).
+# A run fetches origin/main and exits untouched
 # when $APP_DIR/.deployed-rev already names that commit. Otherwise it builds
 # the clone first and only then swaps dist/, pwa/, src/, bin/ and package.json
 # into the app directory, restarts pi-session-sync.service, waits for /health
@@ -168,3 +169,7 @@ fi
 echo "$remote_rev" > "$APP_DIR/.deployed-rev"
 deploying=0
 rm -f "$APP_DIR/.failed-rev" "$APP_DIR/.failed-until"
+# A merge may have landed while this run built: re-check origin/main and
+# re-run so back-to-back merges are not coalesced into this snapshot.
+git fetch --quiet origin main
+if [ "$(git rev-parse origin/main)" != "$remote_rev" ]; then exec "$0"; fi
