@@ -114,3 +114,50 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
     await harness.close();
   }
 });
+
+test("Inicio lista la conversacion offline tambien con auth por cookie (sin token en la URL)", async () => {
+  const harness = await serveShell(
+    (path) => {
+      if (path === "/sessions") return { status: 200, body: { sessions: [], subagents: 0, daemonHost: "probe" } };
+      if (path === "/workspaces") return { status: 200, body: { workspaces: [] } };
+      if (path === "/home-agent")
+        return {
+          status: 200,
+          body: {
+            sessionId: SESSION_ID,
+            live: false,
+            conversations: [
+              { sessionId: SESSION_ID, live: false, name: "Charla anterior importante", updatedAt: 1_700_000_000_000 }
+            ]
+          }
+        };
+      if (path === "/thread") return { status: 200, body: { entries: [], todos: [] } };
+      if (path === "/quota" || path === "/plugins/status") return { status: 200, body: {} };
+      if (path === "/client-errors") return { status: 201, body: { id: "err-home2", receivedAt: new Date().toISOString() } };
+      return null;
+    },
+    `<script>
+(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = {};
+  try {
+    for (let i = 0; i < 120; i++) {
+      const el = document.querySelector('section[aria-label="Conversaciones anteriores"]');
+      if (el && el.getBoundingClientRect().width > 0) { out.sectionVisible = true; break; }
+      await sleep(100);
+    }
+    if (!out.sectionVisible) throw new Error("sin seccion de conversaciones (auth cookie?)");
+  } catch (e) { out.flowError = String((e && e.message) || e); }
+  const pre = document.createElement("pre"); pre.id = "probe-output"; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+})();
+</script>`
+  );
+  try {
+    const dom = await openApp({ base: harness.base, query: "", virtualTimeBudgetMs: 20000, timeoutMs: 60_000 });
+    const out = probeOutput<{ sectionVisible?: boolean; flowError?: string }>(dom);
+    assert.equal(out.flowError, undefined, JSON.stringify(out));
+    assert.equal(out.sectionVisible, true, "con Access (sin token) Inicio pide /home-agent y lista la offline");
+  } finally {
+    await harness.close();
+  }
+});
