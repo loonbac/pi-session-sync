@@ -394,7 +394,9 @@ export default function WorkspaceFilesDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="files-drawer-title"
-        className="anim-drawer-in relative z-10 flex h-dvh w-full max-w-[560px] flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none"
+        className={`anim-drawer-in relative z-10 flex h-dvh w-full flex-col border-l border-line bg-canvas text-ink shadow-overlay outline-none transition-[max-width] duration-200 ease-out ${
+          openFile ? "max-w-[min(94vw,980px)]" : "max-w-[560px]"
+        }`}
       >
         <header className="shrink-0 border-b border-line px-4 pb-3 pt-3.5">
           <div className="flex items-start justify-between gap-2">
