@@ -218,7 +218,11 @@ export default function WorkspaceFilesDrawer({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        if (openFile) {
+        const narrow =
+          typeof window !== "undefined" &&
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(max-width: 39.99rem)").matches;
+        if (openFile && narrow) {
           fileRequestRef.current++;
           setOpenFile(null);
         } else {
@@ -366,7 +370,7 @@ export default function WorkspaceFilesDrawer({
               type="button"
               onClick={() => void openWorkspaceFile(node.path, status)}
               title={entry ? `${node.path} — ${describeWorkspaceFileStatus(entry)}` : node.path}
-              className="btn-row-spring flex min-h-8 w-full items-center gap-1.5 rounded-[3px] py-1 pr-2 text-left text-[13px] hover:bg-hover"
+              className={`btn-row-spring flex min-h-8 w-full items-center gap-1.5 rounded-[3px] py-1 pr-2 text-left text-[13px] hover:bg-hover ${openFile?.path === node.path ? "bg-field" : ""}`}
               style={{ paddingLeft: `${6 + depth * 14 + 16}px` }}
             >
               <FileTypeIcon path={node.path} />
@@ -410,7 +414,7 @@ export default function WorkspaceFilesDrawer({
                       setOpenFile(null);
                     }}
                     aria-label="Volver al explorador de archivos"
-                    className="btn-spring -ml-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink sm:min-h-8 sm:min-w-8"
+                    className="btn-spring -ml-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink sm:hidden"
                   >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M15 18l-6-6 6-6" />
@@ -495,7 +499,11 @@ export default function WorkspaceFilesDrawer({
         </header>
 
         {openFile ? (
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
+          <div className="flex min-h-0 flex-1">
+            <div className="hidden w-[300px] shrink-0 overflow-y-auto overscroll-contain border-r border-line px-2 py-2 sm:block" aria-label="Explorador de archivos">
+              {state.kind === "ready" && renderNodes(tree, 0)}
+            </div>
+            <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">
             {openFile.kind === "loading" && (
               <div role="status" aria-label={`Cargando ${openFile.path}`} className="flex flex-col gap-1.5" aria-hidden="true">
                 {[0, 1, 2, 3, 4, 5].map((row) => (
@@ -548,6 +556,7 @@ export default function WorkspaceFilesDrawer({
                 )}
               </div>
             )}
+            </div>
           </div>
         ) : (
           <>
