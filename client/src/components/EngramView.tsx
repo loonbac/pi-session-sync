@@ -116,19 +116,29 @@ function projectLabel(project: string): string {
   return project || "(sin proyecto)";
 }
 
-/** One memory row skeleton: invisible text reserves the real row geometry. */
+/** One memory row skeleton: per-field shimmer bars mirror the real row geometry. */
 function MemoryRowSkeleton() {
   return (
-    <div className="relative" aria-hidden="true">
-      <div className="anim-skeleton absolute inset-0" />
-      <div className="relative flex flex-col gap-1 px-4 py-3.5">
-        <p className="invisible text-[11.5px] leading-[1.4]">decision · Hoy</p>
-        <p className="invisible text-[14.5px] font-medium leading-snug">
-          Título de la memoria ocupando su lugar real mientras carga
-        </p>
-        <p className="invisible line-clamp-2 text-[13px] leading-relaxed">
-          Extracto invisible de la memoria que reserva las dos líneas reales del resumen, para que la lista no salte al llegar el contenido
-        </p>
+    <div className="flex flex-col gap-1.5 px-4 py-3.5" aria-hidden="true">
+      <span className="relative w-28">
+        <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+        <span className="invisible relative block text-[11.5px] leading-[1.4]">decision · Hoy</span>
+      </span>
+      <span className="relative w-3/4">
+        <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+        <span className="invisible relative block text-[14.5px] font-medium leading-snug">
+          Título de la memoria ocupando su lugar real
+        </span>
+      </span>
+      <div className="flex flex-col gap-1">
+        <span className="relative w-full">
+          <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+          <span className="invisible relative block text-[13px] leading-relaxed">Primera línea del extracto</span>
+        </span>
+        <span className="relative w-2/3">
+          <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+          <span className="invisible relative block text-[13px] leading-relaxed">Segunda línea del extracto</span>
+        </span>
       </div>
     </div>
   );
@@ -137,13 +147,18 @@ function MemoryRowSkeleton() {
 /** Overview project row skeleton: single-line name + count + chevron, like the real row. */
 function ProjectRowSkeleton() {
   return (
-    <div className="relative" aria-hidden="true">
-      <div className="anim-skeleton absolute inset-0" />
-      <div className="relative flex items-center gap-3 px-4 py-3">
-        <p className="invisible min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">proyecto</p>
-        <p className="invisible shrink-0 text-[13px] leading-snug">127</p>
-        <span className="invisible size-[14px] shrink-0" />
-      </div>
+    <div className="flex items-center gap-3 px-4 py-3" aria-hidden="true">
+      <span className="relative min-w-0 flex-1 max-w-[160px]">
+        <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+        <span className="invisible relative block truncate text-[14px] font-medium leading-snug">proyecto</span>
+      </span>
+      <span className="relative ml-auto shrink-0">
+        <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+        <span className="invisible relative text-[13px] leading-snug">127</span>
+      </span>
+      <span className="relative size-[14px] shrink-0">
+        <span className="anim-skeleton absolute inset-0 rounded-[3px]" />
+      </span>
     </div>
   );
 }
@@ -151,13 +166,19 @@ function ProjectRowSkeleton() {
 /** Overview recents row skeleton: single-line title + project/date meta at right. */
 function RecentRowSkeleton() {
   return (
-    <div className="relative" aria-hidden="true">
-      <div className="anim-skeleton absolute inset-0" />
-      <div className="relative flex items-center gap-3 px-4 py-2.5">
-        <p className="invisible min-w-0 flex-1 truncate text-[13.5px] leading-snug">título de la memoria reciente</p>
-        <p className="invisible hidden shrink-0 text-[12px] leading-snug sm:inline">proyecto</p>
-        <p className="invisible shrink-0 text-[12px] leading-snug">30 dic 2026</p>
-      </div>
+    <div className="flex items-center gap-3 px-4 py-2.5" aria-hidden="true">
+      <span className="relative min-w-0 flex-1 max-w-[260px]">
+        <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+        <span className="invisible relative block truncate text-[13.5px] leading-snug">título de la memoria reciente</span>
+      </span>
+      <span className="relative ml-auto hidden shrink-0 sm:inline-block">
+        <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+        <span className="invisible relative text-[12px] leading-snug">proyecto</span>
+      </span>
+      <span className="relative shrink-0">
+        <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+        <span className="invisible relative text-[12px] leading-snug">30 dic 2026</span>
+      </span>
     </div>
   );
 }
