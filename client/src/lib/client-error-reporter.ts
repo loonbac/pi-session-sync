@@ -255,6 +255,11 @@ export function createClientErrorReporter(options: ClientErrorReporterOptions): 
         return null;
       }
 
+      if (lastSeenByKey.size > 200) {
+        for (const [key, seenAt] of lastSeenByKey) {
+          if (ts - seenAt >= dedupMs) lastSeenByKey.delete(key);
+        }
+      }
       lastSeenByKey.set(dedupKey, ts);
       recentTimestamps.push(ts);
 
@@ -290,14 +295,19 @@ export function createClientErrorReporter(options: ClientErrorReporterOptions): 
       if (queue.length === 0) return;
       flushing = true;
       try {
-        const remaining: ClientErrorPayload[] = [];
+        const sentKeys = new Set<string>();
         for (const item of queue) {
           const result = await sendPayload(item);
-          if (!result.ok) {
-            remaining.push(item);
+          if (result.ok) {
+            sentKeys.add(`${item.clientAt}\u0000${item.message}`);
           }
         }
-        writePendingQueue(storage, remaining);
+        // Re-read before writing so payloads enqueued concurrently during
+        // the flush are preserved instead of being overwritten.
+        const current = readPendingQueue(storage).filter(
+          (item) => !sentKeys.has(`${item.clientAt}\u0000${item.message}`)
+        );
+        writePendingQueue(storage, current);
       } finally {
         flushing = false;
       }

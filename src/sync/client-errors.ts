@@ -84,7 +84,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function clampString(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
+  // Strip CR/LF and control chars so client-supplied fields cannot forge
+  // extra journal lines or inject terminal escape sequences.
+  const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
   if (!trimmed) return undefined;
   return trimmed.length > maxLength ? `${trimmed.slice(0, maxLength - 1)}…` : trimmed;
 }

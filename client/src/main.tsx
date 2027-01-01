@@ -572,6 +572,12 @@ const ClientErrorContext = createContext<ClientErrorBridge | null>(null);
 
 function App() {
   const errorBridge = useContext(ClientErrorContext);
+  const handleClientError = useCallback(
+    (input: Parameters<ClientErrorReporter["report"]>[0]) => {
+      void errorBridge?.reporter.report(input);
+    },
+    [errorBridge]
+  );
   const [authState, setAuthState] = useState<AuthState>(() => {
     const initial = readToken();
     return initial ? { kind: "authenticated", mode: "token", token: initial } : { kind: "probing" };
@@ -1502,7 +1508,7 @@ function App() {
               ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
               : undefined
           }
-          onClientError={(input) => void errorBridge?.reporter.report(input)}
+          onClientError={handleClientError}
         />
         {gitWorkspace && (
           <Suspense fallback={null}>
@@ -1824,7 +1830,7 @@ function App() {
                         ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
                         : undefined
                     }
-                    onClientError={(input) => void errorBridge?.reporter.report(input)}
+                    onClientError={handleClientError}
                   />
                 ) : (
                   <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>
