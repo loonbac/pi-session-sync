@@ -20,6 +20,15 @@ describe("deriveSessionTitle", () => {
       deriveSessionTitle('<skill name="impeccable">instrucciones enormes de la skill</skill> arreglar el bug del toast'),
       "Bug del toast"
     );
+    // Greeting-led prompts: drop the greeting and never leave a dangling preposition.
+    assert.equal(
+      deriveSessionTitle("Hola, te aviso desde la sesión de mdm-gestor que el deploy quedó listo"),
+      "Te aviso desde la sesión"
+    );
+    assert.equal(
+      deriveSessionTitle("Hola, revisa el watcher de Blood cuando salga una versión nueva"),
+      "Watcher de Blood"
+    );
   });
 
   it("titleLooksAutoDerived recognises legacy truncations but not user-chosen names", () => {

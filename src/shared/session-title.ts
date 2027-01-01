@@ -86,6 +86,10 @@ export function deriveSessionTitle(rawPrompt: string): string | null {
   const ARTICLES = new Set(["el", "la", "los", "las", "un", "una", "unos", "unas", "the", "a", "an"]);
   const bare = (word: string): string => word.toLowerCase().replace(/[^a-záéíóúñ0-9]/gi, "");
   let words = cleaned.split(" ");
+  const GREETINGS = new Set(["hola", "hi", "hey", "hello", "buenas", "bueno"]);
+  while (words.length > 3 && GREETINGS.has(bare(words[0] ?? ""))) {
+    words = words.slice(1);
+  }
   for (let drops = 0; drops < 3 && words.length > 2; drops++) {
     const second = bare(words[1] ?? "");
     if (!CONJUNCTIONS.has(second) && !ARTICLES.has(second)) break;
@@ -95,7 +99,12 @@ export function deriveSessionTitle(rawPrompt: string): string | null {
     words = words.slice(1);
   }
   if (words.length > 5) words = words.slice(0, 5);
-  const TRAILING = new Set([...CONJUNCTIONS, ...ARTICLES, "y", "e", "o", "con", "de", "en"]);
+  const TRAILING = new Set([
+    ...CONJUNCTIONS,
+    ...ARTICLES,
+    "y", "e", "o", "con", "de", "en",
+    "a", "ante", "bajo", "cabe", "contra", "desde", "entre", "hacia", "hasta", "según", "segun", "sin", "sobre", "tras"
+  ]);
   while (words.length > 2 && TRAILING.has(bare(words[words.length - 1]))) {
     words = words.slice(0, -1);
   }
