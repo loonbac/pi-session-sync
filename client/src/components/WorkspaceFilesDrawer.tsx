@@ -132,6 +132,7 @@ export default function WorkspaceFilesDrawer({
       if (reqId !== fileRequestRef.current) return;
       if (!response.ok) {
         const message = await readCallFailure(response, "no se pudo abrir el archivo");
+        if (reqId !== fileRequestRef.current) return;
         setOpenFile({ kind: "error", path, message });
         return;
       }
@@ -175,6 +176,7 @@ export default function WorkspaceFilesDrawer({
       if (event.key === "Escape") {
         event.stopPropagation();
         if (openFile) {
+          fileRequestRef.current++;
           setOpenFile(null);
         } else {
           onClose();
@@ -287,7 +289,10 @@ export default function WorkspaceFilesDrawer({
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setOpenFile(null)}
+                    onClick={() => {
+                      fileRequestRef.current++;
+                      setOpenFile(null);
+                    }}
                     aria-label="Volver al explorador de archivos"
                     className="btn-spring -ml-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink sm:min-h-8 sm:min-w-8"
                   >

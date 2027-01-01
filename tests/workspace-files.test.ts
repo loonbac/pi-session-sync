@@ -67,6 +67,19 @@ test("listWorkspaceFiles decorates staged, unstaged, untracked files and hides i
   }
 });
 
+test("listWorkspaceFiles still shows staged deletions even though ls-files omits them", async () => {
+  const { root, repoDir } = makeRepo();
+  try {
+    git(repoDir, ["rm", "-q", "src/tracked.ts"]);
+    const files = await listWorkspaceFiles(repoDir);
+    const deleted = files.find((f) => f.path === "src/tracked.ts");
+    assert.equal(deleted?.status, "D");
+    assert.equal(deleted?.bucket, "staged");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("readWorkspaceTextFile reads text with language and rejects traversal, binary and missing files", () => {
   const { root, repoDir } = makeRepo();
   try {

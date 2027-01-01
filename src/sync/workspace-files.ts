@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { parsePorcelainV2Status, type GitChangeCode } from "./workspace-git.js";
@@ -101,11 +101,17 @@ function walkFallbackFiles(root: string, dir: string, depth: number, out: string
     if (out.length >= MAX_FILES_LISTED) return;
     const full = join(dir, name);
     let isDir = false;
+    let isSymlink = false;
     try {
-      isDir = statSync(full).isDirectory();
+      const lst = lstatSync(full);
+      isSymlink = lst.isSymbolicLink();
+      isDir = lst.isDirectory();
     } catch {
       continue;
     }
+    // Nunca seguir symlinks: un enlace a un directorio externo no debe
+    // enumerar contenido fuera del workspace (el lector ya lo rechaza).
+    if (isSymlink) continue;
     if (isDir) {
       if (!SKIP_DIRS.has(name)) walkFallbackFiles(root, full, depth + 1, out);
     } else {
@@ -145,6 +151,11 @@ export async function listWorkspaceFiles(workspacePath: string): Promise<Workspa
     walkFallbackFiles(root, root, 0, paths);
   }
 
+  // Deleted paths (staged/unstaged D) are absent from ls-files but present
+  // in the status map: include them so the explorer shows the deletion.
+  for (const path of statusMap.keys()) {
+    if (!paths.includes(path)) paths.push(path);
+  }
   const entries: WorkspaceFileEntry[] = paths.map((path) => {
     const found = statusMap.get(path);
     return {
