@@ -773,7 +773,15 @@ function App() {
               ? [
                   {
                     sessionId: (entry as { sessionId: string }).sessionId,
-                    live: (entry as { live?: unknown }).live === true
+                    live: (entry as { live?: unknown }).live === true,
+                    name:
+                      typeof (entry as { name?: unknown }).name === "string"
+                        ? (entry as { name: string }).name
+                        : undefined,
+                    updatedAt:
+                      typeof (entry as { updatedAt?: unknown }).updatedAt === "number"
+                        ? (entry as { updatedAt: number }).updatedAt
+                        : undefined
                   }
                 ]
               : []
@@ -1552,13 +1560,32 @@ function App() {
   // Conversaciones anteriores en Inicio: solo conversaciones del agente
   // libre (ids persistidos por el daemon), nunca sesiones publicadas desde
   // otro host aunque su cwd no caiga en ningún workspace.
-  const homeConversations = [...allSessions]
-    .filter((session) => isHomeAgentSession(session))
-    .map((session) => ({
-      sessionId: session.sessionId,
-      name: sessionLabel(session),
-      at: Math.max(session.startedAt * 1000, session.livePartial?.updatedAtMs ?? 0)
-    }))
+  const liveHomeIds = new Set(
+    allSessions.filter((session) => isHomeAgentSession(session)).map((session) => session.sessionId)
+  );
+  const offlineHomeConversations = (homeAgent.conversations ?? [])
+    .filter((conversation) => !liveHomeIds.has(conversation.sessionId))
+    .map((conversation) => ({
+      sessionId: conversation.sessionId,
+      name: conversation.name?.trim() ? conversation.name : "Conversación anterior",
+      at: conversation.updatedAt
+        ? conversation.updatedAt < 1_000_000_000_000
+          ? conversation.updatedAt * 1000
+          : conversation.updatedAt
+        : 0,
+      live: false
+    }));
+  const homeConversations = [
+    ...[...allSessions]
+      .filter((session) => isHomeAgentSession(session))
+      .map((session) => ({
+        sessionId: session.sessionId,
+        name: sessionLabel(session),
+        at: Math.max(session.startedAt * 1000, session.livePartial?.updatedAtMs ?? 0),
+        live: true
+      })),
+    ...offlineHomeConversations
+  ]
     .sort((a, b) => b.at - a.at)
     .slice(0, 12);
   const homePendingApprovals = allSessions.flatMap((session) =>

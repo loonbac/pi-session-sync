@@ -1872,6 +1872,21 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       const homeState = readHomeAgentState(options.homeAgentFile);
       const isHomeLive = (id: string): boolean => manager.list().some((session) => session.sessionId === id);
       if (path === "/home-agent") {
+        // Offline conversations must still appear as recent conversations in
+        // Inicio: enrich each persisted id with its transcript name/date so
+        // the PWA can list (and resume) sessions that are not live.
+        const homeSessionsDir = effectiveSessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
+        let metaById = new Map<string, { name: string; updatedAt: number }>();
+        try {
+          metaById = new Map(
+            listWorkspaceSessions(homeSessionsDir, homedir()).map((item) => [
+              item.sessionId,
+              { name: item.name, updatedAt: item.updatedAt }
+            ])
+          );
+        } catch {
+          metaById = new Map();
+        }
         sendJson(
           req,
           res,
@@ -1879,7 +1894,15 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           JSON.stringify({
             sessionId: homeState.latest,
             live: homeState.latest !== null && isHomeLive(homeState.latest),
-            conversations: homeState.sessionIds.map((sessionId) => ({ sessionId, live: isHomeLive(sessionId) }))
+            conversations: homeState.sessionIds.map((sessionId) => {
+              const meta = metaById.get(sessionId);
+              return {
+                sessionId,
+                live: isHomeLive(sessionId),
+                name: meta?.name ?? "Conversación anterior",
+                updatedAt: meta?.updatedAt ?? 0
+              };
+            })
           })
         );
         return;

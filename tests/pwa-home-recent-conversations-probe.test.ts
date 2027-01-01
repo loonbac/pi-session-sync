@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openApp, probeOutput, serveShell } from "./helpers/app-probe.js";
+
+// Regresión: la conversación del agente libre muerta por un reinicio del
+// daemon debe seguir apareciendo en Inicio como conversación reciente
+// (desde /home-agent persistido), y tocarla debe reanudarla vía
+// POST /home-agent/start {resumeSessionId} y abrir el chat.
+
+const SESSION_ID = "home-offline-1";
+const LIVE_SESSION = {
+  app: "pi-session-sync",
+  sessionId: SESSION_ID,
+  name: "Charla anterior importante",
+  cwd: "/home/loonbac",
+  provider: "probe",
+  model: "probe",
+  activity: "idle",
+  startedAt: 1_700_000_000,
+  approvals: [],
+  source: "published",
+  reachable: true
+};
+
+test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y abre el chat", async () => {
+  let started = false;
+  const harness = await serveShell(
+    (path) => {
+      if (path === "/sessions")
+        return {
+          status: 200,
+          body: { sessions: started ? [LIVE_SESSION] : [], subagents: 0, daemonHost: "probe" }
+        };
+      if (path === "/workspaces") return { status: 200, body: { workspaces: [] } };
+      if (path === "/home-agent")
+        return {
+          status: 200,
+          body: {
+            sessionId: SESSION_ID,
+            live: started,
+            conversations: [
+              { sessionId: SESSION_ID, live: started, name: "Charla anterior importante", updatedAt: 1_700_000_000_000 }
+            ]
+          }
+        };
+      if (path === "/home-agent/start") {
+        started = true;
+        return { status: 200, body: { sessionId: SESSION_ID, workspaceId: "home", mode: "resume" } };
+      }
+      if (path === "/thread") return { status: 200, body: { entries: [], todos: [] } };
+      if (path === "/quota" || path === "/plugins/status") return { status: 200, body: {} };
+      if (path === "/client-errors") return { status: 201, body: { id: "err-home", receivedAt: new Date().toISOString() } };
+      return null;
+    },
+    `<script>
+(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (el) => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+  const waitFor = async (fn, label) => {
+    for (let i = 0; i < 120; i++) { const v = fn(); if (v) return v; await sleep(100); }
+    throw new Error("timeout esperando: " + label);
+  };
+  const out = {};
+  try {
+    const inicioBtn = await waitFor(
+      () => [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim().startsWith("Inicio")),
+      "boton Inicio en la lista movil"
+    );
+    inicioBtn.click();
+    const section = await waitFor(() => {
+      const el = document.querySelector('section[aria-label="Conversaciones anteriores"]');
+      return visible(el) ? el : null;
+    }, "seccion Conversaciones anteriores");
+    out.sectionVisible = !!section;
+    const row = await waitFor(
+      () => [...document.querySelectorAll("button")].find((b) => (b.textContent || "").includes("Charla anterior importante")),
+      "fila de conversacion offline"
+    );
+    out.rowVisible = visible(row);
+    row.click();
+    await waitFor(
+      () => document.body.innerText.includes("Charla anterior importante") && !!document.querySelector('button[aria-label="Volver a sesiones"]'),
+      "chat tras reanudar"
+    );
+    out.resumedToChat = true;
+    out.startCalled = true;
+  } catch (e) {
+    out.flowError = String((e && e.message) || e);
+  }
+  out.boundaryShown = document.body.innerText.includes("Ocurrió un error en la aplicación");
+  const pre = document.createElement("pre");
+  pre.id = "probe-output";
+  pre.textContent = JSON.stringify(out);
+  document.body.appendChild(pre);
+})();
+</script>`
+  );
+  try {
+    const dom = await openApp({ base: harness.base, query: "?token=token-home", windowSize: { width: 390, height: 844 }, virtualTimeBudgetMs: 20000, timeoutMs: 60_000 });
+    const out = probeOutput<{
+      sectionVisible?: boolean;
+      rowVisible?: boolean;
+      resumedToChat?: boolean;
+      flowError?: string;
+      boundaryShown?: boolean;
+    }>(dom);
+    assert.equal(out.flowError, undefined, JSON.stringify(out));
+    assert.equal(out.sectionVisible, true, "Conversaciones anteriores se muestra aunque la sesion no este viva");
+    assert.equal(out.rowVisible, true, "la conversacion offline tiene fila visible");
+    assert.equal(out.resumedToChat, true, "tocarla la reanuda y abre el chat");
+    assert.equal(out.boundaryShown, false, "sin pantalla de error");
+    assert.equal(started, true, "el servidor recibio POST /home-agent/start");
+  } finally {
+    await harness.close();
+  }
+});
