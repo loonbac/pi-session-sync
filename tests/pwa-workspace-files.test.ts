@@ -186,4 +186,6 @@ test("Archivos button lives beside Ramas in the main and mobile headers and moun
   assert.match(drawer, /describeWorkspaceFileStatus/, "los indicadores muestran el estado git con tooltip");
   assert.match(drawer, /openFile \? "max-w-\[min\(94vw,980px\)\]" : "max-w-\[560px\]"/, "el panel se expande al abrir un archivo");
   assert.match(drawer, /transition-\[max-width\] duration-200/, "la expansión anima el ancho del panel");
+  assert.match(drawer, /w-\[300px\][\s\S]*?Explorador de archivos/, "con un archivo abierto el arbol queda a la izquierda en escritorio");
+  assert.match(drawer, /renderNodes\(tree, 0\)/, "el panel izquierdo reutiliza el arbol de archivos");
 });
