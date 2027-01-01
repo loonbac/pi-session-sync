@@ -146,17 +146,22 @@ interface GitRunResult {
 
 async function runGit(cwd: string, args: string[]): Promise<GitRunResult> {
   try {
-    const { stdout, stderr } = await execFileAsync("git", args, {
-      cwd,
-      timeout: GIT_TIMEOUT_MS,
-      maxBuffer: GIT_MAX_BUFFER,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        LC_ALL: "C"
+    const { stdout, stderr } = await execFileAsync(
+      "git",
+      ["-c", "core.fsmonitor=false", ...args],
+      {
+        cwd,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: GIT_MAX_BUFFER,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_OPTIONAL_LOCKS: "0",
+          LC_ALL: "C"
+        }
       }
-    });
+    );
     return { ok: true, stdout, stderr };
   } catch (error) {
     const err = error as { stdout?: unknown; stderr?: unknown; message?: string };
@@ -507,8 +512,8 @@ export function parseTags(stdout: string): GitTagEntry[] {
 }
 
 export function sanitizeRemoteUrl(url: string): string {
-  // Strip embedded credentials like https://user:token@host/repo.git -> https://host/repo.git
-  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)([^/@]+)@/i, "$1");
+  // Strip embedded credentials from standard and remote-helper URLs (e.g. helper::https://user:token@host/repo.git).
+  return url.replace(/([a-z][a-z0-9+.-]*:\/\/)([^/@\s]+)@/gi, "$1");
 }
 
 export function parseRemotes(stdout: string): GitRemoteEntry[] {

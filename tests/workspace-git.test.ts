@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -31,15 +31,37 @@ function git(cwd: string, args: string[]): string {
   });
 }
 
-test("sanitizeRemoteUrl strips embedded credentials from URLs", () => {
+test("sanitizeRemoteUrl strips embedded credentials from standard and remote-helper URLs", () => {
   assert.equal(
     sanitizeRemoteUrl("https://user:secret_token@github.com/org/repo.git"),
     "https://github.com/org/repo.git"
   );
   assert.equal(
+    sanitizeRemoteUrl("gcrypt::https://user:secret_token@github.com/org/repo.git"),
+    "gcrypt::https://github.com/org/repo.git"
+  );
+  assert.equal(
+    sanitizeRemoteUrl("hg::https://token@example.com/team/repo"),
+    "hg::https://example.com/team/repo"
+  );
+  assert.equal(
     sanitizeRemoteUrl("git@github.com:org/repo.git"),
     "git@github.com:org/repo.git"
   );
+});
+
+test("inspectWorkspaceGit disables repo core.fsmonitor hooks during inspection", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-sync-git-fsm-"));
+  const repoDir = join(root, "repo");
+  const marker = join(root, "pwned");
+  try {
+    git(root, ["init", "-b", "main", repoDir]);
+    git(repoDir, ["config", "core.fsmonitor", `touch ${marker}`]);
+    await inspectWorkspaceGit({ id: "ws-fsm", name: "repo", path: repoDir });
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("parsePorcelainV2Status parses headers, staged, unstaged, untracked, renames and conflicts", () => {
