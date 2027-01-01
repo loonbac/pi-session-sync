@@ -105,17 +105,19 @@ test("classifyGitRef distinguishes HEAD, local, remote and tag decorations", () 
   assert.deepEqual(classifyGitRef("feat/graph"), { raw: "feat/graph", label: "feat/graph", kind: "local" });
 });
 
-test("WorkspacesSection exposes a right-side git button inside workspace-actions and main mounts WorkspaceGitDrawer", () => {
+test("Git button lives in the right main header (not inside WorkspacesSection) and mounts WorkspaceGitDrawer", () => {
   const section = clientSource("components/WorkspacesSection.tsx");
   const main = clientSource("main.tsx");
+  const chat = clientSource("chat.tsx");
   const drawer = clientSource("components/WorkspaceGitDrawer.tsx");
   const graphView = clientSource("components/GitGraphView.tsx");
   const motion = clientSource("motion.css");
 
-  assert.match(section, /onOpenGit\?:\s*\(workspace:\s*Workspace\)\s*=>\s*void/, "WorkspacesSection acepta onOpenGit");
-  assert.match(section, /aria-label=\{`Estado de git en \$\{workspace\.name\}`\}/, "botón accesible de git por workspace");
+  assert.doesNotMatch(section, /onOpenGit/, "WorkspacesSection no lleva el botón de git");
   assert.match(main, /WorkspaceGitDrawer\s*=\s*lazy\(\(\)\s*=>\s*import\("\.\/components\/WorkspaceGitDrawer"\)\)/, "main importa WorkspaceGitDrawer de forma diferida");
-  assert.match(main, /onOpenGit=\{\(workspace\) => setGitWorkspace\(workspace\)\}/, "main conecta el botón git al drawer");
+  assert.match(main, /roam-main-topbar[\s\S]*?selected && selectedWorkspace[\s\S]*?setGitWorkspace\(selectedWorkspace\)/, "el botón de ramas vive a la derecha del header principal");
+  assert.match(main, /onOpenGit=\{selectedWorkspace \? \(\) => setGitWorkspace\(selectedWorkspace\) : undefined\}/, "main conecta el botón de ramas al header móvil de ChatView");
+  assert.match(chat, /onOpenGit\?:\s*\(\)\s*=>\s*void/, "ChatView acepta onOpenGit para el header móvil");
   assert.match(main, /<WorkspaceGitDrawer/, "main monta WorkspaceGitDrawer");
 
   assert.match(drawer, /role="dialog"/, "WorkspaceGitDrawer declara role=dialog");

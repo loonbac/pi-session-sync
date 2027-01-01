@@ -1378,12 +1378,22 @@ function App() {
           thinkingLevel={selected.thinkingLevel}
           workspaceId={selectedWorkspace?.id}
           openSessionIds={openSessionIds}
+          onOpenGit={selectedWorkspace ? () => setGitWorkspace(selectedWorkspace) : undefined}
           onResumeSession={
             selectedWorkspace
               ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
               : undefined
           }
         />
+        {gitWorkspace && (
+          <Suspense fallback={null}>
+            <WorkspaceGitDrawer
+              workspace={gitWorkspace}
+              token={token}
+              onClose={() => setGitWorkspace(null)}
+            />
+          </Suspense>
+        )}
       </main>
     );
   }
@@ -1489,7 +1499,6 @@ function App() {
             selectedId={selectedId}
             onSelectSession={setSelectedId}
             onCloseSession={closeManagedSession}
-            onOpenGit={(workspace) => setGitWorkspace(workspace)}
             query=""
             onStarted={(sessionId, workspace, displayName) => beginOptimisticSession(sessionId, workspace, displayName)}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
@@ -1614,6 +1623,33 @@ function App() {
                 <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-ink">Inicio</h2>
                 <p className="truncate text-[13px] text-ink-3">Agente libre y notificaciones</p>
               </div>
+            )}
+            {selected && selectedWorkspace && (
+              <button
+                type="button"
+                onClick={() => setGitWorkspace(selectedWorkspace)}
+                aria-label={`Estado de git en ${selectedWorkspace.name}`}
+                title="Ver grafo y ramas de git"
+                className="btn-spring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="6" y1="3" x2="6" y2="15" />
+                  <circle cx="18" cy="6" r="3" />
+                  <circle cx="6" cy="18" r="3" />
+                  <path d="M18 9a9 9 0 0 1-9 9" />
+                </svg>
+                <span>Ramas</span>
+              </button>
             )}
           </header>
           {(() => {

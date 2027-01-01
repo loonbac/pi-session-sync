@@ -314,6 +314,7 @@ export default function ChatView({
   thinkingLevel,
   workspaceId,
   openSessionIds = [],
+  onOpenGit,
   onResumeSession
 }: {
   sessionId: string;
@@ -336,6 +337,7 @@ export default function ChatView({
   thinkingLevel?: string;
   workspaceId?: string;
   openSessionIds?: readonly string[];
+  onOpenGit?: () => void;
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
 }) {
   const restoredView = useRef(readSessionView(sessionId)).current;
@@ -1616,6 +1618,32 @@ export default function ChatView({
             headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>
           )}
         </div>
+        {!embedded && onOpenGit && (
+          <button
+            type="button"
+            onClick={onOpenGit}
+            aria-label="Ver grafo y ramas de git"
+            title="Ver grafo y ramas de git"
+            className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="6" y1="3" x2="6" y2="15" />
+              <circle cx="18" cy="6" r="3" />
+              <circle cx="6" cy="18" r="3" />
+              <path d="M18 9a9 9 0 0 1-9 9" />
+            </svg>
+          </button>
+        )}
         {!embedded && <ThemeToggle />}
       </header>
       )}
