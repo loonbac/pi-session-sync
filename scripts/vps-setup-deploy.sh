@@ -67,7 +67,7 @@ UNIT
 # in seconds instead of waiting for a tick. The service stays oneshot.
 
 sudo tee /etc/sudoers.d/pi-session-sync-deploy >/dev/null <<UNIT
-$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart pi-session-sync.service, /usr/bin/install -m755 $SRC_DIR/scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy
+$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart pi-session-sync.service, /usr/bin/systemctl start pi-session-sync-deploy.service, /usr/bin/install -m755 $SRC_DIR/scripts/vps-deploy.sh /usr/local/bin/pi-session-sync-deploy
 UNIT
 sudo chmod 440 /etc/sudoers.d/pi-session-sync-deploy
 
