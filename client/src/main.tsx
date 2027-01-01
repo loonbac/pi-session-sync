@@ -328,13 +328,6 @@ function toRow(
   };
 }
 
-function matchesSessionQuery(session: SessionSnapshot, normalizedQuery: string): boolean {
-  return [session.name, session.sessionId, session.cwd, session.model, session.provider]
-    .join(" ")
-    .toLowerCase()
-    .includes(normalizedQuery);
-}
-
 /**
  * One rail row with its git-graph tree metadata: the parent's trunk keeps
  * the parent's bot color and each child branch carries the parent color on
@@ -556,7 +549,6 @@ function App() {
   const prevSessionsRef = useRef<Map<string, SessionNotificationMemory> | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [query, setQuery] = useState("");
   const [isNarrow, setIsNarrow] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 47.99rem)").matches : false
   );
@@ -1394,13 +1386,10 @@ function App() {
     );
   }
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const filteredSessions = normalizedQuery
-    ? allSessions.filter((session) => matchesSessionQuery(session, normalizedQuery))
-    : allSessions;
-  const { byWorkspace, unmatched: unmatchedSessions } = partitionSessionsByWorkspaces<
-    SessionSnapshot
-  >(workspaces, filteredSessions);
+  const { byWorkspace, unmatched: unmatchedSessions } = partitionSessionsByWorkspaces<SessionSnapshot>(
+    workspaces,
+    allSessions
+  );
   // El agente de Inicio no es un workspace: sus sesiones (marcadas por el
   // daemon o en la lista persistida) nunca aparecen en el panel lateral.
   const homeConversationIds = new Set((homeAgent.conversations ?? []).map((c) => c.sessionId));
@@ -1443,13 +1432,6 @@ function App() {
       );
     }
   }
-  const showSearchEmpty =
-    normalizedQuery !== "" &&
-    visibleGroups.length === 0 &&
-    byWorkspace.every((entry) => entry.sessions.length === 0) &&
-    !workspaces.some((workspace) =>
-      `${workspace.name} ${workspace.path}`.toLowerCase().includes(normalizedQuery)
-    );
 
   if (!bootReady) {
     return <BootSkeletonScreen />;
@@ -1484,49 +1466,6 @@ function App() {
               </span>
               <span className="roam-name">Inicio</span>
             </button>
-            <button
-              type="button"
-              className="roam-line has-lead"
-              onClick={() => withViewTransition(() => setPickerOpen(true))}
-            >
-              <span className="roam-lead" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                  <path d="M12 11v6M9 14h6" />
-                </svg>
-              </span>
-              <span className="roam-name">Nuevo workspace</span>
-            </button>
-            <button
-              type="button"
-              className={`roam-line has-lead${mainView.kind === "engram" ? " is-selected" : ""}`}
-              aria-current={mainView.kind === "engram" ? "page" : undefined}
-              onClick={() => withViewTransition(() => setMainView({ kind: "engram" }))}
-            >
-              <span className="roam-lead" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <ellipse cx="12" cy="5" rx="8" ry="3" />
-                  <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
-                  <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
-                </svg>
-              </span>
-              <span className="roam-name">Memoria Engram</span>
-            </button>
-            <label className="roam-search">
-              <span className="roam-lead" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M20 20l-3.5-3.5" />
-                </svg>
-              </span>
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Buscar"
-                aria-label="Buscar sesiones"
-              />
-            </label>
           </div>
           {error !== "" && (
             <InlineAlert
@@ -1548,7 +1487,7 @@ function App() {
             selectedId={selectedId}
             onSelectSession={setSelectedId}
             onCloseSession={closeManagedSession}
-            query={query}
+            query=""
             onStarted={(sessionId, workspace, displayName) => beginOptimisticSession(sessionId, workspace, displayName)}
             onChanged={() => setWorkspacesRefresh((current) => current + 1)}
           />
@@ -1561,11 +1500,6 @@ function App() {
                   reanudar una sesión previa. Si ya tenías una abierta, reinicia tus sesiones pi
                   para que aparezcan.
                 </p>
-              </div>
-            ) : showSearchEmpty ? (
-              <div className="roam-empty">
-                <h2 className="roam-empty-title">Sin resultados</h2>
-                <p className="roam-empty-text">Ninguna sesión coincide con «{query.trim()}».</p>
               </div>
             ) : (
               visibleGroups.length > 0 && (
@@ -1698,6 +1632,8 @@ function App() {
                     pendingApprovals={homePendingApprovals}
                     notifications={homeNotifications}
                     onOpenSession={setSelectedId}
+                    onNewWorkspace={() => withViewTransition(() => setPickerOpen(true))}
+                    onOpenEngram={() => withViewTransition(() => setMainView({ kind: "engram" }))}
                     onNotice={(message) => pushToast(message, "error")}
                   />
                 );

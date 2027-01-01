@@ -230,7 +230,8 @@ test("main.tsx exposes the «Nuevo workspace» button and mounts the workspace s
   const main = source("main.tsx");
   assert.match(main, /WorkspacePicker/, "importa el selector de carpetas");
   assert.match(main, /WorkspacesSection/, "importa la sección de workspaces");
-  assert.match(main, /Nuevo workspace/, "botón visible con nombre accesible exacto");
+  assert.match(main, /onNewWorkspace=\{\(\) => withViewTransition\(\(\) => setPickerOpen\(true\)\)\}/, "el chip de Inicio abre el selector");
+  assert.match(source("components/HomeView.tsx"), /Nuevo workspace/, "botón visible en Inicio con nombre accesible exacto");
   assert.match(main, /useState.*workspace|workspacesOpen|pickerOpen/s, "estado para abrir el selector");
 });
 
@@ -313,12 +314,12 @@ test("WorkspacesSection renders active sessions inside the workspace card with T
 test("main.tsx partitions sessions by workspaces so a workspace is not duplicated in roam-browse", () => {
   const main = source("main.tsx");
   assert.match(main, /import \{[\s\S]*?\bpartitionSessionsByWorkspaces\b/, "usa el reparto puro");
-  assert.match(main, /partitionSessionsByWorkspaces<[\s\S]*SessionSnapshot[\s\S]*>\(workspaces, filteredSessions\)/, "reparte las sesiones filtradas por workspace");
+  assert.match(main, /partitionSessionsByWorkspaces<SessionSnapshot>\(\s*workspaces,\s*allSessions\s*\)/, "reparte todas las sesiones por workspace (sin buscador)");
   assert.match(main, /unmatched: unmatchedSessions/, "las no emparejadas siguen en roam-browse");
-  assert.match(main, /sortGroupsByOpenTime\([\s\S]*groupByProject\(unmatchedSessions\)[\s\S]*\)/, "agrupa solo las sesiones no emparejadas");
+  assert.match(main, /sortGroupsByOpenTime\([\s\S]*groupByProject\(unmatchedSessions\.filter\(/, "agrupa solo las sesiones no emparejadas visibles");
   assert.match(main, /rowsByWorkspace=\{rowsByWorkspace\}/, "pasa las filas ya formateadas a WorkspacesSection");
-  assert.match(main, /hasAnySessions = allSessions\.length > 0/, "distingue cero sesiones de sesiones dentro de workspaces");
-  assert.match(main, /byWorkspace\.every\(\(entry\) => entry\.sessions\.length === 0\)/, "la búsqueda muestra Sin resultados solo si ningún workspace ni sesión coincide");
+  assert.match(main, /hasAnySessions = allSessions\.some\(\(session\) => !isHomeAgentSession\(session\)\)/, "distingue cero sesiones de sesiones dentro de workspaces (sin contar al agente de Inicio)");
+  assert.doesNotMatch(main, /showSearchEmpty/, "sin rama de búsqueda vacía");
   assert.match(main, /className="roam-line has-fold"/, "los grupos sin workspace conservan el plegado");
 });
 

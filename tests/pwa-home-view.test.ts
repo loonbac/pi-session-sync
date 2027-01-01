@@ -78,6 +78,12 @@ test("HomeView: cola de aprobación respondible en Inicio y swipe para descartar
   assert.match(main, /event\.kind !== "done"/, "los eventos done no alimentan el feed de Inicio");
 });
 
+test("el rail ya no tiene buscador: se eliminó con su estado y su filtro", () => {
+  const main = source("main.tsx");
+  assert.doesNotMatch(main, /placeholder="Buscar"/, "sin input de búsqueda en el rail");
+  assert.doesNotMatch(main, /matchesSessionQuery/, "sin filtro de búsqueda residual");
+});
+
 test("main.tsx: estado del agente vía GET ./home-agent y feed de notificaciones derivado", () => {
   const src = source("main.tsx");
   assert.match(src, /fetch\("\.\/home-agent"/, "main lee el estado del agente");
