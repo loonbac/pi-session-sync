@@ -10,6 +10,7 @@ import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { createQuotaTracker } from "../sync/quota-tracker.js";
 import { createPluginUpdater, type PluginUpdater } from "../sync/plugin-updater.js";
 import { createPendingMessageStore } from "../sync/pending-messages.js";
+import { createClientErrorLog, formatClientErrorLogLine } from "../sync/client-errors.js";
 import { createEngramReader, type EngramReader } from "../sync/engram.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
@@ -119,6 +120,10 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
       const pendingMessages = createPendingMessageStore({
         file: join(config.stateDir, "pending-messages.json")
       });
+      const clientErrorLog = createClientErrorLog({
+        file: join(config.stateDir, "client-errors.jsonl"),
+        onRecord: (record) => console.warn(formatClientErrorLogLine(record))
+      });
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
@@ -129,6 +134,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         pluginUpdater,
         engramReader,
         pendingMessages,
+        clientErrorLog,
         homeAgentFile: join(config.stateDir, "home-agent.json"),
         // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
         // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,

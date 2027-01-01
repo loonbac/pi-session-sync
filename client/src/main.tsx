@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { StrictMode, Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
@@ -21,6 +21,13 @@ import QuotaPanel, {
   type QuotaSnapshot
 } from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
+import ErrorBoundary from "./components/ErrorBoundary";
+import {
+  createClientErrorReporter,
+  extractErrorDetails,
+  type ClientErrorReporter
+} from "./lib/client-error-reporter";
+import { APP_VERSION } from "./version";
 const WorkspaceGitDrawer = lazy(() => import("./components/WorkspaceGitDrawer"));
 import WorkspacesSection from "./components/WorkspacesSection";
 import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
@@ -555,7 +562,22 @@ function BootSkeletonScreen() {
   );
 }
 
+interface ClientErrorBridge {
+  reporter: ClientErrorReporter;
+  onTokenChange: (token: string) => void;
+  onSessionIdChange: (sessionId: string | null) => void;
+}
+
+const ClientErrorContext = createContext<ClientErrorBridge | null>(null);
+
 function App() {
+  const errorBridge = useContext(ClientErrorContext);
+  const handleClientError = useCallback(
+    (input: Parameters<ClientErrorReporter["report"]>[0]) => {
+      void errorBridge?.reporter.report(input);
+    },
+    [errorBridge]
+  );
   const [authState, setAuthState] = useState<AuthState>(() => {
     const initial = readToken();
     return initial ? { kind: "authenticated", mode: "token", token: initial } : { kind: "probing" };
@@ -998,8 +1020,16 @@ function App() {
             boundary = buffer.indexOf("\n\n");
           }
         }
-      } catch {
+      } catch (err) {
         // Red caída, watchdog o abort: se cae al polling y se reintenta el stream.
+        if (!cancelled) {
+          const detail = extractErrorDetails(err);
+          void errorBridge?.reporter.report({
+            kind: "network",
+            message: detail.message,
+            context: { endpoint: "/events" }
+          });
+        }
       } finally {
         if (idleTimer) {
           clearTimeout(idleTimer);
@@ -1018,11 +1048,22 @@ function App() {
       if (retryTimer) clearTimeout(retryTimer);
       stopFallback();
     };
-  }, [isAuthenticated, token, refresh, applySessions, fetchQuota, fetchPluginUpdate]);
+  }, [isAuthenticated, token, refresh, applySessions, fetchQuota, fetchPluginUpdate, errorBridge]);
+
+  useEffect(() => {
+    errorBridge?.onTokenChange(token);
+  }, [token, errorBridge]);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      void errorBridge?.reporter.flushPending();
+    }
+  }, [isAuthenticated, errorBridge]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
-  }, [selectedId]);
+    errorBridge?.onSessionIdChange(selectedId);
+  }, [selectedId, errorBridge]);
 
   useEffect(() => {
     const liveIds = new Set(sessions.map((session) => session.sessionId));
@@ -1467,6 +1508,7 @@ function App() {
               ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
               : undefined
           }
+          onClientError={handleClientError}
         />
         {gitWorkspace && (
           <Suspense fallback={null}>
@@ -1788,6 +1830,7 @@ function App() {
                         ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
                         : undefined
                     }
+                    onClientError={handleClientError}
                   />
                 ) : (
                   <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>
@@ -1817,8 +1860,92 @@ function App() {
   );
 }
 
+function Root() {
+  const tokenRef = useRef<string>(readToken());
+  const sessionIdRef = useRef<string | null>(null);
+  const reporter = useMemo(
+    () =>
+      createClientErrorReporter({
+        getToken: () => tokenRef.current,
+        getSessionId: () => sessionIdRef.current,
+        appVersion: APP_VERSION
+      }),
+    []
+  );
+
+  const handleTokenChange = useCallback((next: string) => {
+    tokenRef.current = next;
+  }, []);
+
+  const handleSessionIdChange = useCallback((next: string | null) => {
+    sessionIdRef.current = next;
+  }, []);
+
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      const detail = event.error ? extractErrorDetails(event.error) : { message: event.message || "Script error" };
+      void reporter.report({
+        kind: "js_error",
+        message: detail.message,
+        ...(detail.stack ? { stack: detail.stack } : {}),
+        context: {
+          ...(event.filename ? { filename: event.filename } : {}),
+          ...(event.lineno ? { lineno: event.lineno } : {}),
+          ...(event.colno ? { colno: event.colno } : {})
+        }
+      });
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const detail = extractErrorDetails(event.reason);
+      void reporter.report({
+        kind: "unhandled_rejection",
+        message: detail.message,
+        ...(detail.stack ? { stack: detail.stack } : {})
+      });
+    };
+    const onOnline = () => {
+      void reporter.flushPending();
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [reporter]);
+
+  const bridge = useMemo<ClientErrorBridge>(
+    () => ({
+      reporter,
+      onTokenChange: handleTokenChange,
+      onSessionIdChange: handleSessionIdChange
+    }),
+    [reporter, handleTokenChange, handleSessionIdChange]
+  );
+
+  return (
+    <ErrorBoundary
+      onError={(error, componentStack) => {
+        const detail = extractErrorDetails(error);
+        return reporter.report({
+          kind: "react_boundary",
+          message: detail.message,
+          ...(detail.stack ? { stack: detail.stack } : {}),
+          componentStack
+        });
+      }}
+    >
+      <ClientErrorContext.Provider value={bridge}>
+        <App />
+      </ClientErrorContext.Provider>
+    </ErrorBoundary>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>
 );
