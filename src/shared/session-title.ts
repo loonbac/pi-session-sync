@@ -29,11 +29,35 @@ export function cleanPreviewText(rawText: string): string {
   return firstLine ? firstLine.replace(/\s+/g, " ").trim() : "";
 }
 
+const LEADING_FILLERS = [
+  /^(?:por favor[\s,]+)/i,
+  /^(?:quiero que\s+)/i,
+  /^(?:necesito que\s+)/i,
+  /^(?:me gustaría que\s+)/i,
+  /^(?:quisiera que\s+)/i,
+  /^(?:puedes\s+)/i,
+  /^(?:podrías\s+)/i,
+  /^(?:please\s+)/i,
+  /^(?:can you\s+)/i,
+  /^(?:i (?:want|need) you to\s+)/i
+];
+
+function stripLeadingFillers(text: string): string {
+  let cleaned = text;
+  let previous = "";
+  while (cleaned !== previous) {
+    previous = cleaned;
+    for (const filler of LEADING_FILLERS) cleaned = cleaned.replace(filler, "").trimStart();
+  }
+  return cleaned;
+}
+
 /**
  * True when a stored session name was auto-derived by us from the first
  * substantive prompt — either it equals today's derivation, or it is a
- * truncation (prefix) of that prompt produced by an older derivation rule.
- * User-chosen names do not look like the start of the first prompt.
+ * truncation (prefix) of that prompt (with or without leading fillers)
+ * produced by an older derivation rule. User-chosen names do not look like
+ * the start of the first prompt.
  */
 export function titleLooksAutoDerived(storedName: string, firstSubstantiveText: string): boolean {
   const stored = storedName.trim();
@@ -41,7 +65,8 @@ export function titleLooksAutoDerived(storedName: string, firstSubstantiveText: 
   if (deriveSessionTitle(firstSubstantiveText) === stored) return true;
   const storedCore = stored.replace(/…$/, "").trim().toLowerCase();
   const cleaned = cleanPreviewText(firstSubstantiveText).toLowerCase();
-  return storedCore.length >= 8 && cleaned.length > 0 && cleaned.startsWith(storedCore);
+  if (storedCore.length < 8 || cleaned.length === 0) return false;
+  return cleaned.startsWith(storedCore) || stripLeadingFillers(cleaned).startsWith(storedCore);
 }
 
 /**
@@ -59,24 +84,8 @@ export function deriveSessionTitle(rawPrompt: string): string | null {
     return null;
   }
   // Strip leading filler ("quiero que…", "por favor", "can you…") and cap at
-  // six words so the fallback title reads like a name, not a sentence fragment.
-  const LEADING_FILLERS = [
-    /^(?:por favor[\s,]+)/i,
-    /^(?:quiero que\s+)/i,
-    /^(?:necesito que\s+)/i,
-    /^(?:me gustaría que\s+)/i,
-    /^(?:quisiera que\s+)/i,
-    /^(?:puedes\s+)/i,
-    /^(?:podrías\s+)/i,
-    /^(?:please\s+)/i,
-    /^(?:can you\s+)/i,
-    /^(?:i (?:want|need) you to\s+)/i
-  ];
-  let previous = "";
-  while (cleaned !== previous) {
-    previous = cleaned;
-    for (const filler of LEADING_FILLERS) cleaned = cleaned.replace(filler, "").trimStart();
-  }
+  // five words so the fallback title reads like a name, not a sentence fragment.
+  cleaned = stripLeadingFillers(cleaned);
   if (!cleaned || cleaned.length < 2 || TRIVIAL_GREETING_RE.test(cleaned)) return null;
   // Topic extraction: drop a leading verb chunk when the next word is a
   // conjunction/article ("revises cuando sale una…", "arreglar el…"), then

@@ -253,6 +253,8 @@ export function extractTextDelta(data: unknown): string | null {
  * ends. Pending approvals come from this session's own blocked events, the only
  * ones it can observe, because pending consents live in this process's memory.
  */
+type SessionTitleState = "unset" | "fallback" | "agent_titled" | "user_named";
+
 export default function (pi: PiHost): void {
   const state = new SessionState();
   let sessionId = "";
@@ -265,9 +267,7 @@ export default function (pi: PiHost): void {
   let controlServer: ControlServer | null = null;
   let inboxClient: InboxClient | null = null;
   let latestCtx: ExtensionContextView | null = null;
-  let hasAutoNamed = false;
-  let hasUserNamedSession = false;
-  let titleGuidanceInjected = false;
+  let titleState: SessionTitleState = "unset";
   let pendingPhoneAnswer: ((text: string) => void) | null = null;
   let pendingConfirm: { id: string; resolve: (granted: boolean) => void } | null = null;
   let pendingSelect: {
@@ -522,7 +522,7 @@ export default function (pi: PiHost): void {
     if (liveName && liveName.toLowerCase() !== "unnamed" && sessionId && liveName !== state.view().name) {
       // A live name that diverged from what we published came from the user
       // (/name): from here on the agent title tool must not override it.
-      hasUserNamedSession = true;
+      titleState = "user_named";
       state.update({ name: liveName });
     }
     // En algunos hosts getAllTools/scopedModels no están disponibles en el
@@ -1069,7 +1069,7 @@ export default function (pi: PiHost): void {
           pi.registerTool({
             name: "set_session_title",
             description:
-              "Set a short title (max 6 words, no trailing ellipsis) for this session, summarizing what it is about. Call it once after your first substantive reply, only when the user has not already named the session.",
+              "Set or update a short title (max 6 words, no trailing ellipsis) summarizing the actual work or topic of this session. Call it during your turn whenever the session still has no real title (only a placeholder), and update it if the main task changes substantially. Do not name a session after a bare greeting, and never override a title the user set manually.",
             parameters: {
               type: "object",
               required: ["title"],
@@ -1082,7 +1082,7 @@ export default function (pi: PiHost): void {
               additionalProperties: false
             },
             promptGuidelines: [
-              "After your first substantive reply, call set_session_title once with a short title (max 6 words) for this conversation, unless the user already named it."
+              "Call set_session_title during your turn with a short title (max 6 words) summarizing the real work once a task is clear (not for bare greetings), and update it if the session's main topic changes substantially, unless the user named the session manually."
             ],
             execute: async (_toolCallId: string, params: Record<string, unknown>) => {
               const rawTitle = typeof params.title === "string" ? params.title : "";
@@ -1094,7 +1094,8 @@ export default function (pi: PiHost): void {
               const userRenamed = Boolean(
                 liveName && liveName.toLowerCase() !== "unnamed" && liveName !== state.view().name
               );
-              if (hasUserNamedSession || userRenamed) {
+              if (titleState === "user_named" || userRenamed) {
+                if (userRenamed) titleState = "user_named";
                 return {
                   content: [{ type: "text" as const, text: `Ignored: the user already named this session "${liveName ?? title}".` }],
                   details: { ignored: true }
@@ -1105,7 +1106,7 @@ export default function (pi: PiHost): void {
               } catch {
                 // Still publish the title even if the host lacks setSessionName.
               }
-              hasAutoNamed = true;
+              titleState = "agent_titled";
               state.update({ name: title });
               void publishCurrent({ force: true });
               return {
@@ -1146,7 +1147,6 @@ export default function (pi: PiHost): void {
     }
     const autoStored =
       hasExplicitName && titleLooksAutoDerived(publishedName!, firstSubstantiveText);
-    hasUserNamedSession = hasExplicitName && !autoStored;
     const initialName: string | null = hasExplicitName
       ? autoStored && derivedFromTranscript
         ? derivedFromTranscript
@@ -1159,7 +1159,13 @@ export default function (pi: PiHost): void {
         // ignore
       }
     }
-    hasAutoNamed = Boolean(initialName);
+    if (hasExplicitName && !autoStored) {
+      titleState = "user_named";
+    } else if (initialName) {
+      titleState = "fallback";
+    } else {
+      titleState = "unset";
+    }
     const fallbackName = (ctx.cwd ? basename(ctx.cwd) : "") || sessionId;
     const isSubagent = process.env.GENTLE_PI_AGENTS_CHILD === "1";
     const envParentSessionId = process.env.GENTLE_PI_PARENT_SESSION_ID?.trim() || undefined;
@@ -1196,15 +1202,15 @@ export default function (pi: PiHost): void {
   });
 
   const tryAutoName = (rawText: string, ctx?: ExtensionContextView): boolean => {
-    if (hasAutoNamed || !sessionId) return false;
+    if (titleState !== "unset" || !sessionId) return false;
     const currentExplicit = (ctx ?? latestCtx)?.sessionManager.getSessionName?.()?.trim();
     if (currentExplicit && currentExplicit.toLowerCase() !== "unnamed") {
-      hasAutoNamed = true;
+      titleState = "user_named";
       return false;
     }
     const derived = deriveSessionTitle(rawText);
     if (!derived) return false;
-    hasAutoNamed = true;
+    titleState = "fallback";
     try {
       pi.setSessionName?.(derived);
     } catch {
@@ -1219,13 +1225,22 @@ export default function (pi: PiHost): void {
     if (tryAutoName(extractBeforeAgentStartText(event), ctx)) {
       await publishCurrent();
     }
-    if (!hasUserNamedSession && !titleGuidanceInjected) {
-      const basePrompt = isRecord(event) && typeof event.systemPrompt === "string" ? event.systemPrompt : undefined;
-      if (basePrompt) {
-        titleGuidanceInjected = true;
-        return {
-          systemPrompt: `${basePrompt}\n\nAfter your first reply in this conversation, call set_session_title once with a short title (max 6 words, no trailing ellipsis) summarizing what this session is about, unless the user already named the session.`
-        };
+    const basePrompt = isRecord(event) && typeof event.systemPrompt === "string" ? event.systemPrompt : undefined;
+    if (basePrompt) {
+      switch (titleState) {
+        case "unset":
+          return {
+            systemPrompt: `${basePrompt}\n\nThis session has no title yet. Once the user states an actual task (not a bare greeting), call set_session_title during your turn with a short title (max 6 words, no trailing ellipsis) summarizing the real topic.`
+          };
+        case "fallback": {
+          const currentName = state.view().name;
+          return {
+            systemPrompt: `${basePrompt}\n\nThis session still has only a placeholder title ("${currentName}"). During this turn, call set_session_title with a short title (max 6 words, no trailing ellipsis) summarizing the actual task or topic of this conversation.`
+          };
+        }
+        case "agent_titled":
+        case "user_named":
+          return undefined;
       }
     }
     return undefined;

@@ -34,6 +34,7 @@ describe("deriveSessionTitle", () => {
   it("titleLooksAutoDerived recognises legacy truncations but not user-chosen names", () => {
     const firstPrompt = "quiero que revises cuando sale una nueva version de blood y cuando salga hagas revision minima";
     assert.equal(titleLooksAutoDerived("Quiero que revises cuando sale una nueva…", firstPrompt), true);
+    assert.equal(titleLooksAutoDerived("Revises cuando sale una nueva…", firstPrompt), true);
     assert.equal(titleLooksAutoDerived("Sale una nueva version", firstPrompt), true);
     assert.equal(titleLooksAutoDerived("Watcher de Blood", firstPrompt), false);
     assert.equal(titleLooksAutoDerived("Mi sesión importante", firstPrompt), false);
@@ -91,10 +92,12 @@ describe("extension session naming lifecycle", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     const { port } = server.address() as AddressInfo;
 
+    const prevUrl = process.env.PI_SYNC_URL;
     const prevHost = process.env.PI_SYNC_HOST;
     const prevPort = process.env.PI_SYNC_PORT;
     const prevToken = process.env.PI_SYNC_TOKEN;
     const prevInbox = process.env.PI_SYNC_INBOX;
+    delete process.env.PI_SYNC_URL;
     process.env.PI_SYNC_HOST = "127.0.0.1";
     process.env.PI_SYNC_PORT = String(port);
     process.env.PI_SYNC_TOKEN = "test-token";
@@ -172,8 +175,23 @@ describe("extension session naming lifecycle", () => {
       assert.deepEqual(setNameCalls, ["Qué falla el watcher"]);
       assert.equal(published[published.length - 1]?.name, "Qué falla el watcher");
 
-      // Second prompt does NOT overwrite the already-named session.
-      await emit("before_agent_start", { prompt: "otro mensaje cualquiera" });
+      // Second prompt does NOT overwrite the already-named fallback title,
+      // but STILL injects set_session_title guidance because the agent has not
+      // titled the session yet.
+      const secondGuidance = (await emitFirst("before_agent_start", {
+        systemPrompt: "Base prompt.",
+        prompt: "otro mensaje cualquiera"
+      })) as { systemPrompt?: string } | undefined;
+      assert.match(
+        secondGuidance?.systemPrompt ?? "",
+        /set_session_title/,
+        "mientras siga en título provisional, los turnos siguientes siguen guiando al agente"
+      );
+      assert.match(
+        secondGuidance?.systemPrompt ?? "",
+        /Qué falla el watcher/,
+        "la guía nombra el título provisional actual para que el agente sepa reemplazarlo"
+      );
       await new Promise((r) => setTimeout(r, 40));
       assert.equal(setNameCalls.length, 1);
 
@@ -184,6 +202,18 @@ describe("extension session naming lifecycle", () => {
       await new Promise((r) => setTimeout(r, 40));
       assert.ok(setNameCalls.includes("Watcher de Blood"));
       assert.equal(published[published.length - 1]?.name, "Watcher de Blood");
+
+      // Once the agent titled the session, subsequent turns stop injecting the reminder.
+      const afterTitled = (await emitFirst("before_agent_start", {
+        systemPrompt: "Base prompt.",
+        prompt: "seguimos con el tema"
+      })) as { systemPrompt?: string } | undefined;
+      assert.equal(afterTitled, undefined, "una vez titulada por el agente, no vuelve a inyectar el recordatorio");
+
+      // If the session topic shifts substantially, the agent may still update its own title.
+      await titleTool.execute("tool-1b", { title: "Migración loon-launch a Blood" });
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(published[published.length - 1]?.name, "Migración loon-launch a Blood");
 
       // Manual rename via Pi (/name) is picked up on next publish.
       currentSessionName = "Blood watcher v2";
@@ -196,10 +226,17 @@ describe("extension session naming lifecycle", () => {
       await titleTool.execute("tool-2", { title: "Otro título" });
       await new Promise((r) => setTimeout(r, 40));
       assert.equal(setNameCalls.length, callsBefore, "tras renombrar a mano, la tool no pisa el nombre");
+      const afterUserRename = (await emitFirst("before_agent_start", {
+        systemPrompt: "Base prompt.",
+        prompt: "otro turno tras /name"
+      })) as { systemPrompt?: string } | undefined;
+      assert.equal(afterUserRename, undefined, "tras /name del usuario, tampoco inyecta guía");
 
       await emit("session_shutdown");
     } finally {
       // (cierre del primer escenario)
+      if (prevUrl === undefined) delete process.env.PI_SYNC_URL;
+      else process.env.PI_SYNC_URL = prevUrl;
       if (prevHost === undefined) delete process.env.PI_SYNC_HOST;
       else process.env.PI_SYNC_HOST = prevHost;
       if (prevPort === undefined) delete process.env.PI_SYNC_PORT;
@@ -265,12 +302,14 @@ describe("restarted session with an auto-derived stored name", () => {
     const { port } = server.address() as AddressInfo;
 
     const prev = {
+      url: process.env.PI_SYNC_URL,
       host: process.env.PI_SYNC_HOST,
       port: process.env.PI_SYNC_PORT,
       token: process.env.PI_SYNC_TOKEN,
       inbox: process.env.PI_SYNC_INBOX,
       sessionsDir: process.env.PI_SYNC_SESSIONS_DIR
     };
+    delete process.env.PI_SYNC_URL;
     process.env.PI_SYNC_HOST = "127.0.0.1";
     process.env.PI_SYNC_PORT = String(port);
     process.env.PI_SYNC_TOKEN = "test-token";
@@ -334,6 +373,7 @@ describe("restarted session with an auto-derived stored name", () => {
       assert.ok(setNameCalls.includes("Watcher de Blood"), "el agente reemplaza el título auto-derivado tras reiniciar");
       assert.equal(published[published.length - 1]?.name, "Watcher de Blood");
     } finally {
+      if (prev.url === undefined) delete process.env.PI_SYNC_URL; else process.env.PI_SYNC_URL = prev.url;
       if (prev.host === undefined) delete process.env.PI_SYNC_HOST; else process.env.PI_SYNC_HOST = prev.host;
       if (prev.port === undefined) delete process.env.PI_SYNC_PORT; else process.env.PI_SYNC_PORT = prev.port;
       if (prev.token === undefined) delete process.env.PI_SYNC_TOKEN; else process.env.PI_SYNC_TOKEN = prev.token;
