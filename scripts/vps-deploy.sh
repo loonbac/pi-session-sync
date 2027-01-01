@@ -2,9 +2,9 @@
 # Publish the latest main commit of pi-session-sync into /opt/pi-session-sync.
 #
 # Lives in the repo so the deploy rules are versioned; it is installed at
-# /usr/local/bin/pi-session-sync-deploy, where pi-session-sync-deploy.timer
-# is triggered on demand right after each merge
-# (systemctl start pi-session-sync-deploy.service). A run fetches origin/main and exits untouched
+# /usr/local/bin/pi-session-sync-deploy. It is triggered on demand right
+# after each merge (systemctl start pi-session-sync-deploy.service).
+# A run fetches origin/main and exits untouched
 # when $APP_DIR/.deployed-rev already names that commit. Otherwise it builds
 # the clone first and only then swaps dist/, pwa/, src/, bin/ and package.json
 # into the app directory, restarts pi-session-sync.service, waits for /health

@@ -71,5 +71,9 @@ $(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl restart pi-session-sync.servic
 UNIT
 sudo chmod 440 /etc/sudoers.d/pi-session-sync-deploy
 
+# Remove any timer installed by older versions of this script: deploys are
+# triggered on demand now, and a leftover timer would keep polling.
+sudo systemctl disable --now pi-session-sync-deploy.timer 2>/dev/null || true
+sudo rm -f /etc/systemd/system/pi-session-sync-deploy.timer
 sudo systemctl daemon-reload
 echo "auto-deploy armed (manual trigger: systemctl start pi-session-sync-deploy.service)"
