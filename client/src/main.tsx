@@ -762,7 +762,8 @@ function App() {
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
   const refreshHomeAgent = useCallback(async () => {
-    if (!token) return;
+    // Con Cloudflare Access el token es "" y autentica la cookie: no abortar.
+    if (!isAuthenticated) return;
     try {
       const response = await fetch("./home-agent", { headers: authHeaders(token) });
       if (!response.ok) return;
@@ -795,7 +796,7 @@ function App() {
     } catch {
       // Sin estado legible, Inicio simplemente no anuncia al agente todavía.
     }
-  }, [token]);
+  }, [token, isAuthenticated]);
 
   useEffect(() => {
     void refreshHomeAgent();
