@@ -36,7 +36,8 @@ metadata:
 1. Deploy the shell if stale: `(cd client && npm run deploy)`.
 2. Run the deterministic gate: `npm run test:devices` (matrix probe + mobile navigation probe).
 3. Capture screenshots at 390×844 (list, Inicio, chat) and 768×1024 / 1280×800 (home, desktop pane) with the stub; read every image.
-4. Compare each image against `PRODUCT.md` and `DESIGN.md` (tokens, radii, touch ≥44px <48rem, no horizontal overflow, no boundary screen).
+4. Capture settled only: inject `settledInject` from `tests/helpers/app-probe.ts` (freezes entrance animations) — a mid-animation image is invalid evidence, retake it.
+5. Compare each image against `PRODUCT.md` and `DESIGN.md` (tokens, radii, touch ≥44px <48rem, no horizontal overflow, no boundary screen).
 5. Exercise flows per width class: narrow → list → Inicio → back → session → back; desktop → rail + main pane + session open.
 6. Record findings as a numbered suspect list (image evidence + MD rule + confidence). Hand classification to the human.
 
