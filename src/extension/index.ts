@@ -1,7 +1,12 @@
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { resolveSyncConfig } from "../shared/config.js";
-import { readLatestThinkingLevel, readThreadEntries, readTodoState } from "../shared/thread.js";
+import {
+  readLatestThinkingLevel,
+  readThreadEntries,
+  readTodoState,
+  readTranscriptUserPrompts
+} from "../shared/thread.js";
 import { deriveSessionTitle, titleLooksAutoDerived } from "../shared/session-title.js";
 import {
   collectSessionCommands,
@@ -1129,33 +1134,33 @@ export default function (pi: PiHost): void {
     // still replace it with a short generated title. Re-derive it now so the
     // legacy long title shortens at restart instead of sticking.
     let derivedFromTranscript: string | null = null;
-    let firstSubstantiveText = "";
+    let matchedAutoDerived: string | null = null;
     try {
       const sessionsDir =
         process.env.PI_SYNC_SESSIONS_DIR?.trim() || join(homedir(), ".pi", "agent", "sessions");
-      const existingEntries = readThreadEntries(sessionsDir, sessionId);
-      for (const entry of existingEntries ?? []) {
-        if (entry.role !== "user") continue;
-        const fromTranscript = deriveSessionTitle(entry.text);
-        if (fromTranscript) {
-          derivedFromTranscript = fromTranscript;
-          firstSubstantiveText = entry.text;
-          break;
+      const userPrompts = readTranscriptUserPrompts(sessionsDir, sessionId);
+      for (const promptText of userPrompts) {
+        if (!derivedFromTranscript) {
+          const candidate = deriveSessionTitle(promptText);
+          if (candidate) derivedFromTranscript = candidate;
         }
+        if (hasExplicitName && !matchedAutoDerived && titleLooksAutoDerived(publishedName!, promptText)) {
+          matchedAutoDerived = deriveSessionTitle(promptText) ?? publishedName!;
+        }
+        if (derivedFromTranscript && (!hasExplicitName || matchedAutoDerived)) break;
       }
     } catch {
       // Transcript may not exist yet for fresh sessions.
     }
-    const autoStored =
-      hasExplicitName && titleLooksAutoDerived(publishedName!, firstSubstantiveText);
+    const autoStored = hasExplicitName && matchedAutoDerived !== null;
     const initialName: string | null = hasExplicitName
-      ? autoStored && derivedFromTranscript
-        ? derivedFromTranscript
+      ? autoStored
+        ? matchedAutoDerived
         : publishedName!
       : derivedFromTranscript;
-    if (derivedFromTranscript && (!hasExplicitName || (autoStored && derivedFromTranscript !== publishedName))) {
+    if (initialName && (!hasExplicitName || (autoStored && initialName !== publishedName))) {
       try {
-        pi.setSessionName?.(derivedFromTranscript);
+        pi.setSessionName?.(initialName);
       } catch {
         // ignore
       }

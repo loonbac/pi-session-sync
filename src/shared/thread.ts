@@ -268,6 +268,47 @@ export function readLatestThinkingLevel(sessionsDir: string, sessionId: string):
 }
 
 /**
+ * Read every user prompt text in a transcript without the trailing 200-entry
+ * UI window or 1 MB head cap. Used once on session_start to tell whether a
+ * stored title was auto-derived from an earlier prompt in a long session.
+ */
+export function readTranscriptUserPrompts(sessionsDir: string, sessionId: string): string[] {
+  const transcript = findTranscript(sessionsDir, sessionId);
+  if (!transcript) return [];
+  let raw: string;
+  try {
+    raw = readFileSync(transcript, "utf8");
+  } catch {
+    return [];
+  }
+  const prompts: string[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line || (!line.includes('"user"') && !line.includes('"custom_message"'))) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry)) continue;
+    if (entry.type === "message" && isRecord(entry.message) && entry.message.role === "user") {
+      const text =
+        typeof entry.message.content === "string"
+          ? stripImageTags(entry.message.content)
+          : stripImageTags(blockText(entry.message.content, "text"));
+      if (text) prompts.push(text);
+    } else if (entry.type === "custom_message") {
+      const rawText = typeof entry.content === "string" ? entry.content : "";
+      if (!rawText || entry.display === false) continue;
+      if (!isDaemonSender(entry.details) && !DAEMON_PREFIX_PATTERN.test(rawText)) continue;
+      const cleanText = rawText.replace(DAEMON_PREFIX_PATTERN, "").trim();
+      if (cleanText) prompts.push(cleanText);
+    }
+  }
+  return prompts;
+}
+
+/**
  * Read the user-visible thread of a session: user and assistant messages with
  * their text, assistant thinking when present, and daemon notes addressed to
  * the user. System prompts and internal noise never leave the machine.
