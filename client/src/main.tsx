@@ -628,6 +628,7 @@ function App() {
   const [error, setError] = useState("");
   type MainView =
     | { kind: "empty" }
+    | { kind: "home" }
     | { kind: "session"; sessionId: string }
     | { kind: "engram" };
   const [mainView, setMainView] = useState<MainView>(() => {
@@ -791,7 +792,7 @@ function App() {
   }, [refreshHomeAgent]);
 
   useEffect(() => {
-    if (mainView.kind === "empty") void refreshHomeAgent();
+    if (mainView.kind === "empty" || mainView.kind === "home") void refreshHomeAgent();
   }, [mainView.kind, refreshHomeAgent]);
 
   const prevPluginKindRef = useRef(pluginUpdate.kind);
@@ -1574,6 +1575,37 @@ function App() {
     return <BootSkeletonScreen />;
   }
 
+  if (mainView.kind === "home" && isNarrow) {
+    return (
+      <main className="anim-view-enter flex h-full w-full flex-col overflow-hidden bg-canvas" style={rootStyle}>
+        <div className="flex min-h-[52px] shrink-0 items-center gap-1 border-b border-line px-2">
+          <button
+            type="button"
+            aria-label="Volver a sesiones"
+            onClick={() => withViewTransition(() => setMainView({ kind: "empty" }))}
+            className="btn-spring inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <span className="text-[15px] font-semibold tracking-[-0.015em] text-ink">Inicio</span>
+        </div>
+        <HomeView
+          token={token}
+          homeAgent={homeAgent}
+          conversations={homeConversations}
+          pendingApprovals={homePendingApprovals}
+          notifications={homeNotifications}
+          onOpenSession={setSelectedId}
+          onNewWorkspace={() => withViewTransition(() => setPickerOpen(true))}
+          onOpenEngram={() => withViewTransition(() => setMainView({ kind: "engram" }))}
+          onNotice={(message) => pushToast(message, "error")}
+        />
+      </main>
+    );
+  }
+
   return (
     <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
@@ -1592,9 +1624,9 @@ function App() {
             <div className="roam-rail-actions">
             <button
               type="button"
-              className={`roam-line has-lead${mainView.kind === "empty" ? " is-selected" : ""}`}
-              aria-current={mainView.kind === "empty" ? "page" : undefined}
-              onClick={() => withViewTransition(() => setMainView({ kind: "empty" }))}
+              className={`roam-line has-lead${mainView.kind === "empty" || mainView.kind === "home" ? " is-selected" : ""}`}
+              aria-current={mainView.kind === "empty" || mainView.kind === "home" ? "page" : undefined}
+              onClick={() => withViewTransition(() => setMainView(isNarrow ? { kind: "home" } : { kind: "empty" }))}
             >
               <span className="roam-lead" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -1785,6 +1817,7 @@ function App() {
                     <EngramView token={token} embedded />
                   </Suspense>
                 );
+              case "home":
               case "empty":
                 return (
                   <HomeView
