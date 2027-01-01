@@ -140,6 +140,9 @@ test("movil: Archivos abre el explorador con indicadores y el archivo se ve en s
     row.click();
     const filesBtn = await waitFor(() => document.querySelector('button[aria-label="Ver archivos del proyecto"]'), "boton Archivos en chat movil");
     filesBtn.click();
+    out.collapsedByDefault = ![...document.querySelectorAll("button")].some((b) => (b.textContent || "").includes("index.ts") && b.getBoundingClientRect().height > 0);
+    const folderBtn = await waitFor(() => [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "src"), "carpeta src compactada");
+    folderBtn.click();
     const fileBtn = await waitFor(() => [...document.querySelectorAll("button")].find((b) => (b.textContent || "").includes("index.ts")), "archivo index.ts en el arbol");
     out.treeHasStatus = document.body.innerText.includes("con cambios");
     fileBtn.click();
@@ -155,8 +158,9 @@ test("movil: Archivos abre el explorador con indicadores y el archivo se ve en s
   );
   try {
     const dom = await openApp({ base: harness.base, query: "?token=token-files", windowSize: { width: 390, height: 844 } });
-    const out = probeOutput<{ treeHasStatus?: boolean; codeVisible?: boolean; hasLineNumbers?: boolean; flowError?: string; boundaryShown?: boolean; overflowX?: boolean }>(dom);
+    const out = probeOutput<{ treeHasStatus?: boolean; collapsedByDefault?: boolean; codeVisible?: boolean; hasLineNumbers?: boolean; flowError?: string; boundaryShown?: boolean; overflowX?: boolean }>(dom);
     assert.equal(out.flowError, undefined, JSON.stringify(out));
+    assert.equal(out.collapsedByDefault, true, "las carpetas arrancan compactadas");
     assert.equal(out.treeHasStatus, true, "el arbol muestra el resumen de cambios");
     assert.equal(out.codeVisible, true, "el archivo abre en solo lectura");
     assert.equal(out.boundaryShown, false, "sin pantalla de error");

@@ -36,6 +36,10 @@ export interface WorkspaceFileEntry {
   path: string;
   status: GitChangeCode | null;
   bucket: WorkspaceFileStatusBucket | null;
+  /** Index (staged) change code, when the file also has staged changes. */
+  stagedStatus: GitChangeCode | null;
+  /** Worktree (unstaged) change code, when the file also has unstaged changes. */
+  unstagedStatus: GitChangeCode | null;
 }
 
 export type WorkspaceFileErrorCode = "invalid_path" | "not_found" | "not_file" | "too_large" | "binary";
@@ -65,23 +69,40 @@ async function runGitList(cwd: string, args: string[]): Promise<string | null> {
   }
 }
 
-function buildStatusMap(statusStdout: string): Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket }> {
-  const map = new Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket }>();
-  const apply = (items: { path: string; status: GitChangeCode }[], bucket: WorkspaceFileStatusBucket) => {
-    for (const item of items) {
-      // Conflicts win over staged/unstaged; unstaged wins over staged.
-      const existing = map.get(item.path);
-      if (bucket === "conflicted" || !existing || existing.bucket === "staged") {
-        map.set(item.path, { status: item.status, bucket });
-      }
-    }
-  };
+function buildStatusMap(statusStdout: string): Map<
+  string,
+  { status: GitChangeCode; bucket: WorkspaceFileStatusBucket; stagedStatus: GitChangeCode | null; unstagedStatus: GitChangeCode | null }
+> {
+  const map = new Map<
+    string,
+    { status: GitChangeCode; bucket: WorkspaceFileStatusBucket; stagedStatus: GitChangeCode | null; unstagedStatus: GitChangeCode | null }
+  >();
   try {
     const parsed = parsePorcelainV2Status(statusStdout);
-    apply(parsed.workingTree.staged, "staged");
-    apply(parsed.workingTree.unstaged, "unstaged");
-    apply(parsed.workingTree.untracked, "untracked");
-    apply(parsed.workingTree.conflicted, "conflicted");
+    const put = (items: { path: string; status: GitChangeCode }[], bucket: WorkspaceFileStatusBucket) => {
+      for (const item of items) {
+        const existing = map.get(item.path);
+        const entry = {
+          status: item.status,
+          bucket,
+          stagedStatus: existing?.stagedStatus ?? null,
+          unstagedStatus: existing?.unstagedStatus ?? null
+        };
+        if (bucket === "staged") entry.stagedStatus = item.status;
+        if (bucket === "unstaged") entry.unstagedStatus = item.status;
+        // Conflicts win overall; unstaged wins over staged as primary.
+        if (bucket === "conflicted" || !existing || (bucket === "unstaged" && existing.bucket === "staged")) {
+          map.set(item.path, entry);
+        } else if (existing) {
+          if (bucket === "staged") existing.stagedStatus = item.status;
+          if (bucket === "unstaged") existing.unstagedStatus = item.status;
+        }
+      }
+    };
+    put(parsed.workingTree.staged, "staged");
+    put(parsed.workingTree.unstaged, "unstaged");
+    put(parsed.workingTree.untracked, "untracked");
+    put(parsed.workingTree.conflicted, "conflicted");
   } catch {
     // A status parse failure still leaves the plain file list usable.
   }
@@ -129,7 +150,7 @@ export async function listWorkspaceFiles(workspacePath: string): Promise<Workspa
   const root = resolve(workspacePath);
   const filesStdout = await runGitList(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   const paths: string[] = [];
-  let statusMap = new Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket }>();
+  let statusMap = new Map<string, { status: GitChangeCode; bucket: WorkspaceFileStatusBucket; stagedStatus: GitChangeCode | null; unstagedStatus: GitChangeCode | null }>();
 
   if (filesStdout !== null) {
     for (const entry of filesStdout.split("\0")) {
@@ -161,7 +182,9 @@ export async function listWorkspaceFiles(workspacePath: string): Promise<Workspa
     return {
       path,
       status: found ? found.status : null,
-      bucket: found ? found.bucket : null
+      bucket: found ? found.bucket : null,
+      stagedStatus: found ? found.stagedStatus : null,
+      unstagedStatus: found ? found.unstagedStatus : null
     };
   });
   entries.sort((a, b) => a.path.localeCompare(b.path));

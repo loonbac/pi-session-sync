@@ -47,6 +47,9 @@ test("listWorkspaceFiles decorates staged, unstaged, untracked files and hides i
   const { root, repoDir } = makeRepo();
   try {
     writeFileSync(join(repoDir, "src", "tracked.ts"), "export const a = 2;\n"); // unstaged M
+    writeFileSync(join(repoDir, "src", "both.ts"), "export const c = 1;\n");
+    git(repoDir, ["add", "src/both.ts"]);
+    writeFileSync(join(repoDir, "src", "both.ts"), "export const c = 2;\n"); // staged A + unstaged M a la vez
     writeFileSync(join(repoDir, "src", "staged.ts"), "export const b = 1;\n");
     git(repoDir, ["add", "src/staged.ts"]); // staged A
     writeFileSync(join(repoDir, "notes.tmp"), "untracked\n"); // ?
@@ -55,9 +58,12 @@ test("listWorkspaceFiles decorates staged, unstaged, untracked files and hides i
     const files = await listWorkspaceFiles(repoDir);
     const byPath = new Map(files.map((f) => [f.path, f]));
     assert.equal(byPath.get("src/tracked.ts")?.status, "M");
+    assert.equal(byPath.get("src/staged.ts")?.stagedStatus, "A");
     assert.equal(byPath.get("src/tracked.ts")?.bucket, "unstaged");
     assert.equal(byPath.get("src/staged.ts")?.status, "A");
     assert.equal(byPath.get("src/staged.ts")?.bucket, "staged");
+    assert.equal(byPath.get("src/both.ts")?.stagedStatus, "A");
+    assert.equal(byPath.get("src/both.ts")?.unstagedStatus, "M");
     assert.equal(byPath.get("notes.tmp")?.status, "?");
     assert.equal(byPath.get("notes.tmp")?.bucket, "untracked");
     assert.equal(byPath.get(".gitignore")?.status, null);
