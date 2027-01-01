@@ -41,6 +41,7 @@ export default function WorkspacesSection({
   selectedId = null,
   onSelectSession,
   onCloseSession,
+  onOpenGit,
   query = "",
   pluginsUpdating = false
 }: {
@@ -54,6 +55,7 @@ export default function WorkspacesSection({
   selectedId?: string | null;
   onSelectSession?: (sessionId: string) => void;
   onCloseSession?: (sessionId: string) => void;
+  onOpenGit?: (workspace: Workspace) => void;
   query?: string;
   pluginsUpdating?: boolean;
 }) {
@@ -447,18 +449,18 @@ export default function WorkspacesSection({
                   onConfirm={() => void confirmDelete(workspace)}
                 />
                 </div>
-                <span className="workspace-actions flex shrink-0 items-center gap-1">
+                <span className="workspace-actions flex shrink-0 items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => void startSession(workspace)}
                   disabled={busyKey !== "" || pluginsUpdating}
                   aria-label={`Nueva sesión en ${workspace.name}`}
                   title={pluginsUpdating ? "Actualizando plugins…" : "Nueva sesión"}
-                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 sm:min-h-8 sm:min-w-8"
                 >
                   <svg
-                    width="18"
-                    height="18"
+                    width="17"
+                    height="17"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -480,11 +482,11 @@ export default function WorkspacesSection({
                   aria-expanded={resumeOpen}
                   aria-label={`Reanudar sesión en ${workspace.name}`}
                   title={pluginsUpdating ? "Actualizando plugins…" : "Reanudar sesión"}
-                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40"
+                  className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 sm:min-h-8 sm:min-w-8"
                 >
                   <svg
-                    width="18"
-                    height="18"
+                    width="17"
+                    height="17"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -497,6 +499,32 @@ export default function WorkspacesSection({
                     <path d="M12 8v4l3 2" />
                   </svg>
                 </button>
+                {onOpenGit && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenGit(workspace)}
+                    aria-label={`Estado de git en ${workspace.name}`}
+                    title="Ver ramas y estado de git"
+                    className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink sm:min-h-8 sm:min-w-8"
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="6" y1="3" x2="6" y2="15" />
+                      <circle cx="18" cy="6" r="3" />
+                      <circle cx="6" cy="18" r="3" />
+                      <path d="M18 9a9 9 0 0 1-9 9" />
+                    </svg>
+                  </button>
+                )}
                 </span>
               </div>
               {rows.length > 0 && (

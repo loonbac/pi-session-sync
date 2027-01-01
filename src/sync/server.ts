@@ -24,6 +24,7 @@ import { createSessionInbox, InboxDispatchError } from "./inbox.js";
 import { EngramUnavailableError, type EngramReader } from "./engram.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
+import { inspectWorkspaceGit, WorkspaceGitError } from "./workspace-git.js";
 import { SessionManagerError, type SessionManager } from "./session-manager.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
@@ -1525,6 +1526,33 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         return;
       }
       const rest = path.slice("/workspaces/".length);
+      if (req.method === "GET" && rest.endsWith("/git")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/git".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        inspectWorkspaceGit(workspace).then(
+          (snapshot) => {
+            sendJson(req, res, 200, JSON.stringify(snapshot), { "cache-control": "no-cache" });
+          },
+          (error: unknown) => {
+            if (error instanceof WorkspaceGitError && error.code === "not_git_repo") {
+              res.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_git_repo" }));
+              return;
+            }
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "git_failed" }));
+          }
+        );
+        return;
+      }
       if (req.method === "GET" && rest.endsWith("/sessions")) {
         let id: string;
         try {
