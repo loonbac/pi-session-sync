@@ -32,8 +32,11 @@ safe-area handling.
 2. Boundary screen absent after the full flow.
 3. Narrow: Inicio actually navigates (Agente libre visible) — regression
    covered by `tests/pwa-mobile-navigation-probe.test.ts`.
-4. Screenshot inspected by a human/agent after entrance animations finish;
-   a mid-animation capture is discarded and retaken.
+4. Screenshot inspected by a human/agent in its settled state only: inject
+   `settledInject(...)` from `tests/helpers/app-probe.ts` so entrance
+   animations finish instantly (0.01ms). A mid-animation capture (blurred /
+   faded `anim-*` elements) is invalid evidence and must be retaken — never
+   presented as verification. Guarded by `tests/pwa-probe-settled.test.ts`.
 
 ## Known probe limits (state them, do not hide them)
 
