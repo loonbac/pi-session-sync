@@ -365,7 +365,7 @@ export default function HomeView({
             <h2 className="text-[13px] font-medium text-ink-3">Conversaciones anteriores</h2>
             <ul className="mt-2 flex flex-col">
               {conversations.map((conversation) => (
-                <li key={conversation.sessionId} className="flex items-center gap-1">
+                <li key={conversation.sessionId} className="flex flex-wrap items-center gap-x-1 gap-y-1">
                   <button
                     type="button"
                     onClick={() =>
@@ -373,7 +373,7 @@ export default function HomeView({
                         ? resumeConversation(conversation.sessionId)
                         : onOpenSession(conversation.sessionId)
                     }
-                    className="btn-spring flex w-full items-center justify-between gap-3 rounded-[10px] px-2.5 py-2.5 text-left hover:bg-hover"
+                    className="btn-spring flex min-w-0 flex-1 basis-48 items-center justify-between gap-3 rounded-[10px] px-2.5 py-2.5 text-left hover:bg-hover"
                   >
                     <span className="min-w-0 truncate text-[14.5px] text-ink">{conversation.name}</span>
                     <span className="shrink-0 text-[12.5px] tabular-nums text-ink-3">
@@ -381,7 +381,7 @@ export default function HomeView({
                     </span>
                   </button>
                   {onSetConversationMode && (
-                    <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`Modo de la sesión ${conversation.name}`}>
+                    <div className="ml-auto flex shrink-0 items-center gap-1" role="group" aria-label={`Modo de la sesión ${conversation.name}`}>
                       <button
                         type="button"
                         aria-pressed={(conversation.mode ?? "persistent") === "persistent"}
