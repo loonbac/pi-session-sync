@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -160,6 +160,34 @@ test("readWorkspaceTextFile rejects NUL bytes after the first 8 KiB (verifier re
     assert.throws(
       () => readWorkspaceTextFile(repoDir, "late-nul.dat"),
       (err: unknown) => err instanceof WorkspaceFileError && err.code === "binary"
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("prefix listing rejects scheme-like prefixes and symlinked directory escapes (verifier regression)", async () => {
+  const { root, repoDir } = makeRepo();
+  try {
+    const outside = join(root, "outside");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "secret.txt"), "secret\n");
+    symlinkSync(outside, join(repoDir, "escape-link"));
+    mkdirSync(join(repoDir, "ignored-dir"), { recursive: true });
+    writeFileSync(join(repoDir, "ignored-dir", "x.txt"), "x\n");
+    symlinkSync(outside, join(repoDir, "ignored-dir", "link-out"));
+    writeFileSync(join(repoDir, ".gitignore"), "ignored.log\nignored-dir/\n");
+    for (const bad of ["file:///etc/passwd", "https://example.com/x", "C:\\Windows", "escape-link", "ignored-dir/link-out"]) {
+      await assert.rejects(
+        () => listWorkspaceFiles(repoDir, bad),
+        (err: unknown) => err instanceof WorkspaceFileError && err.code === "invalid_path",
+        `debe rechazar ${bad}`
+      );
+    }
+    const ignored = await listWorkspaceFiles(repoDir, "ignored-dir");
+    assert.deepEqual(
+      ignored.map((e) => [e.path, e.ignored, e.stub]),
+      [["ignored-dir/x.txt", true, false]]
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

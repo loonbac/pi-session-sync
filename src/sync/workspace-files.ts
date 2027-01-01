@@ -265,6 +265,7 @@ function assertSafePrefix(root: string, prefix: string): string {
     rel.length > 512 ||
     rel.includes("\0") ||
     isAbsolute(rel) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel) ||
     rel.split(/[\\/]/).some((part) => part === "..")
   ) {
     throw new WorkspaceFileError("invalid_path", "Ruta de carpeta inválida.");
@@ -272,6 +273,21 @@ function assertSafePrefix(root: string, prefix: string): string {
   const candidate = resolve(root, rel);
   if (candidate !== root && !candidate.startsWith(`${root}${sep}`)) {
     throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+  }
+  // El propio prefijo no puede ser un symlink ni resolver fuera del root:
+  // listar un enlace escaparía nombres fuera del workspace.
+  try {
+    if (lstatSync(candidate).isSymbolicLink()) {
+      throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+    }
+    const realRoot = realpathSync(root);
+    const realCandidate = realpathSync(candidate);
+    if (realCandidate !== realRoot && !realCandidate.startsWith(`${realRoot}${sep}`)) {
+      throw new WorkspaceFileError("invalid_path", "Ruta fuera del workspace.");
+    }
+  } catch (error) {
+    if (error instanceof WorkspaceFileError) throw error;
+    throw new WorkspaceFileError("not_found", "La carpeta no existe en este workspace.");
   }
   return candidate;
 }
