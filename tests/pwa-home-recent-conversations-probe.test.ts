@@ -77,6 +77,15 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
       "fila de conversacion offline"
     );
     out.rowVisible = visible(row);
+    const rowLi = row.closest("li");
+    const persBtn = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Persistente");
+    if (rowLi && persBtn) {
+      const liRect = rowLi.getBoundingClientRect();
+      const persRect = persBtn.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      out.chipsInsideRow = persRect.right <= liRect.right + 1 && persRect.left >= liRect.left - 1;
+      out.sameLineGap = Math.abs(rowRect.top - persRect.top) < 4 ? Math.round(persRect.left - rowRect.right) : -1;
+    }
     row.click();
     await waitFor(
       () => document.body.innerText.includes("Charla anterior importante") && !!document.querySelector('button[aria-label="Volver a sesiones"]'),
@@ -100,6 +109,8 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
     const out = probeOutput<{
       sectionVisible?: boolean;
       rowVisible?: boolean;
+      chipsInsideRow?: boolean;
+      sameLineGap?: number;
       resumedToChat?: boolean;
       flowError?: string;
       boundaryShown?: boolean;
@@ -107,6 +118,8 @@ test("Inicio lista la conversacion offline persistida y al tocarla la reanuda y 
     assert.equal(out.flowError, undefined, JSON.stringify(out));
     assert.equal(out.sectionVisible, true, "Conversaciones anteriores se muestra aunque la sesion no este viva");
     assert.equal(out.rowVisible, true, "la conversacion offline tiene fila visible");
+    assert.equal(out.chipsInsideRow, true, "los chips de modo quedan dentro del rectangulo de la fila (hover completo)");
+    assert.ok((out.sameLineGap ?? -1) === -1 || out.sameLineGap >= 4, "gap limpio entre la fecha y el chip Persistente en la misma linea");
     assert.equal(out.resumedToChat, true, "tocarla la reanuda y abre el chat");
     assert.equal(out.boundaryShown, false, "sin pantalla de error");
     assert.equal(started, true, "el servidor recibio POST /home-agent/start");
