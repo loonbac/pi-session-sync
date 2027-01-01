@@ -263,7 +263,7 @@ export function readWorkspaceTextFile(workspacePath: string, requestedPath: stri
   }
 
   const buffer = readFileSync(realCandidate);
-  if (buffer.subarray(0, 8192).includes(0)) {
+  if (buffer.includes(0)) {
     throw new WorkspaceFileError("binary", "El archivo es binario y no se puede mostrar como texto.");
   }
 
