@@ -33,7 +33,11 @@ interface SessionViewCache {
 }
 
 const sessionViewCache = new Map<string, SessionViewCache>();
-const SESSION_VIEW_CACHE_LIMIT = 20;
+// Bounds are deliberately small: a single PC thread can be ~1MB of JSON
+// (images base64), and retaining 20 of them keeps tens of MB of parsed
+// objects alive in the PWA, enough to OOM WebKit on iOS.
+const SESSION_VIEW_CACHE_LIMIT = 6;
+const SESSION_VIEW_CACHE_MAX_ENTRIES = 250;
 
 function readSessionView(sessionId: string): SessionViewCache | undefined {
   const hit = sessionViewCache.get(sessionId);
@@ -46,6 +50,10 @@ function readSessionView(sessionId: string): SessionViewCache | undefined {
 }
 
 function writeSessionView(sessionId: string, view: SessionViewCache): void {
+  if (view.entries.length > SESSION_VIEW_CACHE_MAX_ENTRIES) {
+    sessionViewCache.delete(sessionId);
+    return;
+  }
   sessionViewCache.delete(sessionId);
   sessionViewCache.set(sessionId, view);
   while (sessionViewCache.size > SESSION_VIEW_CACHE_LIMIT) {
@@ -315,7 +323,8 @@ export default function ChatView({
   workspaceId,
   openSessionIds = [],
   onOpenGit,
-  onResumeSession
+  onResumeSession,
+  onClientError
 }: {
   sessionId: string;
   name: string;
@@ -339,6 +348,12 @@ export default function ChatView({
   openSessionIds?: readonly string[];
   onOpenGit?: () => void;
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
+  onClientError?: (input: {
+    kind: "network";
+    message: string;
+    sessionId: string;
+    context?: Record<string, string | number | boolean | null>;
+  }) => void;
 }) {
   const restoredView = useRef(readSessionView(sessionId)).current;
   const [entries, setEntries] = useState<ChatEntry[]>(() => restoredView?.entries ?? []);
@@ -516,13 +531,21 @@ export default function ChatView({
         if (initial) setInitialLoading(false);
         };
         if (initial) withViewTransition(applyFresh); else applyFresh();
-      } catch {
-        if (mountedRef.current && activityRef.current !== "starting") setError("sin conexión — reintentando…");
+      } catch (err) {
+        if (mountedRef.current && activityRef.current !== "starting") {
+          setError("sin conexión — reintentando…");
+          onClientError?.({
+            kind: "network",
+            message: err instanceof Error && err.message ? err.message : "thread fetch failed",
+            sessionId,
+            context: { endpoint: "/thread", initial }
+          });
+        }
       } finally {
         if (initial && mountedRef.current) setInitialLoading(false);
       }
     },
-    [token, sessionId]
+    [token, sessionId, onClientError]
   );
 
   useEffect(() => {

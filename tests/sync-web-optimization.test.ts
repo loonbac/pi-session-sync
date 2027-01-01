@@ -84,6 +84,46 @@ test("GET /events pushes the aggregate when a session publishes", async () => {
   });
 });
 
+test("GET /events keeps the stream alive across broadcasts larger than Node's 16KB write highWaterMark", async () => {
+  await withServer(async (base) => {
+    const bigModels = Array.from({ length: 60 }, (_, i) => ({
+      provider: "opencode-go",
+      id: `model-${i}-${"x".repeat(400)}`,
+      name: `Model ${i}`,
+      contextWindow: 200_000
+    }));
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(session({ sessionId: "sse-big", models: bigModels, commands: [] }))
+    });
+    const controller = new AbortController();
+    const response = await fetch(`${base}/events`, { headers: auth, signal: controller.signal });
+    assert.equal(response.status, 200);
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const readUntil = async (needle: string, from = 0): Promise<number> => {
+      const deadline = Date.now() + 4000;
+      while (!buffer.includes(needle, from)) {
+        if (Date.now() > deadline) throw new Error(`timeout waiting for ${needle}`);
+        const { value, done } = await reader.read();
+        assert.equal(done, false, "SSE stream must not end on a large broadcast");
+        buffer += decoder.decode(value, { stream: true });
+      }
+      return buffer.indexOf(needle, from);
+    };
+    const firstAt = await readUntil("sse-big");
+    await fetch(`${base}/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...auth },
+      body: JSON.stringify(session({ sessionId: "sse-big", models: bigModels, commands: [], activity: "idle" }))
+    });
+    await readUntil("sse-big", firstAt + 1);
+    controller.abort();
+  });
+});
+
 test("/sessions answers 304 when If-None-Match matches", async () => {
   await withServer(async (base) => {
     const first = await fetch(`${base}/sessions`, { headers: auth });

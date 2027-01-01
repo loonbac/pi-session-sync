@@ -32,6 +32,12 @@ import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
 import type { QuotaTracker } from "./quota-tracker.js";
 import type { PluginUpdater } from "./plugin-updater.js";
 import type { PendingMessageStore } from "./pending-messages.js";
+import {
+  createClientErrorLog,
+  formatClientErrorLogLine,
+  parseClientErrorKind,
+  type ClientErrorLog
+} from "./client-errors.js";
 
 const IDLE_PLUGIN_UPDATE_STATE: PluginUpdateState = {
   kind: "idle",
@@ -133,6 +139,8 @@ export interface SyncServerOptions {
   engramReader?: EngramReader;
   /** Optional durable per-session pending queue for offline `/send` (`queueIfOffline: true`). */
   pendingMessages?: PendingMessageStore;
+  /** Optional client error log store for `POST /client-errors` and `GET /client-errors`. */
+  clientErrorLog?: ClientErrorLog;
   /** Hostname label reported by this hub (`daemonHost` in `/sessions`). Defaults to `resolveSyncConfig().hostLabel`. */
   daemonHost?: string;
   /** Auto-answer agent-declared reversible ask_user_* approvals (default true). */
@@ -767,6 +775,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const pluginClients = new Set<http.ServerResponse>();
   const pluginUpdater = options.pluginUpdater;
   const pendingMessages = options.pendingMessages;
+  const clientErrorLog =
+    options.clientErrorLog ??
+    createClientErrorLog({
+      ...(inTestRunner ? {} : { onRecord: (record) => console.warn(formatClientErrorLogLine(record)) })
+    });
   const drainingSessions = new Set<string>();
   const drainPendingMessages = async (sessionId: string): Promise<void> => {
     if (!pendingMessages || drainingSessions.has(sessionId)) return;
@@ -816,19 +829,30 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     client.destroy();
   };
 
+  // Node's res.write() returns false whenever a chunk exceeds the 16KB
+  // highWaterMark, even for perfectly healthy clients. Treating that as a
+  // disconnect destroyed every SSE stream on the first large /sessions
+  // broadcast (~536KB with PC sessions). Only drop a client whose buffered
+  // bytes prove it is actually stalled; otherwise let Node buffer/drain.
+  const writeSseFrame = (client: http.ServerResponse, frame: string): void => {
+    try {
+      if (client.writableLength > 1_048_576) {
+        dropEventClient(client);
+        return;
+      }
+      client.write(frame);
+    } catch {
+      dropEventClient(client);
+    }
+  };
+
   const quotaBody = (): string => JSON.stringify(quotaTracker ? quotaTracker.getSnapshot() : IDLE_QUOTA_SNAPSHOT);
 
   const broadcastQuota = (snapshot: QuotaSnapshot): void => {
     if (quotaClients.size === 0) return;
     const frame = `event: quota\ndata: ${JSON.stringify(snapshot)}\n\n`;
     for (const client of quotaClients) {
-      try {
-        if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          dropEventClient(client);
-        }
-      } catch {
-        dropEventClient(client);
-      }
+      writeSseFrame(client, frame);
     }
   };
 
@@ -841,13 +865,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     if (pluginClients.size === 0) return;
     const frame = `event: plugins\ndata: ${JSON.stringify(state)}\n\n`;
     for (const client of pluginClients) {
-      try {
-        if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          dropEventClient(client);
-        }
-      } catch {
-        dropEventClient(client);
-      }
+      writeSseFrame(client, frame);
     }
   };
 
@@ -927,16 +945,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     lastBroadcastBody = body;
     const frame = `event: sessions\ndata: ${body}\n\n`;
     for (const client of eventClients) {
-      try {
-        // A stalled phone must not grow Node's writable buffer without bound:
-        // if the kernel cannot take the frame (or the queue is already large),
-        // drop the client; it reconnects and gets a fresh snapshot.
-        if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          dropEventClient(client);
-        }
-      } catch {
-        dropEventClient(client);
-      }
+      writeSseFrame(client, frame);
     }
   };
 
@@ -966,13 +975,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       if (now - lastPingAt >= 10_000) {
         lastPingAt = now;
         for (const client of eventClients) {
-          try {
-            if (!client.write(": ping\n\n")) {
-              dropEventClient(client);
-            }
-          } catch {
-            dropEventClient(client);
-          }
+          writeSseFrame(client, ": ping\n\n");
         }
       }
     }, 1000);
@@ -1109,6 +1112,56 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
 
     if (path === "/quota") {
       sendJson(req, res, 200, quotaBody(), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/client-errors") {
+      if (req.method === "GET") {
+        const url = new URL(req.url ?? "/client-errors", "http://127.0.0.1");
+        const limitRaw = url.searchParams.get("limit");
+        const limit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined;
+        const sessionId = url.searchParams.get("sessionId") ?? undefined;
+        const kindParam = url.searchParams.get("kind");
+        const kind = kindParam ? parseClientErrorKind(kindParam) : null;
+        if (kindParam && !kind) {
+          sendJson(req, res, 400, JSON.stringify({ error: "invalid_kind" }), { "cache-control": "no-store" });
+          return;
+        }
+        const errors = clientErrorLog.list({
+          ...(limit && Number.isFinite(limit) ? { limit } : {}),
+          ...(sessionId ? { sessionId } : {}),
+          ...(kind ? { kind } : {})
+        });
+        sendJson(req, res, 200, JSON.stringify({ errors }), { "cache-control": "no-store" });
+        return;
+      }
+      if (req.method === "POST") {
+        readBody(req, 16_384).then(
+          (text) => {
+            let value: unknown;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            const userAgent = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined;
+            const recorded = clientErrorLog.record(value, userAgent);
+            if (!recorded) {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            sendJson(req, res, 201, JSON.stringify({ id: recorded.id, receivedAt: recorded.receivedAt }), {
+              "cache-control": "no-store"
+            });
+          },
+          () => {
+            res.writeHead(400).end("Bad Request");
+          }
+        );
+        return;
+      }
+      res.writeHead(405).end("Method Not Allowed");
       return;
     }
 
@@ -1898,7 +1951,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           command: "read-thread",
           ...(sinceParam !== undefined ? { since: sinceParam } : {})
         };
-        void sessionInbox.dispatch(sessionId, frame, 5_000).then(
+        void sessionInbox.dispatch(sessionId, frame, 20_000).then(
           (response) => {
             if (res.writableEnded || res.destroyed) return;
             const thread = response.thread;
@@ -2547,8 +2600,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path.startsWith("/engram/"))) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path.startsWith("/engram/"))) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start" || path === "/client-errors"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")
