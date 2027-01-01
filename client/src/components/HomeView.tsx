@@ -187,7 +187,6 @@ function QueueQuestionItem({
 
 export default function HomeView({
   token,
-  homeAgent,
   conversations,
   pendingApprovals,
   notifications,
@@ -198,7 +197,6 @@ export default function HomeView({
   onNotice
 }: {
   token: string;
-  homeAgent: HomeAgentInfo;
   conversations: HomeConversation[];
   pendingApprovals: HomePendingApproval[];
   notifications: HomeNotification[];
@@ -277,14 +275,6 @@ export default function HomeView({
       .finally(() => setStarting(false));
   };
 
-  const continueConversation = () => {
-    if (starting) return;
-    setStarting(true);
-    void openHomeAgent("latest")
-      .catch(() => onNotice("no se pudo abrir el agente de Inicio"))
-      .finally(() => setStarting(false));
-  };
-
   return (
     <div
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -348,16 +338,6 @@ export default function HomeView({
             >
               Memoria Engram
             </button>
-            {homeAgent.live && (
-              <button
-                type="button"
-                disabled={starting}
-                onClick={continueConversation}
-                className="btn-spring rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink-2 shadow-card hover:text-ink disabled:opacity-50"
-              >
-                Continuar conversación
-              </button>
-            )}
           </div>
         </section>
         {conversations.length > 0 && (
