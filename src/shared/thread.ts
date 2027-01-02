@@ -76,12 +76,16 @@ const MAX_ENTRIES = 200;
 interface ParsedThreadCache {
   mtimeMs: number;
   size: number;
+  ino: number;
   entries: ThreadEntry[];
+  todos: ThreadTodo[];
+  thinkingLevel: string | undefined;
 }
 
-// Transcripts are append-only JSONL and can be large: re-parsing the whole file
-// on every 2s poll is the daemon's main CPU cost. Keyed by file identity
-// (mtime + size) so an append or rewrite invalidates the entry.
+// Transcripts are append-only JSONL and can be tens of MB: re-parsing the
+// whole file on every /thread poll (for entries, todos, and thinking level)
+// saturates the single-threaded daemon event loop. One unified cache per file
+// keyed by (mtimeMs, size, ino) serves all three readers in one pass.
 const threadCache = new Map<string, ParsedThreadCache>();
 const MAX_CACHED_THREADS = 64;
 /** Entries kept per cached transcript: enough for since-cursors and the 200-entry tail. */
@@ -239,32 +243,221 @@ export function findTranscript(sessionsDir: string, sessionId: string): string |
   return null;
 }
 
-/**
- * Read the latest `thinking_level_change` entry from a session transcript, if any.
- */
-export function readLatestThinkingLevel(sessionsDir: string, sessionId: string): string | undefined {
+function parseTodoSnapshot(message: Record<string, unknown>): ThreadTodo[] | null {
+  if (message.role !== "toolResult" || message.toolName !== "todo" || message.isError === true) {
+    return null;
+  }
+  const details = isRecord(message.details) ? message.details : undefined;
+  if (!details) return null;
+  const snapshot = isRecord(details.gentleTodo) ? details.gentleTodo : undefined;
+  const source =
+    snapshot && Array.isArray(snapshot.tasks)
+      ? snapshot.tasks
+      : Array.isArray(details.tasks)
+        ? details.tasks
+        : null;
+  if (!source) return null;
+  const parsed: ThreadTodo[] = [];
+  for (const item of source) {
+    if (!isRecord(item)) continue;
+    const id = typeof item.id === "number" ? item.id : parsed.length + 1;
+    const title =
+      typeof item.title === "string"
+        ? item.title
+        : typeof item.subject === "string"
+          ? item.subject
+          : "";
+    if (!title) continue;
+    const status = typeof item.status === "string" ? item.status : "pending";
+    if (status === "deleted") continue;
+    parsed.push({
+      id,
+      title,
+      status,
+      ...(typeof item.note === "string" && item.note.length > 0 ? { note: item.note } : {})
+    });
+  }
+  return parsed;
+}
+
+function applyTranscriptLines(
+  raw: string,
+  state: {
+    entries: ThreadEntry[];
+    toolsById: Map<string, ThreadTool>;
+    todos: ThreadTodo[];
+    thinkingLevel: string | undefined;
+  }
+): void {
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!isRecord(entry)) continue;
+    if (
+      entry.type === "thinking_level_change" &&
+      typeof entry.thinkingLevel === "string" &&
+      entry.thinkingLevel.trim()
+    ) {
+      state.thinkingLevel = entry.thinkingLevel.trim();
+      continue;
+    }
+    if (entry.type === "message" && isRecord(entry.message)) {
+      const message = entry.message;
+      const role = message.role;
+      if (role === "toolResult") {
+        const todoSnapshot = parseTodoSnapshot(message);
+        if (todoSnapshot) state.todos = todoSnapshot;
+        const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
+        const tool = toolCallId ? state.toolsById.get(toolCallId) : undefined;
+        if (tool) {
+          const rawOutput = toolResultText(message).trim();
+          tool.output =
+            rawOutput.length > MAX_TOOL_OUTPUT_CHARS
+              ? `${rawOutput.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… (truncado)`
+              : rawOutput;
+          if (message.isError === true) tool.isError = true;
+          const images = blockImages(message.content);
+          if (images.length > 0) tool.images = images;
+        }
+        continue;
+      }
+      if (role !== "user" && role !== "assistant") continue;
+      const id = typeof entry.id === "string" ? entry.id : `${state.entries.length}`;
+      const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
+      let text = stripImageTags(blockText(message.content, "text"));
+      const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
+      const images = blockImages(message.content);
+      const calls = role === "assistant" ? blockToolCalls(message.content) : [];
+      if (role === "assistant") {
+        const qText = extractToolQuestionText(message.content);
+        if (qText) {
+          text = text ? `${text}\n\n${qText}` : qText;
+        }
+      }
+      if (!text && !thinking && images.length === 0 && calls.length === 0) continue;
+      const threadEntry: ThreadEntry = { id, timestamp, role, text };
+      if (role === "assistant") {
+        const usage = extractThreadUsage(message.usage);
+        if (usage) threadEntry.usage = usage;
+        if (typeof message.model === "string" && message.model.length > 0) threadEntry.model = message.model;
+      }
+      if (thinking) threadEntry.thinking = thinking;
+      if (images.length > 0) threadEntry.images = images;
+      if (calls.length > 0) {
+        threadEntry.tools = calls.map((call) => {
+          const tool: ThreadTool = { id: call.id, name: call.name, arguments: call.arguments };
+          state.toolsById.set(call.id, tool);
+          return tool;
+        });
+      }
+      state.entries.push(threadEntry);
+    } else if (entry.type === "custom_message") {
+      const rawText = typeof entry.content === "string" ? entry.content : "";
+      if (!rawText) continue;
+      const isTransport = isDaemonSender(entry.details) || DAEMON_PREFIX_PATTERN.test(rawText);
+      if (!isTransport && entry.display !== true) continue;
+      if (entry.display === false) continue;
+      const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
+      if (isTransport) {
+        const cleanText = rawText.replace(DAEMON_PREFIX_PATTERN, "");
+        if (!cleanText) continue;
+        state.entries.push({
+          id: typeof entry.id === "string" ? entry.id : `user-${state.entries.length}`,
+          timestamp,
+          role: "user",
+          text: cleanText
+        });
+      } else {
+        const details = isRecord(entry.details) ? entry.details : undefined;
+        const jobs = details && isRecord(details.gentleJobs) ? details.gentleJobs : undefined;
+        if (jobs) {
+          const commandLine = /^Command:\s*(.+)$/m.exec(rawText)?.[1]?.trim();
+          const exitCode = typeof jobs.exitCode === "number" ? jobs.exitCode : undefined;
+          state.entries.push({
+            id: typeof entry.id === "string" ? entry.id : `command-${state.entries.length}`,
+            timestamp,
+            role: "command",
+            text: rawText,
+            command: {
+              ...(typeof jobs.label === "string" ? { label: jobs.label } : {}),
+              ...(typeof jobs.status === "string" ? { status: jobs.status } : {}),
+              ...(exitCode !== undefined ? { exitCode } : {}),
+              ...(typeof jobs.outputPath === "string" ? { outputPath: jobs.outputPath } : {}),
+              ...(commandLine ? { command: commandLine } : {})
+            }
+          });
+        } else {
+          state.entries.push({
+            id: typeof entry.id === "string" ? entry.id : `custom-${state.entries.length}`,
+            timestamp,
+            role: "note",
+            text: rawText
+          });
+        }
+      }
+    }
+  }
+}
+
+function readTranscriptSnapshot(
+  sessionsDir: string,
+  sessionId: string
+): ParsedThreadCache | null {
   const transcript = findTranscript(sessionsDir, sessionId);
-  if (!transcript) return undefined;
+  if (!transcript) return null;
+  let stats: { mtimeMs: number; size: number; ino: number };
+  try {
+    const stat = statSync(transcript);
+    stats = { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino };
+  } catch {
+    return null;
+  }
+
+  const cached = threadCache.get(transcript);
+  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size && cached.ino === stats.ino) {
+    return cached;
+  }
+
   let raw: string;
   try {
     raw = readFileSync(transcript, "utf8");
   } catch {
-    return undefined;
+    return null;
   }
-  let level: string | undefined;
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || !trimmed.includes("thinking_level_change")) continue;
-    try {
-      const entry: unknown = JSON.parse(trimmed);
-      if (isRecord(entry) && entry.type === "thinking_level_change" && typeof entry.thinkingLevel === "string" && entry.thinkingLevel.trim()) {
-        level = entry.thinkingLevel.trim();
-      }
-    } catch {
-      continue;
-    }
+  const state = {
+    entries: [] as ThreadEntry[],
+    toolsById: new Map<string, ThreadTool>(),
+    todos: [] as ThreadTodo[],
+    thinkingLevel: undefined as string | undefined
+  };
+  applyTranscriptLines(raw, state);
+  const next: ParsedThreadCache = {
+    mtimeMs: stats.mtimeMs,
+    size: stats.size,
+    ino: stats.ino,
+    entries: state.entries.slice(-MAX_CACHED_ENTRIES),
+    todos: state.todos,
+    thinkingLevel: state.thinkingLevel
+  };
+  threadCache.set(transcript, next);
+  if (threadCache.size > MAX_CACHED_THREADS) {
+    const oldest = threadCache.keys().next().value;
+    if (oldest !== undefined) threadCache.delete(oldest);
   }
-  return level;
+  return next;
+}
+
+/**
+ * Read the latest `thinking_level_change` entry from a session transcript, if any.
+ */
+export function readLatestThinkingLevel(sessionsDir: string, sessionId: string): string | undefined {
+  return readTranscriptSnapshot(sessionsDir, sessionId)?.thinkingLevel;
 }
 
 /**
@@ -318,36 +511,11 @@ export function readThreadEntries(
   sessionId: string,
   since?: string
 ): ThreadEntry[] | null {
-  const transcript = findTranscript(sessionsDir, sessionId);
-  if (!transcript) return null;
-  let stats: { mtimeMs: number; size: number };
-  try {
-    const stat = statSync(transcript);
-    stats = { mtimeMs: stat.mtimeMs, size: stat.size };
-  } catch {
-    return null;
-  }
-  let allEntries: ThreadEntry[];
-  const cached = threadCache.get(transcript);
-  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
-    allEntries = cached.entries;
-  } else {
-    let raw: string;
-    try {
-      raw = readFileSync(transcript, "utf8");
-    } catch {
-      return null;
-    }
-    allEntries = parseThreadEntries(raw).slice(-MAX_CACHED_ENTRIES);
-    threadCache.set(transcript, { ...stats, entries: allEntries });
-    if (threadCache.size > MAX_CACHED_THREADS) {
-      const oldest = threadCache.keys().next().value;
-      if (oldest !== undefined) threadCache.delete(oldest);
-    }
-  }
+  const snapshot = readTranscriptSnapshot(sessionsDir, sessionId);
+  if (!snapshot) return null;
   const entries = since
-    ? allEntries.filter((entry) => entry.timestamp > since)
-    : allEntries;
+    ? snapshot.entries.filter((entry) => entry.timestamp > since)
+    : snapshot.entries;
   return entries.slice(-MAX_ENTRIES);
 }
 
@@ -376,112 +544,15 @@ export function readHeadEntries(filePath: string, maxBytes = 1024 * 1024): Threa
 }
 
 function parseThreadEntries(raw: string): ThreadEntry[] {
-  const entries: ThreadEntry[] = [];
-  const toolsById = new Map<string, ThreadTool>();
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    let entry: unknown;
-    try {
-      entry = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
-    if (!isRecord(entry)) continue;
-    if (entry.type === "message" && isRecord(entry.message)) {
-      const message = entry.message;
-      const role = message.role;
-      if (role === "toolResult") {
-        const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
-        const tool = toolCallId ? toolsById.get(toolCallId) : undefined;
-        if (tool) {
-          const rawOutput = toolResultText(message).trim();
-          tool.output = rawOutput.length > MAX_TOOL_OUTPUT_CHARS ? `${rawOutput.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… (truncado)` : rawOutput;
-          if (message.isError === true) tool.isError = true;
-          const images = blockImages(message.content);
-          if (images.length > 0) tool.images = images;
-        }
-        continue;
-      }
-      if (role !== "user" && role !== "assistant") continue;
-      const id = typeof entry.id === "string" ? entry.id : `${entries.length}`;
-      const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
-      let text = stripImageTags(blockText(message.content, "text"));
-      const thinking = role === "assistant" ? blockText(message.content, "thinking") : "";
-      const images = blockImages(message.content);
-      const calls = role === "assistant" ? blockToolCalls(message.content) : [];
-      if (role === "assistant") {
-        const qText = extractToolQuestionText(message.content);
-        if (qText) {
-          text = text ? `${text}\n\n${qText}` : qText;
-        }
-      }
-      if (!text && !thinking && images.length === 0 && calls.length === 0) continue;
-      const threadEntry: ThreadEntry = { id, timestamp, role, text };
-      if (role === "assistant") {
-        const usage = extractThreadUsage(message.usage);
-        if (usage) threadEntry.usage = usage;
-        if (typeof message.model === "string" && message.model.length > 0) threadEntry.model = message.model;
-      }
-      if (thinking) threadEntry.thinking = thinking;
-      if (images.length > 0) threadEntry.images = images;
-      if (calls.length > 0) {
-        threadEntry.tools = calls.map((call) => {
-          const tool: ThreadTool = { id: call.id, name: call.name, arguments: call.arguments };
-          toolsById.set(call.id, tool);
-          return tool;
-        });
-      }
-      entries.push(threadEntry);
-    } else if (entry.type === "custom_message") {
-      const rawText = typeof entry.content === "string" ? entry.content : "";
-      if (!rawText) continue;
-      const isTransport = isDaemonSender(entry.details) || DAEMON_PREFIX_PATTERN.test(rawText);
-      if (!isTransport && entry.display !== true) continue;
-      if (entry.display === false) continue;
-      const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : "";
-      if (isTransport) {
-        const cleanText = rawText.replace(DAEMON_PREFIX_PATTERN, "");
-        if (!cleanText) continue;
-        entries.push({
-          id: typeof entry.id === "string" ? entry.id : `user-${entries.length}`,
-          timestamp,
-          role: "user",
-          text: cleanText
-        });
-      } else {
-        const details = isRecord(entry.details) ? entry.details : undefined;
-        const jobs = details && isRecord(details.gentleJobs) ? details.gentleJobs : undefined;
-        if (jobs) {
-          const commandLine = /^Command:\s*(.+)$/m.exec(rawText)?.[1]?.trim();
-          const exitCode = typeof jobs.exitCode === "number" ? jobs.exitCode : undefined;
-          entries.push({
-            id: typeof entry.id === "string" ? entry.id : `command-${entries.length}`,
-            timestamp,
-            role: "command",
-            text: rawText,
-            command: {
-              ...(typeof jobs.label === "string" ? { label: jobs.label } : {}),
-              ...(typeof jobs.status === "string" ? { status: jobs.status } : {}),
-              ...(exitCode !== undefined ? { exitCode } : {}),
-              ...(typeof jobs.outputPath === "string" ? { outputPath: jobs.outputPath } : {}),
-              ...(commandLine ? { command: commandLine } : {})
-            }
-          });
-        } else {
-          entries.push({
-            id: typeof entry.id === "string" ? entry.id : `custom-${entries.length}`,
-            timestamp,
-            role: "note",
-            text: rawText
-          });
-        }
-      }
-    }
-  }
-  return entries;
+  const state = {
+    entries: [] as ThreadEntry[],
+    toolsById: new Map<string, ThreadTool>(),
+    todos: [] as ThreadTodo[],
+    thinkingLevel: undefined as string | undefined
+  };
+  applyTranscriptLines(raw, state);
+  return state.entries;
 }
-
 
 /**
  * The latest todo list kept by the agent: the last successful `todo` tool
@@ -489,48 +560,5 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
  * (the old rpiv-todo shape uses details.tasks + nextId).
  */
 export function readTodoState(sessionsDir: string, sessionId: string): ThreadTodo[] {
-  const transcript = findTranscript(sessionsDir, sessionId);
-  if (!transcript) return [];
-  let raw: string;
-  try {
-    raw = readFileSync(transcript, "utf8");
-  } catch {
-    return [];
-  }
-  let tasks: ThreadTodo[] = [];
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    let entry: unknown;
-    try {
-      entry = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
-    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
-    const message = entry.message;
-    if (message.role !== "toolResult" || message.toolName !== "todo" || message.isError === true) continue;
-    const details = isRecord(message.details) ? message.details : undefined;
-    if (!details) continue;
-    const snapshot = isRecord(details.gentleTodo) ? details.gentleTodo : undefined;
-    const source = snapshot && Array.isArray(snapshot.tasks) ? snapshot.tasks : Array.isArray(details.tasks) ? details.tasks : null;
-    if (!source) continue;
-    const parsed: ThreadTodo[] = [];
-    for (const item of source) {
-      if (!isRecord(item)) continue;
-      const id = typeof item.id === "number" ? item.id : parsed.length + 1;
-      const title = typeof item.title === "string" ? item.title : typeof item.subject === "string" ? item.subject : "";
-      if (!title) continue;
-      const status = typeof item.status === "string" ? item.status : "pending";
-      if (status === "deleted") continue;
-      parsed.push({
-        id,
-        title,
-        status,
-        ...(typeof item.note === "string" && item.note.length > 0 ? { note: item.note } : {})
-      });
-    }
-    tasks = parsed;
-  }
-  return tasks;
+  return (readTranscriptSnapshot(sessionsDir, sessionId)?.todos ?? []).slice();
 }
