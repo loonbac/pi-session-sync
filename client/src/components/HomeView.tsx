@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "../lib/auth-headers";
+import { sendButtonStyle } from "../lib/send-button";
 import type { WallpaperOption } from "../lib/wallpapers";
 import TokenUsagePanel from "./TokenUsagePanel";
 import ApprovalCard, { type ApprovalQuestion } from "./primitives/ApprovalCard";
@@ -325,10 +326,7 @@ export default function HomeView({
               aria-label="Enviar"
               disabled={!canSend}
               className="btn-spring flex size-9 shrink-0 items-center justify-center rounded-full"
-              style={{
-                background: canSend ? "var(--ink)" : "var(--line-strong)",
-                color: canSend ? "var(--surface)" : "var(--ink-2)"
-              }}
+              style={sendButtonStyle(canSend)}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
             </button>
