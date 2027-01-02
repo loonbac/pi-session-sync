@@ -53,7 +53,7 @@ export default function SettingsMenu({
             role="dialog"
             aria-modal="true"
             aria-labelledby="settings-title"
-            className="anim-panel-enter w-[min(92vw,26rem)] rounded-[12px] border border-line bg-surface p-5 shadow-overlay"
+            className="anim-panel-enter max-h-[88vh] w-[min(94vw,44rem)] overflow-y-auto rounded-[12px] border border-line bg-surface p-5 shadow-overlay"
           >
             <div className="flex items-center justify-between gap-3">
               <h2 id="settings-title" className="text-[16px] font-semibold text-ink">Configuración</h2>
@@ -67,7 +67,20 @@ export default function SettingsMenu({
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
               </button>
             </div>
-            <section aria-label="Fondos" className="mt-4">
+            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:gap-0">
+              <aside aria-label="Secciones de configuración" className="shrink-0 sm:w-44 sm:border-r sm:border-line sm:pr-3">
+                <nav>
+                  <ul>
+                    <li>
+                      <span aria-current="page" className="flex items-center gap-2 rounded-[8px] bg-inset px-2.5 py-2 text-[13px] font-medium text-ink">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg>
+                        Fondos
+                      </span>
+                    </li>
+                  </ul>
+                </nav>
+              </aside>
+              <section aria-label="Fondos" className="min-w-0 flex-1 sm:pl-5">
               <h3 className="text-[13px] font-semibold text-ink">Fondos</h3>
               <p className="mt-1 text-[12.5px] text-ink-3">El fondo del Inicio. Toca uno para aplicarlo.</p>
               <ul className="mt-3 grid grid-cols-2 gap-3">
@@ -99,7 +112,8 @@ export default function SettingsMenu({
                   );
                 })}
               </ul>
-            </section>
+              </section>
+            </div>
           </div>
         </div>
       )}
