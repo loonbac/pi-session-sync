@@ -29,6 +29,7 @@ import {
   type BrowserNavigateAction,
   type BrowserTabAction
 } from "./browser.js";
+import { acceptWebSocketUpgrade, type ServerWebSocket } from "./ws-frame.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
 import { inspectWorkspaceGit, WorkspaceGitError } from "./workspace-git.js";
@@ -3098,7 +3099,271 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     res.writeHead(404).end("Not Found");
   });
 
+  const openBrowserSockets = new Set<ServerWebSocket>();
+  const pendingUpgradeSockets = new Set<{ destroy(): void }>();
+
+  function parseBrowserInputPayload(payload: Record<string, unknown>): BrowserInputEvent | null {
+    const kind = payload.kind;
+    if (
+      kind === "mouse" &&
+      (payload.eventType === "mousePressed" ||
+        payload.eventType === "mouseReleased" ||
+        payload.eventType === "mouseMoved") &&
+      typeof payload.x === "number" &&
+      typeof payload.y === "number"
+    ) {
+      return {
+        kind: "mouse",
+        eventType: payload.eventType,
+        x: payload.x,
+        y: payload.y,
+        ...(payload.button === "left" || payload.button === "middle" || payload.button === "right"
+          ? { button: payload.button }
+          : {}),
+        ...(typeof payload.clickCount === "number" ? { clickCount: payload.clickCount } : {})
+      };
+    }
+    if (
+      kind === "wheel" &&
+      typeof payload.x === "number" &&
+      typeof payload.y === "number" &&
+      typeof payload.deltaX === "number" &&
+      typeof payload.deltaY === "number"
+    ) {
+      return {
+        kind: "wheel",
+        x: payload.x,
+        y: payload.y,
+        deltaX: payload.deltaX,
+        deltaY: payload.deltaY
+      };
+    }
+    if (
+      kind === "key" &&
+      (payload.eventType === "keyDown" || payload.eventType === "keyUp") &&
+      typeof payload.key === "string"
+    ) {
+      return {
+        kind: "key",
+        eventType: payload.eventType,
+        key: payload.key,
+        ...(typeof payload.code === "string" ? { code: payload.code } : {}),
+        ...(typeof payload.text === "string" ? { text: payload.text } : {}),
+        ...(typeof payload.modifiers === "number" ? { modifiers: payload.modifiers } : {})
+      };
+    }
+    if (kind === "text" && typeof payload.text === "string") {
+      return { kind: "text", text: payload.text };
+    }
+    return null;
+  }
+
+  server.on("upgrade", (req, socket, head) => {
+    const reject = (code: number, text: string) => {
+      if (!socket.destroyed) {
+        socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`);
+        socket.destroy();
+      }
+    };
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    } catch {
+      reject(400, "Bad Request");
+      return;
+    }
+    if (parsedUrl.pathname !== "/browser/ws") {
+      socket.destroy();
+      return;
+    }
+    const offeredProtocols = (req.headers["sec-websocket-protocol"] ?? "")
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    const negotiatedProtocol = offeredProtocols.includes("pi-sync-v1") ? "pi-sync-v1" : undefined;
+    const protocolTokenEntry = offeredProtocols.find((entry) => entry.startsWith("pi-sync-token."));
+    let protocolToken = "";
+    if (protocolTokenEntry) {
+      try {
+        protocolToken = Buffer.from(protocolTokenEntry.slice("pi-sync-token.".length), "base64url").toString("utf8");
+      } catch {
+        protocolToken = "";
+      }
+    }
+
+    const attachBrowserSocket = () => {
+      if (socket.destroyed) return;
+      const bridge = options.browserBridge;
+      if (!bridge || !bridge.enabled) {
+        reject(503, "Service Unavailable");
+        return;
+      }
+      const ws = acceptWebSocketUpgrade(req, socket, head, negotiatedProtocol);
+      if (!ws) {
+        reject(400, "Bad Request");
+        return;
+      }
+      openBrowserSockets.add(ws);
+
+      type WsWriteState =
+        | { kind: "ready" }
+        | { kind: "draining"; latestStatus: string | null; latestFrame: Buffer | null };
+      let writeState: WsWriteState = { kind: "ready" };
+
+      const flushNext = () => {
+        if (ws.closed || writeState.kind !== "draining") return;
+        const nextStatus = writeState.latestStatus;
+        const nextFrame = writeState.latestFrame;
+        writeState = { kind: "ready" };
+        if (nextStatus && !ws.sendText(nextStatus)) {
+          writeState = { kind: "draining", latestStatus: null, latestFrame: nextFrame };
+          return;
+        }
+        if (nextFrame && !ws.sendBinary(nextFrame)) {
+          writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+        }
+      };
+
+      ws.onDrain(flushNext);
+
+      const enqueueStatus = (text: string) => {
+        if (ws.closed) return;
+        switch (writeState.kind) {
+          case "draining":
+            writeState.latestStatus = text;
+            return;
+          case "ready":
+            if (!ws.sendText(text)) {
+              writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+            }
+            return;
+        }
+      };
+
+      const enqueueFrame = (buf: Buffer) => {
+        if (ws.closed) return;
+        switch (writeState.kind) {
+          case "draining":
+            writeState.latestFrame = buf;
+            return;
+          case "ready":
+            if (!ws.sendBinary(buf)) {
+              writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+            }
+            return;
+        }
+      };
+
+      const unsubscribe = bridge.subscribe((event) => {
+        if (event.type === "status") {
+          enqueueStatus(JSON.stringify({ type: "status", status: event.status }));
+        } else {
+          enqueueFrame(Buffer.from(event.data, "base64"));
+        }
+      });
+
+      ws.onText((raw) => {
+        let msg: unknown;
+        try {
+          msg = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        if (!isRecord(msg) || typeof msg.type !== "string") return;
+        if (msg.type === "input" && isRecord(msg.input)) {
+          const input = parseBrowserInputPayload(msg.input);
+          if (input) void bridge.dispatchInput(input).catch(() => undefined);
+          return;
+        }
+        if (msg.type === "viewport" && typeof msg.width === "number" && typeof msg.height === "number") {
+          void bridge.setViewport({ width: msg.width, height: msg.height }).catch(() => undefined);
+        }
+      });
+
+      ws.onClose(() => {
+        openBrowserSockets.delete(ws);
+        unsubscribe();
+      });
+    };
+
+    const bearer = req.headers.authorization?.startsWith("Bearer ")
+      ? req.headers.authorization.slice("Bearer ".length)
+      : "";
+    if (safeEqual(bearer, token) || safeEqual(protocolToken, token)) {
+      attachBrowserSocket();
+      return;
+    }
+    if (options.cloudflareAccess) {
+      const assertion = req.headers["cf-access-jwt-assertion"];
+      if (typeof assertion === "string" && assertion.length > 0) {
+        const origin = req.headers.origin;
+        const host = req.headers.host;
+        let sameOrigin = false;
+        if (typeof origin === "string" && typeof host === "string" && host.trim()) {
+          try {
+            const originUrl = new URL(origin);
+            sameOrigin =
+              (originUrl.protocol === "https:" || originUrl.protocol === "http:") &&
+              originUrl.host.toLowerCase() === host.trim().toLowerCase();
+          } catch {
+            sameOrigin = false;
+          }
+        }
+        if (!sameOrigin) {
+          reject(403, "Forbidden");
+          return;
+        }
+        pendingUpgradeSockets.add(socket);
+        const onPendingError = () => {
+          pendingUpgradeSockets.delete(socket);
+          if (!socket.destroyed) socket.destroy();
+        };
+        const onPendingClose = () => {
+          pendingUpgradeSockets.delete(socket);
+        };
+        socket.once("error", onPendingError);
+        socket.once("close", onPendingClose);
+        const releasePending = () => {
+          pendingUpgradeSockets.delete(socket);
+          socket.removeListener("error", onPendingError);
+          socket.removeListener("close", onPendingClose);
+        };
+        void options.cloudflareAccess
+          .verify(assertion)
+          .then((ok) => {
+            releasePending();
+            if (socket.destroyed) return;
+            if (!ok) {
+              reject(401, "Unauthorized");
+              return;
+            }
+            attachBrowserSocket();
+          })
+          .catch(() => {
+            releasePending();
+            reject(401, "Unauthorized");
+          });
+        return;
+      }
+    }
+    reject(401, "Unauthorized");
+  });
+
+  const closeOpenBrowserSockets = () => {
+    for (const sock of [...pendingUpgradeSockets]) sock.destroy();
+    pendingUpgradeSockets.clear();
+    for (const ws of [...openBrowserSockets]) ws.close(1001);
+    openBrowserSockets.clear();
+  };
+
+  const originalClose = server.close.bind(server);
+  server.close = ((callback?: (err?: Error) => void) => {
+    closeOpenBrowserSockets();
+    return originalClose(callback);
+  }) as typeof server.close;
+
   server.once("close", () => {
+    closeOpenBrowserSockets();
     sessionInbox.closeAll();
     unsubscribeQuota?.();
     unsubscribePlugins?.();

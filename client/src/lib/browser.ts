@@ -180,6 +180,97 @@ export function manageBrowserTab(
   return postBrowserJson<BrowserStatusSnapshot>("/browser/tabs", token, action);
 }
 
+export interface BrowserSocketConnection {
+  sendInput(input: BrowserInputEvent): boolean;
+  sendViewport(viewport: BrowserViewport): boolean;
+  close(): void;
+}
+
+function encodeBase64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function buildBrowserWsProtocols(token: string): string[] {
+  const trimmed = token.trim();
+  return trimmed ? ["pi-sync-v1", `pi-sync-token.${encodeBase64Url(trimmed)}`] : ["pi-sync-v1"];
+}
+
+export function buildBrowserWsUrl(
+  loc: { protocol: string; host: string } = window.location
+): string {
+  const wsProto = loc.protocol === "https:" ? "wss:" : "ws:";
+  return `${wsProto}//${loc.host}/browser/ws`;
+}
+
+export function connectBrowserSocket(
+  token: string,
+  handlers: {
+    onStatus: (status: BrowserStatusSnapshot) => void;
+    onFrameBlob: (blob: Blob) => void;
+    onDisconnect: (reason: string) => void;
+  }
+): BrowserSocketConnection {
+  let closedByCaller = false;
+  const ws = new WebSocket(buildBrowserWsUrl(), buildBrowserWsProtocols(token));
+  ws.binaryType = "blob";
+
+  ws.onmessage = (event) => {
+    if (closedByCaller) return;
+    if (event.data instanceof Blob) {
+      handlers.onFrameBlob(event.data);
+      return;
+    }
+    if (typeof event.data === "string") {
+      try {
+        const parsed = JSON.parse(event.data) as { type?: string; status?: BrowserStatusSnapshot };
+        if (parsed.type === "status" && parsed.status) {
+          handlers.onStatus(parsed.status);
+        }
+      } catch {
+        // Ignore malformed control frame.
+      }
+    }
+  };
+
+  ws.onerror = () => {
+    if (!closedByCaller) handlers.onDisconnect("Error de conexión con el navegador");
+  };
+
+  ws.onclose = () => {
+    if (!closedByCaller) handlers.onDisconnect("Conexión cerrada");
+  };
+
+  const sendJson = (payload: Record<string, unknown>): boolean => {
+    if (closedByCaller || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return {
+    sendInput(input: BrowserInputEvent): boolean {
+      return sendJson({ type: "input", input });
+    },
+    sendViewport(viewport: BrowserViewport): boolean {
+      return sendJson({ type: "viewport", width: viewport.width, height: viewport.height });
+    },
+    close(): void {
+      closedByCaller = true;
+      try {
+        ws.close();
+      } catch {
+        // Best-effort close.
+      }
+    }
+  };
+}
+
 export function connectBrowserStream(
   token: string,
   handlers: {

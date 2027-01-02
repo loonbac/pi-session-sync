@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  connectBrowserSocket,
   connectBrowserStream,
+  fetchBrowserStatus,
   manageBrowserTab,
   mapClientPointToViewport,
   navigateBrowser,
   sendBrowserInput,
-  type BrowserFramePayload,
+  type BrowserInputEvent,
+  type BrowserSocketConnection,
   type BrowserStatusSnapshot
 } from "../lib/browser";
 
@@ -33,38 +36,202 @@ function statusMeta(status: BrowserStatusSnapshot | null): { label: string; dotC
 
 export default function BrowserPanel({ token, onClose, narrow = false }: BrowserPanelProps) {
   const [status, setStatus] = useState<BrowserStatusSnapshot | null>(null);
-  const [frame, setFrame] = useState<BrowserFramePayload | null>(null);
+  const [hasFrame, setHasFrame] = useState(false);
   const [urlInput, setUrlInput] = useState("");
-  const [urlEditing, setUrlEditing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [reconnectSeq, setReconnectSeq] = useState(0);
 
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const lastMoveAt = useRef(0);
+  const socketRef = useRef<BrowserSocketConnection | null>(null);
+  const urlEditingRef = useRef(false);
+  const hasFrameRef = useRef(false);
+
+  // Off-main-thread JPEG decoding queue: keeps only the newest blob while decoding
+  // so fast 30 FPS bursts never backlog behind slow frames.
+  const decodingRef = useRef(false);
+  const latestBlobRef = useRef<Blob | null>(null);
+  const pendingMoveRef = useRef<BrowserInputEvent | null>(null);
+  const pendingWheelRef = useRef<{ x: number; y: number; deltaX: number; deltaY: number } | null>(null);
+  const inputRafRef = useRef<number | null>(null);
+
+  const dispatchInput = useCallback(
+    (input: BrowserInputEvent) => {
+      if (socketRef.current?.sendInput(input)) return;
+      void sendBrowserInput(token, input).catch(() => undefined);
+    },
+    [token]
+  );
+
+  const flushPendingInputs = useCallback(() => {
+    inputRafRef.current = null;
+    const move = pendingMoveRef.current;
+    if (move) {
+      pendingMoveRef.current = null;
+      dispatchInput(move);
+    }
+    const wheel = pendingWheelRef.current;
+    if (wheel) {
+      pendingWheelRef.current = null;
+      dispatchInput({
+        kind: "wheel",
+        x: wheel.x,
+        y: wheel.y,
+        deltaX: wheel.deltaX,
+        deltaY: wheel.deltaY
+      });
+    }
+  }, [dispatchInput]);
+
+  const scheduleInputFlush = useCallback(() => {
+    if (inputRafRef.current === null) {
+      inputRafRef.current = requestAnimationFrame(flushPendingInputs);
+    }
+  }, [flushPendingInputs]);
+
+  const paintBlob = useCallback((blob: Blob) => {
+    latestBlobRef.current = blob;
+    if (decodingRef.current) return;
+    const drain = async () => {
+      decodingRef.current = true;
+      try {
+        while (latestBlobRef.current) {
+          const nextBlob = latestBlobRef.current;
+          latestBlobRef.current = null;
+          const bitmap = await createImageBitmap(nextBlob);
+          const canvas = canvasRef.current;
+          if (canvas) {
+            if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+              canvas.width = bitmap.width;
+              canvas.height = bitmap.height;
+            }
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(bitmap, 0, 0);
+            }
+          }
+          bitmap.close();
+          hasFrameRef.current = true;
+          setHasFrame(true);
+        }
+      } catch {
+        // Ignore transient decode errors on closed/corrupt frames.
+      } finally {
+        decodingRef.current = false;
+      }
+    };
+    void drain();
+  }, []);
 
   useEffect(() => {
+    let cancelled = false;
     setErrorMsg(null);
-    return connectBrowserStream(token, {
-      onStatus: (next) => {
-        setStatus(next);
-        if (next.state.kind === "live" && !urlEditing) {
-          setUrlInput(next.state.url);
+    let conn: BrowserSocketConnection | null = null;
+    let sseCleanup: (() => void) | null = null;
+
+    const startSseFallback = () => {
+      if (cancelled || sseCleanup) return;
+      sseCleanup = connectBrowserStream(token, {
+        onStatus: (next) => {
+          if (cancelled) return;
+          setStatus(next);
+          if (next.state.kind === "live" && !urlEditingRef.current) {
+            setUrlInput(next.state.url);
+          }
+          if (next.state.kind === "error") setErrorMsg(next.state.message);
+          else if (next.state.kind === "live") setErrorMsg(null);
+        },
+        onFrame: (nextFrame) => {
+          if (cancelled) return;
+          const bytes = Uint8Array.from(atob(nextFrame.data), (c) => c.charCodeAt(0));
+          paintBlob(new Blob([bytes], { type: nextFrame.mimeType }));
+        },
+        onError: (msg) => {
+          if (!cancelled) setErrorMsg(msg);
         }
-        if (next.state.kind === "error") {
-          setErrorMsg(next.state.message);
-        } else {
-          setErrorMsg(null);
+      });
+    };
+
+    void fetchBrowserStatus(token)
+      .then((initial) => {
+        if (cancelled) return;
+        setStatus(initial);
+        if (initial.state.kind === "disabled") return;
+        if (initial.state.kind === "live" && !urlEditingRef.current) {
+          setUrlInput(initial.state.url);
         }
-      },
-      onFrame: (nextFrame) => {
-        setFrame(nextFrame);
-      },
-      onError: (msg) => {
-        setErrorMsg(msg);
+        conn = connectBrowserSocket(token, {
+          onStatus: (next) => {
+            if (cancelled) return;
+            setStatus(next);
+            if (next.state.kind === "live" && !urlEditingRef.current) {
+              setUrlInput(next.state.url);
+            }
+            if (next.state.kind === "error") {
+              setErrorMsg(next.state.message);
+            } else if (next.state.kind === "live") {
+              setErrorMsg(null);
+            }
+          },
+          onFrameBlob: (blob) => {
+            if (!cancelled) paintBlob(blob);
+          },
+          onDisconnect: (reason) => {
+            if (cancelled) return;
+            socketRef.current = null;
+            if (!hasFrameRef.current) {
+              startSseFallback();
+            } else {
+              setErrorMsg(reason);
+            }
+          }
+        });
+        socketRef.current = conn;
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setErrorMsg(error instanceof Error ? error.message : "Navegador no disponible");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      conn?.close();
+      sseCleanup?.();
+      socketRef.current = null;
+      if (inputRafRef.current !== null) {
+        cancelAnimationFrame(inputRafRef.current);
+        inputRafRef.current = null;
       }
+    };
+  }, [token, reconnectSeq, paintBlob]);
+
+  // Match remote viewport 1:1 to the rendered stage size (debounced).
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastW = 0;
+    let lastH = 0;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const width = Math.round(Math.min(1920, Math.max(360, rect.width - 16)));
+      const height = Math.round(Math.min(1200, Math.max(360, rect.height - 16)));
+      if (Math.abs(width - lastW) < 24 && Math.abs(height - lastH) < 24) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        lastW = width;
+        lastH = height;
+        socketRef.current?.sendViewport({ width, height });
+      }, 220);
     });
-  }, [token, reconnectSeq, urlEditing]);
+    observer.observe(stage);
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   const viewport = status?.viewport ?? { width: 1280, height: 800 };
   const liveState = status?.state.kind === "live" ? status.state : null;
@@ -89,14 +256,14 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
 
   const handleUrlSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    setUrlEditing(false);
+    urlEditingRef.current = false;
     if (!urlInput.trim()) return;
     void runNav({ kind: "goto", url: urlInput.trim() });
     stageRef.current?.focus();
   };
 
   const toRemotePoint = (clientX: number, clientY: number) => {
-    const el = imgRef.current;
+    const el = canvasRef.current;
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     return mapClientPointToViewport(clientX, clientY, rect, viewport);
@@ -104,40 +271,41 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
 
   const handleMouseEvent = (
     eventType: "mousePressed" | "mouseReleased" | "mouseMoved",
-    event: React.MouseEvent<HTMLImageElement>
+    event: React.MouseEvent<HTMLCanvasElement>
   ) => {
-    if (eventType === "mouseMoved") {
-      const now = Date.now();
-      if (now - lastMoveAt.current < 50) return;
-      lastMoveAt.current = now;
-    } else {
-      event.preventDefault();
-      stageRef.current?.focus();
-    }
     const point = toRemotePoint(event.clientX, event.clientY);
     if (!point) return;
     const button: "left" | "middle" | "right" =
       event.button === 2 ? "right" : event.button === 1 ? "middle" : "left";
-    void sendBrowserInput(token, {
+    const payload: BrowserInputEvent = {
       kind: "mouse",
       eventType,
       x: point.x,
       y: point.y,
       button,
       clickCount: eventType === "mouseMoved" ? 0 : 1
-    }).catch(() => undefined);
+    };
+    if (eventType === "mouseMoved") {
+      pendingMoveRef.current = payload;
+      scheduleInputFlush();
+      return;
+    }
+    event.preventDefault();
+    stageRef.current?.focus();
+    dispatchInput(payload);
   };
 
-  const handleWheel = (event: React.WheelEvent<HTMLImageElement>) => {
+  const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
     const point = toRemotePoint(event.clientX, event.clientY);
     if (!point) return;
-    void sendBrowserInput(token, {
-      kind: "wheel",
+    const prev = pendingWheelRef.current;
+    pendingWheelRef.current = {
       x: point.x,
       y: point.y,
-      deltaX: event.deltaX,
-      deltaY: event.deltaY
-    }).catch(() => undefined);
+      deltaX: (prev?.deltaX ?? 0) + event.deltaX,
+      deltaY: (prev?.deltaY ?? 0) + event.deltaY
+    };
+    scheduleInputFlush();
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -151,30 +319,39 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
       (event.metaKey ? 4 : 0) |
       (event.shiftKey ? 8 : 0);
     const text = event.key.length === 1 ? event.key : undefined;
-    void sendBrowserInput(token, {
+    dispatchInput({
       kind: "key",
       eventType: "keyDown",
       key: event.key,
       code: event.code,
       ...(text ? { text } : {}),
       modifiers
-    }).catch(() => undefined);
+    });
   };
 
   const handleKeyUp = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    void sendBrowserInput(token, {
+    dispatchInput({
       kind: "key",
       eventType: "keyUp",
       key: event.key,
       code: event.code
-    }).catch(() => undefined);
+    });
   };
 
   const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const text = event.clipboardData.getData("text/plain");
     if (!text) return;
     event.preventDefault();
-    void sendBrowserInput(token, { kind: "text", text }).catch(() => undefined);
+    const CHUNK = 4096;
+    for (let i = 0; i < text.length; ) {
+      let end = Math.min(text.length, i + CHUNK);
+      if (end < text.length) {
+        const code = text.charCodeAt(end - 1);
+        if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+      }
+      dispatchInput({ kind: "text", text: text.slice(i, end) });
+      i = end;
+    }
   };
 
   const handleTabAction = (action: Parameters<typeof manageBrowserTab>[1]) => {
@@ -287,8 +464,12 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
           <input
             type="text"
             value={urlInput}
-            onFocus={() => setUrlEditing(true)}
-            onBlur={() => setUrlEditing(false)}
+            onFocus={() => {
+              urlEditingRef.current = true;
+            }}
+            onBlur={() => {
+              urlEditingRef.current = false;
+            }}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder="https://example.com"
             aria-label="Dirección URL"
@@ -303,7 +484,7 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
         </form>
       </div>
 
-      {/* Live viewport stage */}
+      {/* Live canvas viewport stage */}
       <div
         ref={stageRef}
         tabIndex={0}
@@ -312,20 +493,18 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
         onPaste={handlePaste}
         className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-zinc-950/90 p-2 outline-none focus:ring-1 focus:ring-accent/40"
       >
-        {frame ? (
-          <img
-            ref={imgRef}
-            src={`data:${frame.mimeType};base64,${frame.data}`}
-            alt={liveState?.title || "Vista del navegador en vivo"}
-            draggable={false}
-            onMouseDown={(e) => handleMouseEvent("mousePressed", e)}
-            onMouseUp={(e) => handleMouseEvent("mouseReleased", e)}
-            onMouseMove={(e) => handleMouseEvent("mouseMoved", e)}
-            onWheel={handleWheel}
-            onContextMenu={(e) => e.preventDefault()}
-            className="max-h-full max-w-full cursor-pointer select-none rounded-md bg-white shadow-lg"
-          />
-        ) : (
+        <canvas
+          ref={canvasRef}
+          onMouseDown={(e) => handleMouseEvent("mousePressed", e)}
+          onMouseUp={(e) => handleMouseEvent("mouseReleased", e)}
+          onMouseMove={(e) => handleMouseEvent("mouseMoved", e)}
+          onWheel={handleWheel}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`max-h-full max-w-full cursor-pointer select-none rounded-md bg-white shadow-lg ${
+            hasFrame ? "block" : "hidden"
+          }`}
+        />
+        {!hasFrame && (
           <div className="flex max-w-sm flex-col items-center gap-2 text-center text-xs text-zinc-400">
             <p>
               {status?.state.kind === "disabled"
@@ -343,9 +522,16 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
             )}
           </div>
         )}
-        {errorMsg && frame && (
-          <div className="pointer-events-none absolute bottom-3 left-3 right-3 rounded-md bg-rose-950/90 px-3 py-1.5 text-xs text-rose-100">
-            {errorMsg}
+        {errorMsg && hasFrame && (
+          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 rounded-md bg-rose-950/95 px-3 py-1.5 text-xs text-rose-100">
+            <span className="truncate">{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setReconnectSeq((n) => n + 1)}
+              className="shrink-0 rounded border border-rose-700 px-2 py-0.5 text-xs text-rose-100 hover:bg-rose-900"
+            >
+              Reconectar
+            </button>
           </div>
         )}
       </div>
