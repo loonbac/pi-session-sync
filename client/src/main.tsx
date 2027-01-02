@@ -1934,6 +1934,38 @@ function App() {
                 <span>Archivos</span>
               </button>
             )}
+            {selected && (
+              <button
+                type="button"
+                onClick={() => setBrowserOpen((open) => !open)}
+                aria-label={browserOpen ? "Ocultar navegador en vivo" : "Abrir navegador en vivo"}
+                aria-pressed={browserOpen}
+                title={browserOpen ? "Ocultar navegador en vivo" : "Abrir navegador en vivo"}
+                className={`btn-spring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-[13px] font-medium ${
+                  browserOpen
+                    ? "border-accent/50 bg-hover text-ink"
+                    : "border-line bg-surface text-ink-2 hover:bg-hover hover:text-ink"
+                }`}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <path d="M12 3a14 14 0 0 1 0 18" />
+                  <path d="M12 3a14 14 0 0 0 0 18" />
+                </svg>
+                <span>Navegador</span>
+              </button>
+            )}
           </header>
           {(() => {
             switch (mainView.kind) {
