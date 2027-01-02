@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSessionRegistry } from "../src/sync/registry.js";
 import { createSyncServer } from "../src/sync/server.js";
 import type { SessionManager } from "../src/sync/session-manager.js";
-import { readHeadEntries, readThreadEntries } from "../src/shared/thread.js";
+import { readHeadEntries, readLatestThinkingLevel, readThreadEntries, readTodoState } from "../src/shared/thread.js";
 
 const TOKEN = "device-token-for-tests";
 const SESSION_ID = "thread-session-1";
@@ -398,6 +398,104 @@ test("readHeadEntries finds the first user message without reading the whole tra
     assert.equal(head[0]?.role, "user", "la cabeza contiene el primer mensaje de usuario");
     assert.match(head[0]?.text ?? "", /primer mensaje del usuario/);
     assert.ok(head.every((e) => e.text.length < 5000), "el chunk cortado no arrastra el mensaje gigante completo");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("incremental transcript cache updates entries, tool results, todos, thinking level, partial lines, and overwrites", () => {
+  const dir = mkdtempSync(join(tmpdir(), "thread-inc-"));
+  try {
+    const sid = "sess-incremental-1";
+    const projDir = join(dir, "proj");
+    mkdirSync(projDir, { recursive: true });
+    const file = join(projDir, `2026-10-16T16-05-00-000Z_${sid}.jsonl`);
+
+    const initial = [
+      { type: "session", id: sid, timestamp: "2026-10-16T16:00:00.000Z", cwd: "/tmp/proj" },
+      { type: "thinking_level_change", thinkingLevel: "low" },
+      {
+        type: "message",
+        id: "m1",
+        timestamp: "2026-10-16T16:00:01.000Z",
+        message: { role: "user", content: [{ type: "text", text: "hola" }] }
+      },
+      {
+        type: "message",
+        id: "m2",
+        timestamp: "2026-10-16T16:00:02.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "call-1", name: "bash", arguments: { command: "pwd" } }]
+        }
+      }
+    ];
+    writeFileSync(file, initial.map((l) => JSON.stringify(l)).join("\n") + "\n");
+
+    const first = readThreadEntries(dir, sid)!;
+    assert.equal(first.length, 2);
+    assert.equal(first[1]?.tools?.[0]?.output, undefined);
+    assert.equal(readLatestThinkingLevel(dir, sid), "low");
+    assert.deepEqual(readTodoState(dir, sid), []);
+
+    // Append toolResult + todo + thinking_level_change + partial mid-write line
+    const appended = [
+      {
+        type: "message",
+        id: "m3",
+        timestamp: "2026-10-16T16:00:03.000Z",
+        message: { role: "toolResult", toolCallId: "call-1", content: [{ type: "text", text: "/tmp/proj" }] }
+      },
+      {
+        type: "message",
+        id: "m4",
+        timestamp: "2026-10-16T16:00:04.000Z",
+        message: {
+          role: "toolResult",
+          toolName: "todo",
+          details: { gentleTodo: { tasks: [{ id: 1, title: "Fix cache", status: "done" }] } }
+        }
+      },
+      { type: "thinking_level_change", thinkingLevel: "high" }
+    ];
+    const finalLine = JSON.stringify({
+      type: "message",
+      id: "m5",
+      timestamp: "2026-10-16T16:00:05.000Z",
+      message: { role: "assistant", content: [{ type: "text", text: "listo" }] }
+    });
+    const splitAt = Math.floor(finalLine.length / 2);
+    appendFileSync(file, appended.map((l) => JSON.stringify(l)).join("\n") + "\n" + finalLine.slice(0, splitAt));
+
+    const second = readThreadEntries(dir, sid)!;
+    assert.equal(second.length, 2);
+    assert.equal(second[1]?.tools?.[0]?.output, "/tmp/proj");
+    assert.equal(readLatestThinkingLevel(dir, sid), "high");
+    assert.deepEqual(readTodoState(dir, sid), [{ id: 1, title: "Fix cache", status: "done" }]);
+
+    // Complete the partial line on next append
+    appendFileSync(file, finalLine.slice(splitAt) + "\n");
+    const third = readThreadEntries(dir, sid)!;
+    assert.equal(third.length, 3);
+    assert.equal(third[2]?.text, "listo");
+
+    // In-place overwrite with larger content must invalidate via tail signature
+    const overwritten = [
+      { type: "session", id: sid, timestamp: "2026-10-16T16:10:00.000Z", cwd: "/tmp/proj" },
+      { type: "thinking_level_change", thinkingLevel: "medium" },
+      {
+        type: "message",
+        id: "new-1",
+        timestamp: "2026-10-16T16:10:01.000Z",
+        message: { role: "user", content: [{ type: "text", text: "reemplazado " + "z".repeat(2000) }] }
+      }
+    ];
+    writeFileSync(file, overwritten.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const fourth = readThreadEntries(dir, sid)!;
+    assert.equal(fourth.length, 1);
+    assert.match(fourth[0]?.text ?? "", /^reemplazado z+/);
+    assert.equal(readLatestThinkingLevel(dir, sid), "medium");
+    assert.deepEqual(readTodoState(dir, sid), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
