@@ -103,6 +103,7 @@ test("TokenUsagePanel: consume ./token-usage autenticado y pinta el heatmap bajo
   assert.doesNotMatch(panel, /overflow-x-auto/, "la rejilla se adapta al ancho: sin scroll horizontal");
   assert.match(panel, /minmax\(0, 1fr\)/, "columnas fluidas que encogen al ancho disponible");
   assert.match(panel, /aspect-square/, "celdas cuadradas al ancho de su columna");
+  assert.match(panel, /view === "month"[\s\S]*maxWidth|maxWidth:[\s\S]*view === "month"/, "la vista mensual acota el ancho de las 4-6 columnas para no inflar las celdas");
   assert.match(panel, /startCollapsed/, "el panel puede arrancar colapsado");
   assert.match(panel, /aria-expanded=\{open\}/, "el colapso manual es accesible");
 
