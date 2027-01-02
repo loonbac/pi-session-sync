@@ -29,6 +29,10 @@ test("SettingsMenu: botón de engranaje junto al tema y modal flotante con la se
   assert.match(menu, /role="dialog"/, "el modal es un dialog accesible");
   assert.match(menu, /aria-modal="true"/, "el modal es modal");
   assert.match(menu, /<h3[^>]*>Fondos<\/h3>/, "el modal tiene la sección Fondos");
+  assert.match(menu, /aria-label="Secciones de configuración"/, "la navegación lateral de secciones está etiquetada");
+  assert.match(menu, /aria-current="page"[\s\S]{0,600}Fondos/, "en la navegación, Fondos es la sección actual");
+  assert.match(menu, /sm:flex-row/, "en escritorio el modal es de dos columnas (secciones | contenido)");
+  assert.match(menu, /sm:w-44 sm:border-r/, "la columna de secciones lleva su separador");
   assert.match(menu, /WALLPAPERS\.map/, "la galería sale del catálogo, no de una lista a mano");
   assert.match(menu, /onSelectWallpaper\(wallpaper\.id\)/, "tocar un fondo lo aplica al instante");
   assert.match(menu, /aria-pressed=\{selected\}/, "el fondo actual se anuncia como pulsado");
