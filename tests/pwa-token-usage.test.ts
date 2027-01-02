@@ -125,4 +125,5 @@ test("server.ts: GET /token-usage sirve el agregado del daemon", () => {
   const server = readFileSync(join(rootDir, "src", "sync", "server.ts"), "utf8");
   assert.match(server, /path === ["']\/token-usage["']/, "ruta del agregado");
   assert.match(server, /createTokenUsageAggregator/, "agregador construido desde sessionsDir");
+  assert.match(server, /path === "\/quota" \|\| path === "\/token-usage"/, "la ruta está en la allowlist isApiRoute y el handler autorizado la alcanza");
 });
