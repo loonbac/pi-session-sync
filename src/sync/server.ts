@@ -3176,6 +3176,21 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       socket.destroy();
       return;
     }
+    const offeredProtocols = (req.headers["sec-websocket-protocol"] ?? "")
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    const negotiatedProtocol = offeredProtocols.includes("pi-sync-v1") ? "pi-sync-v1" : undefined;
+    const protocolTokenEntry = offeredProtocols.find((entry) => entry.startsWith("pi-sync-token."));
+    let protocolToken = "";
+    if (protocolTokenEntry) {
+      try {
+        protocolToken = Buffer.from(protocolTokenEntry.slice("pi-sync-token.".length), "base64url").toString("utf8");
+      } catch {
+        protocolToken = "";
+      }
+    }
+
     const attachBrowserSocket = () => {
       if (socket.destroyed) return;
       const bridge = options.browserBridge;
@@ -3183,7 +3198,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         reject(503, "Service Unavailable");
         return;
       }
-      const ws = acceptWebSocketUpgrade(req, socket, head);
+      const ws = acceptWebSocketUpgrade(req, socket, head, negotiatedProtocol);
       if (!ws) {
         reject(400, "Bad Request");
         return;
@@ -3274,8 +3289,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     const bearer = req.headers.authorization?.startsWith("Bearer ")
       ? req.headers.authorization.slice("Bearer ".length)
       : "";
-    const queryToken = parsedUrl.searchParams.get("token") ?? "";
-    if (safeEqual(bearer, token) || safeEqual(queryToken, token)) {
+    if (safeEqual(bearer, token) || safeEqual(protocolToken, token)) {
       attachBrowserSocket();
       return;
     }

@@ -274,19 +274,27 @@ describe("sync server /browser/* routes", () => {
       controller.abort();
       await reader.cancel().catch(() => undefined);
 
-      // WebSocket /browser/ws: rejects unauthenticated, streams binary JPEG frames, and accepts input
-      await new Promise<void>((resolve, reject) => {
-        const badWs = new WebSocket(`ws://127.0.0.1:${port}/browser/ws`);
-        badWs.onerror = () => resolve();
-        badWs.onopen = () => {
-          badWs.close();
-          reject(new Error("expected unauthenticated WS to fail"));
-        };
-      });
+      // WebSocket /browser/ws: rejects unauthenticated and query tokens, authenticates via subprotocol
+      for (const badUrl of [
+        `ws://127.0.0.1:${port}/browser/ws`,
+        `ws://127.0.0.1:${port}/browser/ws?token=test-token`
+      ]) {
+        await new Promise<void>((resolve, reject) => {
+          const badWs = new WebSocket(badUrl);
+          badWs.onerror = () => resolve();
+          badWs.onopen = () => {
+            badWs.close();
+            reject(new Error(`expected ${badUrl} to fail`));
+          };
+        });
+      }
 
       const receivedBinary: Buffer[] = [];
       const receivedText: string[] = [];
-      const goodWs = new WebSocket(`ws://127.0.0.1:${port}/browser/ws?token=test-token`);
+      const goodWs = new WebSocket(`ws://127.0.0.1:${port}/browser/ws`, [
+        "pi-sync-v1",
+        `pi-sync-token.${Buffer.from("test-token", "utf8").toString("base64url")}`
+      ]);
       goodWs.binaryType = "arraybuffer";
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("WS test timeout")), 5000);

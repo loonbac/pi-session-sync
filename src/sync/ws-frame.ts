@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_CLIENT_PAYLOAD_BYTES = 64 * 1024;
+const MAX_CLIENT_FRAGMENTS = 64;
 
 export interface ServerWebSocket {
   readonly closed: boolean;
@@ -43,23 +44,28 @@ export function encodeServerFrame(opcode: number, payload: Buffer): Buffer {
 export function acceptWebSocketUpgrade(
   req: IncomingMessage,
   socket: Duplex,
-  head: Buffer = Buffer.alloc(0)
+  head: Buffer = Buffer.alloc(0),
+  protocol?: string
 ): ServerWebSocket | null {
   const key = req.headers["sec-websocket-key"];
   if (typeof key !== "string" || !key.trim()) {
     return null;
   }
   const accept = computeWebSocketAccept(key.trim());
+  const protocolHeader = protocol ? `Sec-WebSocket-Protocol: ${protocol}\r\n` : "";
   socket.write(
     "HTTP/1.1 101 Switching Protocols\r\n" +
       "Upgrade: websocket\r\n" +
       "Connection: Upgrade\r\n" +
-      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+      `Sec-WebSocket-Accept: ${accept}\r\n` +
+      protocolHeader +
+      "\r\n"
   );
 
   let isClosed = false;
   let rxBuffer: Buffer = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
   let fragmentedChunks: Buffer[] | null = null;
+  let fragmentedBytes = 0;
   let fragmentedOpcode = 0;
 
   const textListeners: Array<(text: string) => void> = [];
@@ -174,11 +180,12 @@ export function acceptWebSocketUpgrade(
         } else {
           fragmentedOpcode = opcode;
           fragmentedChunks = [payload];
+          fragmentedBytes = payload.length;
         }
       } else if (opcode === 0x0 && fragmentedChunks) {
         fragmentedChunks.push(payload);
-        const total = fragmentedChunks.reduce((acc, c) => acc + c.length, 0);
-        if (total > MAX_CLIENT_PAYLOAD_BYTES) {
+        fragmentedBytes += payload.length;
+        if (fragmentedChunks.length > MAX_CLIENT_FRAGMENTS || fragmentedBytes > MAX_CLIENT_PAYLOAD_BYTES) {
           sendCloseFrame(1009);
           return;
         }
@@ -186,6 +193,7 @@ export function acceptWebSocketUpgrade(
           const full = Buffer.concat(fragmentedChunks);
           const op = fragmentedOpcode;
           fragmentedChunks = null;
+          fragmentedBytes = 0;
           fragmentedOpcode = 0;
           if (op === 0x1) {
             const text = full.toString("utf8");

@@ -186,14 +186,23 @@ export interface BrowserSocketConnection {
   close(): void;
 }
 
+function encodeBase64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function buildBrowserWsProtocols(token: string): string[] {
+  const trimmed = token.trim();
+  return trimmed ? ["pi-sync-v1", `pi-sync-token.${encodeBase64Url(trimmed)}`] : ["pi-sync-v1"];
+}
+
 export function buildBrowserWsUrl(
-  token: string,
   loc: { protocol: string; host: string } = window.location
 ): string {
   const wsProto = loc.protocol === "https:" ? "wss:" : "ws:";
-  const base = `${wsProto}//${loc.host}/browser/ws`;
-  const trimmed = token.trim();
-  return trimmed ? `${base}?token=${encodeURIComponent(trimmed)}` : base;
+  return `${wsProto}//${loc.host}/browser/ws`;
 }
 
 export function connectBrowserSocket(
@@ -205,7 +214,7 @@ export function connectBrowserSocket(
   }
 ): BrowserSocketConnection {
   let closedByCaller = false;
-  const ws = new WebSocket(buildBrowserWsUrl(token));
+  const ws = new WebSocket(buildBrowserWsUrl(), buildBrowserWsProtocols(token));
   ws.binaryType = "blob";
 
   ws.onmessage = (event) => {
