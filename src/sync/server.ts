@@ -44,6 +44,7 @@ import type { CloudflareAccessVerifier } from "./cloudflare-access.js";
 import type { QuotaTracker } from "./quota-tracker.js";
 import type { PluginUpdater } from "./plugin-updater.js";
 import type { PendingMessageStore } from "./pending-messages.js";
+import { createTokenUsageAggregator, type TokenUsageAggregator } from "./token-usage.js";
 import {
   createClientErrorLog,
   formatClientErrorLogLine,
@@ -808,6 +809,9 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     options.presenceDir ?? (process.env.PI_SYNC_PRESENCE_DIR?.trim() || defaultPresenceDir);
   const effectiveSessionsDir =
     options.sessionsDir ?? (process.env.PI_SYNC_SESSIONS_DIR?.trim() || defaultSessionsDir);
+  const tokenUsage: TokenUsageAggregator | null = effectiveSessionsDir
+    ? createTokenUsageAggregator({ sessionsDir: effectiveSessionsDir })
+    : null;
   const fsRoot = options.fsRoot ?? homedir();
   const daemonHost = options.daemonHost?.trim() || resolveSyncConfig().hostLabel;
   let scheduleBroadcastRef: (() => void) | null = null;
@@ -1171,6 +1175,25 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
 
     if (path === "/quota") {
       sendJson(req, res, 200, quotaBody(), { "cache-control": "no-cache" });
+      return;
+    }
+
+    if (path === "/token-usage") {
+      if (req.method !== "GET") { res.writeHead(405).end("Method Not Allowed"); return; }
+      if (!tokenUsage) {
+        sendJson(req, res, 503, JSON.stringify({ error: "token_usage_unavailable" }));
+        return;
+      }
+      void tokenUsage.report().then(
+        (report) => {
+          if (res.writableEnded || res.destroyed) return;
+          sendJson(req, res, 200, JSON.stringify(report), { "cache-control": "no-cache" });
+        },
+        () => {
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "token_usage_failed" }));
+        }
+      );
       return;
     }
 
@@ -3016,7 +3039,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
       path.startsWith("/browser/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path.startsWith("/engram/"))) ||
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/token-usage" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path.startsWith("/engram/"))) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start" || path === "/home-agent/mode" || path === "/client-errors"));
 
     if (isApiRoute) {
