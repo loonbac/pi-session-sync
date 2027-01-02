@@ -811,8 +811,16 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const effectiveSessionsDir =
     options.sessionsDir ?? (process.env.PI_SYNC_SESSIONS_DIR?.trim() || defaultSessionsDir);
   const tokenUsage: TokenUsageAggregator | null = effectiveSessionsDir
-    ? createTokenUsageAggregator({ sessionsDir: effectiveSessionsDir })
+    ? createTokenUsageAggregator({
+        sessionsDir: effectiveSessionsDir,
+        cachePath: join(homedir(), ".config", "pi-sync", "token-usage-cache.json"),
+        ttlMs: 60_000
+      })
     : null;
+  if (tokenUsage) {
+    // Precarga incremental en segundo plano al arrancar para evitar bloqueos en el primer GET.
+    void tokenUsage.report().catch(() => undefined);
+  }
   const fsRoot = options.fsRoot ?? homedir();
   const daemonHost = options.daemonHost?.trim() || resolveSyncConfig().hostLabel;
   let scheduleBroadcastRef: (() => void) | null = null;
@@ -1185,7 +1193,10 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         sendJson(req, res, 503, JSON.stringify({ error: "token_usage_unavailable" }));
         return;
       }
-      void tokenUsage.report().then(
+      const force =
+        req.headers["x-token-usage-refresh"] === "1" ||
+        new URL(req.url ?? "/token-usage", "http://127.0.0.1").searchParams.get("force") === "1";
+      void tokenUsage.report({ force }).then(
         (report) => {
           if (res.writableEnded || res.destroyed) return;
           sendJson(req, res, 200, JSON.stringify(report), { "cache-control": "no-cache" });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -88,4 +88,45 @@ test("aggregator: directorio inexistente responde vacío, sin lanzar", async () 
   const report = await aggregator.report();
   assert.deepEqual(report.days, []);
   assert.equal(report.allTime, 0);
+});
+
+test("aggregator: persiste caché en disco, lee solo bytes nuevos por offset y respeta TTL/force", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-sync-token-usage-cache-"));
+  const sessionsDir = join(root, "agent", "sessions");
+  const projectDir = join(sessionsDir, "proj");
+  const cachePath = join(root, "cache", "token-usage-cache.json");
+  mkdirSync(projectDir, { recursive: true });
+  const file = join(projectDir, "2026-11-20T10-00-00-000Z_aaa.jsonl");
+  writeFileSync(file, assistantLine("2026-11-20T08:00:00.000Z", { totalTokens: 100 }));
+
+  let nowMs = Date.parse("2026-11-20T12:00:00.000Z");
+  const firstAgg = createTokenUsageAggregator({
+    sessionsDir,
+    cachePath,
+    ttlMs: 60_000,
+    now: () => new Date(nowMs)
+  });
+  const r1 = await firstAgg.report();
+  assert.equal(r1.today, 100);
+  assert.equal(existsSync(cachePath), true, "el índice persistente se escribe en disco");
+
+  // Append de nueva línea: dentro del TTL devuelve el caché en memoria; con force:true lee el incremento.
+  appendFileSync(file, "\n" + assistantLine("2026-11-20T09:00:00.000Z", { totalTokens: 55 }) + "\n");
+  nowMs += 5_000;
+  const cachedWithinTtl = await firstAgg.report();
+  assert.equal(cachedWithinTtl.today, 100, "dentro del TTL no re-escanea");
+
+  const forced = await firstAgg.report({ force: true });
+  assert.equal(forced.today, 155, "force:true procesa solo los bytes nuevos sin duplicar la línea previa");
+
+  // Nueva instancia (simula reinicio del daemon): recarga el índice persistido en disco.
+  const restartedAgg = createTokenUsageAggregator({
+    sessionsDir,
+    cachePath,
+    ttlMs: 60_000,
+    now: () => new Date(nowMs)
+  });
+  const r2 = await restartedAgg.report();
+  assert.equal(r2.today, 155);
+  assert.equal(r2.allTime, 155);
 });
