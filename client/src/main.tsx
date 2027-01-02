@@ -30,6 +30,7 @@ import {
 import { APP_VERSION } from "./version";
 const WorkspaceGitDrawer = lazy(() => import("./components/WorkspaceGitDrawer"));
 const WorkspaceFilesDrawer = lazy(() => import("./components/WorkspaceFilesDrawer"));
+const BrowserPanel = lazy(() => import("./components/BrowserPanel"));
 import WorkspacesSection from "./components/WorkspacesSection";
 import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
 import PluginUpdateBanner, {
@@ -598,6 +599,7 @@ function App() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [gitWorkspace, setGitWorkspace] = useState<Workspace | null>(null);
   const [filesWorkspace, setFilesWorkspace] = useState<Workspace | null>(null);
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
     updatedAt: 0,
@@ -1555,6 +1557,8 @@ function App() {
           openSessionIds={openSessionIds}
           onOpenGit={selectedWorkspace ? () => setGitWorkspace(selectedWorkspace) : undefined}
           onOpenFiles={selectedWorkspace ? () => setFilesWorkspace(selectedWorkspace) : undefined}
+          browserOpen={browserOpen}
+          onToggleBrowser={() => setBrowserOpen((open) => !open)}
           onResumeSession={
             selectedWorkspace
               ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
@@ -1578,6 +1582,11 @@ function App() {
               token={token}
               onClose={() => setFilesWorkspace(null)}
             />
+          </Suspense>
+        )}
+        {browserOpen && (
+          <Suspense fallback={null}>
+            <BrowserPanel token={token} narrow onClose={() => setBrowserOpen(false)} />
           </Suspense>
         )}
       </main>
@@ -1941,37 +1950,48 @@ function App() {
                 );
               case "session":
                 return selected ? (
-                  <ChatView
-                    key={selected.sessionId}
-                    sessionId={selected.sessionId}
-                    name={sessionLabel(selected)}
-                    activity={selected.activity}
-                    approvals={selected.approvals}
-                    livePartial={selected.livePartial}
-                    token={token}
-                    onBack={() => setSelectedId(null)}
-                    embedded
-                    provider={selected.provider}
-                    model={selected.model}
-                    models={selected.models}
-                    commands={selected.commands}
-                    peerSessions={allSessions
-                      .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
-                      .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
-                    source={selected.source}
-                    reachable={selected.reachable}
-                    isSubagent={Boolean(selected.isSubagent)}
-                    hostBadge={selectedHostBadge}
-                    thinkingLevel={selected.thinkingLevel}
-                    workspaceId={selectedWorkspace?.id}
-                    openSessionIds={openSessionIds}
-                    onResumeSession={
-                      selectedWorkspace
-                        ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
-                        : undefined
-                    }
-                    onClientError={handleClientError}
-                  />
+                  <div className="flex h-full min-w-0 flex-1 overflow-hidden">
+                    <div className="flex h-full min-w-0 flex-1 flex-col">
+                      <ChatView
+                        key={selected.sessionId}
+                        sessionId={selected.sessionId}
+                        name={sessionLabel(selected)}
+                        activity={selected.activity}
+                        approvals={selected.approvals}
+                        livePartial={selected.livePartial}
+                        token={token}
+                        onBack={() => setSelectedId(null)}
+                        embedded
+                        provider={selected.provider}
+                        model={selected.model}
+                        models={selected.models}
+                        commands={selected.commands}
+                        peerSessions={allSessions
+                          .filter((s) => s.sessionId !== selected.sessionId && s.reachable)
+                          .map((s) => ({ sessionId: s.sessionId, name: s.name }))}
+                        source={selected.source}
+                        reachable={selected.reachable}
+                        isSubagent={Boolean(selected.isSubagent)}
+                        hostBadge={selectedHostBadge}
+                        thinkingLevel={selected.thinkingLevel}
+                        workspaceId={selectedWorkspace?.id}
+                        openSessionIds={openSessionIds}
+                        browserOpen={browserOpen}
+                        onToggleBrowser={() => setBrowserOpen((open) => !open)}
+                        onResumeSession={
+                          selectedWorkspace
+                            ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
+                            : undefined
+                        }
+                        onClientError={handleClientError}
+                      />
+                    </div>
+                    {browserOpen && (
+                      <Suspense fallback={null}>
+                        <BrowserPanel token={token} onClose={() => setBrowserOpen(false)} />
+                      </Suspense>
+                    )}
+                  </div>
                 ) : (
                   <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>
                 );

@@ -324,6 +324,8 @@ export default function ChatView({
   openSessionIds = [],
   onOpenGit,
   onOpenFiles,
+  browserOpen = false,
+  onToggleBrowser,
   onResumeSession,
   onClientError
 }: {
@@ -349,6 +351,8 @@ export default function ChatView({
   openSessionIds?: readonly string[];
   onOpenGit?: () => void;
   onOpenFiles?: () => void;
+  browserOpen?: boolean;
+  onToggleBrowser?: () => void;
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
   onClientError?: (input: {
     kind: "network";
@@ -1643,6 +1647,37 @@ export default function ChatView({
             headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>
           )}
         </div>
+        {onToggleBrowser && (
+          <button
+            type="button"
+            onClick={onToggleBrowser}
+            aria-label={browserOpen ? "Ocultar navegador en vivo" : "Abrir navegador en vivo"}
+            aria-pressed={browserOpen}
+            title={browserOpen ? "Ocultar navegador en vivo" : "Abrir navegador en vivo"}
+            className={`btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control ${
+              browserOpen
+                ? "bg-hover text-ink ring-1 ring-line"
+                : "text-ink-2 hover:bg-hover hover:text-ink"
+            }`}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <path d="M12 3a14 14 0 0 1 0 18" />
+              <path d="M12 3a14 14 0 0 0 0 18" />
+            </svg>
+          </button>
+        )}
         {!embedded && onOpenFiles && (
           <button
             type="button"

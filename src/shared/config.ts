@@ -45,6 +45,10 @@ export interface SyncConfig {
   pluginCheckIntervalMs: number;
   /** Auto-answer agent-declared reversible ask_user_* approvals (PI_SYNC_AUTOANSWER_REVERSIBLE=0/false disables). */
   autoAnswerReversible: boolean;
+  /** Optional local CDP URL for the live browser panel (PI_SYNC_BROWSER_URL, e.g. http://127.0.0.1:9222). */
+  browserCdpUrl?: string;
+  /** Optional bearer token for the CDP browser endpoint (PI_SYNC_BROWSER_TOKEN). */
+  browserCdpToken?: string;
 }
 
 const DEFAULT_PORT = 42771;
@@ -171,6 +175,8 @@ export function resolveSyncConfig(env: NodeJS.ProcessEnv = process.env): SyncCon
     workspacesFile: env.PI_SYNC_WORKSPACES_FILE?.trim() || join(stateDir, "workspaces.json"),
     vapidSubject: env.PI_SYNC_VAPID_SUBJECT?.trim() || "https://github.com/loonbac/pi-session-sync",
     pluginCheckIntervalMs: positiveMs(env.PI_SYNC_PLUGIN_CHECK_INTERVAL_MS?.trim(), 1_800_000),
-    autoAnswerReversible: resolveAutoAnswerReversible(env.PI_SYNC_AUTOANSWER_REVERSIBLE)
+    autoAnswerReversible: resolveAutoAnswerReversible(env.PI_SYNC_AUTOANSWER_REVERSIBLE),
+    ...(env.PI_SYNC_BROWSER_URL?.trim() ? { browserCdpUrl: env.PI_SYNC_BROWSER_URL.trim() } : {}),
+    ...(env.PI_SYNC_BROWSER_TOKEN?.trim() ? { browserCdpToken: env.PI_SYNC_BROWSER_TOKEN.trim() } : {})
   };
 }
