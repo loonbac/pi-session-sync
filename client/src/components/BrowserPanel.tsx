@@ -343,8 +343,14 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
     if (!text) return;
     event.preventDefault();
     const CHUNK = 4096;
-    for (let i = 0; i < text.length; i += CHUNK) {
-      dispatchInput({ kind: "text", text: text.slice(i, i + CHUNK) });
+    for (let i = 0; i < text.length; ) {
+      let end = Math.min(text.length, i + CHUNK);
+      if (end < text.length) {
+        const code = text.charCodeAt(end - 1);
+        if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+      }
+      dispatchInput({ kind: "text", text: text.slice(i, end) });
+      i = end;
     }
   };
 
