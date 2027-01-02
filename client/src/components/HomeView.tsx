@@ -356,8 +356,11 @@ export default function HomeView({
         </section>
         <TokenUsagePanel token={token} startCollapsed={queue.length > 0 || feedNotifications.length > 0} />
         {conversations.length > 0 && (
-          <section aria-label="Conversaciones anteriores" className="mt-8 w-full">
-            <h2 className="text-[13px] font-medium text-ink-3">Conversaciones anteriores</h2>
+          <section
+            aria-label="Conversaciones anteriores"
+            className="mt-8 w-full rounded-[12px] border border-line bg-surface/90 p-4 shadow-card backdrop-blur-md sm:p-5"
+          >
+            <h2 className="text-[13px] font-medium text-ink-2">Conversaciones anteriores</h2>
             <ul className="mt-2 flex flex-col">
               {conversations.map((conversation) => (
                 <li

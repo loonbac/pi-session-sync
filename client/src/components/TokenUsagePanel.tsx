@@ -35,6 +35,43 @@ const LEVEL_FILL = [
 
 type UsageView = "year" | "month";
 
+const CLIENT_CACHE_KEY = "pi-sync:token-usage:v1";
+const CLIENT_CACHE_TTL_MS = 60_000;
+
+interface CachedTokenUsage {
+  report: TokenUsageReport;
+  fetchedAt: number;
+}
+
+let memoryCache: CachedTokenUsage | null = null;
+
+function readCachedTokenUsage(): CachedTokenUsage | null {
+  if (memoryCache) return memoryCache;
+  try {
+    const raw = window.localStorage.getItem(CLIENT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { report?: unknown; fetchedAt?: unknown };
+    const report = readTokenUsageReport(parsed.report);
+    if (!report || typeof parsed.fetchedAt !== "number" || !Number.isFinite(parsed.fetchedAt)) {
+      return null;
+    }
+    memoryCache = { report, fetchedAt: parsed.fetchedAt };
+    return memoryCache;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedTokenUsage(report: TokenUsageReport): void {
+  const entry: CachedTokenUsage = { report, fetchedAt: Date.now() };
+  memoryCache = entry;
+  try {
+    window.localStorage.setItem(CLIENT_CACHE_KEY, JSON.stringify(entry));
+  } catch {
+    // Ignorar cuotas o modo privado sin almacenamiento.
+  }
+}
+
 export default function TokenUsagePanel({
   token,
   startCollapsed = false
@@ -43,8 +80,9 @@ export default function TokenUsagePanel({
   /** Con notificaciones pendientes el panel arranca colapsado para no empujar el Inicio fuera de pantalla. */
   startCollapsed?: boolean;
 }) {
-  const [report, setReport] = useState<TokenUsageReport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialCache = useMemo(() => readCachedTokenUsage(), []);
+  const [report, setReport] = useState<TokenUsageReport | null>(() => initialCache?.report ?? null);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [failed, setFailed] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [view, setView] = useState<UsageView>("year");
@@ -68,27 +106,41 @@ export default function TokenUsagePanel({
     }
   }, [report, generated, yearSeeded]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setFailed(false);
-    try {
-      const response = await fetch("./token-usage", {
-        headers: authHeaders(token),
-        cache: "no-store"
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const parsed = readTokenUsageReport(await response.json());
-      if (!parsed) throw new Error("forma inesperada");
-      setReport(parsed);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
+  const load = useCallback(
+    async (force: boolean) => {
+      if (!force) {
+        const cached = readCachedTokenUsage();
+        if (cached && Date.now() - cached.fetchedAt < CLIENT_CACHE_TTL_MS) {
+          setReport(cached.report);
+          setLoading(false);
+          return;
+        }
+      }
+      setLoading(true);
+      setFailed(false);
+      try {
+        const response = await fetch("./token-usage", {
+          headers: force
+            ? { ...authHeaders(token), "x-token-usage-refresh": "1" }
+            : authHeaders(token),
+          cache: "no-store"
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const parsed = readTokenUsageReport(await response.json());
+        if (!parsed) throw new Error("forma inesperada");
+        writeCachedTokenUsage(parsed);
+        setReport(parsed);
+      } catch {
+        setFailed(true);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [token]
+  );
 
   useEffect(() => {
-    void load();
+    void load(refreshTick > 0);
   }, [load, refreshTick]);
 
   const weeks = useMemo(() => {
