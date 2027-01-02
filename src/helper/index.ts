@@ -12,6 +12,7 @@ import { createPluginUpdater, type PluginUpdater } from "../sync/plugin-updater.
 import { createPendingMessageStore } from "../sync/pending-messages.js";
 import { createClientErrorLog, formatClientErrorLogLine } from "../sync/client-errors.js";
 import { createEngramReader, type EngramReader } from "../sync/engram.js";
+import { createBrowserBridge, type BrowserBridge } from "../sync/browser.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
 import { existsSync, statSync } from "node:fs";
@@ -36,6 +37,8 @@ export interface SyncDaemonOptions {
   pluginUpdater?: PluginUpdater;
   /** Optional read-only Engram SQLite reader override (used by tests). */
   engramReader?: EngramReader;
+  /** Optional CDP live browser bridge override (used by tests). */
+  browserBridge?: BrowserBridge;
 }
 
 /**
@@ -117,6 +120,12 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           }
         });
       const engramReader = options.engramReader ?? createEngramReader();
+      const browserBridge =
+        options.browserBridge ??
+        createBrowserBridge({
+          ...(config.browserCdpUrl ? { cdpUrl: config.browserCdpUrl } : {}),
+          ...(config.browserCdpToken ? { token: config.browserCdpToken } : {})
+        });
       const pendingMessages = createPendingMessageStore({
         file: join(config.stateDir, "pending-messages.json")
       });
@@ -133,6 +142,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         quotaTracker,
         pluginUpdater,
         engramReader,
+        browserBridge,
         pendingMessages,
         clientErrorLog,
         homeAgentFile: join(config.stateDir, "home-agent.json"),
@@ -172,6 +182,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
           quotaTracker.dispose();
           pluginUpdater.dispose();
           engramReader.dispose();
+          browserBridge.dispose();
           // S2: al apagarse el daemon se cierran todos los hijos gestionados.
           const childrenStopped = sessionManager.stopAll().catch(() => undefined);
           return Promise.all([

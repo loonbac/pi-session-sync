@@ -22,6 +22,13 @@ import { type SessionRegistry } from "./registry.js";
 import { defaultPresenceDirectory, ControlError, ForwardError, forwardControl, forwardMessage } from "./forward.js";
 import { createSessionInbox, InboxDispatchError } from "./inbox.js";
 import { EngramUnavailableError, type EngramReader } from "./engram.js";
+import {
+  BrowserBridgeError,
+  type BrowserBridge,
+  type BrowserInputEvent,
+  type BrowserNavigateAction,
+  type BrowserTabAction
+} from "./browser.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
 import { inspectWorkspaceGit, WorkspaceGitError } from "./workspace-git.js";
@@ -188,6 +195,8 @@ export interface SyncServerOptions {
   pluginUpdater?: PluginUpdater;
   /** Optional read-only Engram SQLite reader for `/engram/*`. */
   engramReader?: EngramReader;
+  /** Optional CDP live browser bridge for `/browser/*`. */
+  browserBridge?: BrowserBridge;
   /** Optional durable per-session pending queue for offline `/send` (`queueIfOffline: true`). */
   pendingMessages?: PendingMessageStore;
   /** Optional client error log store for `POST /client-errors` and `GET /client-errors`. */
@@ -1235,6 +1244,232 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         return;
       }
       res.writeHead(405).end("Method Not Allowed");
+      return;
+    }
+
+    if (path.startsWith("/browser/")) {
+      const reply = (status: number, body: unknown) =>
+        sendJson(req, res, status, JSON.stringify(body), { "cache-control": "no-store" });
+      const bridge = options.browserBridge;
+      const sub = path.slice("/browser/".length);
+      if (sub === "status" && req.method === "GET") {
+        if (!bridge) {
+          reply(200, {
+            state: { kind: "disabled" },
+            viewport: { width: 1280, height: 800 },
+            updatedAt: Date.now()
+          });
+          return;
+        }
+        reply(200, bridge.getStatus());
+        return;
+      }
+      if (!bridge || !bridge.enabled) {
+        reply(503, { error: "browser_not_configured" });
+        return;
+      }
+      if (sub === "stream" && req.method === "GET") {
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-store",
+          connection: "keep-alive",
+          "x-accel-buffering": "no"
+        });
+        // Bounded backpressure state: coalesce frames/status while the socket
+        // buffer is full so a slow client cannot grow daemon memory unbounded.
+        type StreamWriteState =
+          | { kind: "ready" }
+          | { kind: "draining"; latestStatus: string | null; latestFrame: string | null };
+        let writeState: StreamWriteState = { kind: "ready" };
+        const flushNext = () => {
+          if (res.writableEnded || res.destroyed || writeState.kind !== "draining") return;
+          const nextStatus = writeState.latestStatus;
+          const nextFrame = writeState.latestFrame;
+          writeState = { kind: "ready" };
+          if (nextStatus && !res.write(nextStatus)) {
+            writeState = { kind: "draining", latestStatus: null, latestFrame: nextFrame };
+            res.once("drain", flushNext);
+            return;
+          }
+          if (nextFrame && !res.write(nextFrame)) {
+            writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+            res.once("drain", flushNext);
+          }
+        };
+        const enqueueEvent = (kind: "status" | "frame", payload: string) => {
+          if (res.writableEnded || res.destroyed) return;
+          switch (writeState.kind) {
+            case "draining":
+              if (kind === "status") {
+                writeState.latestStatus = payload;
+              } else {
+                writeState.latestFrame = payload;
+              }
+              return;
+            case "ready":
+              if (!res.write(payload)) {
+                writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+                res.once("drain", flushNext);
+              }
+              return;
+          }
+        };
+        const unsubscribe = bridge.subscribe((event) => {
+          if (event.type === "status") {
+            enqueueEvent("status", `event: status\ndata: ${JSON.stringify(event.status)}\n\n`);
+          } else {
+            enqueueEvent("frame", `event: frame\ndata: ${JSON.stringify(event)}\n\n`);
+          }
+        });
+        const keepalive = setInterval(() => {
+          if (!res.writableEnded && !res.destroyed && writeState.kind === "ready") {
+            res.write(": keepalive\n\n");
+          }
+        }, 20_000);
+        keepalive.unref();
+        const cleanup = () => {
+          clearInterval(keepalive);
+          res.removeListener("drain", flushNext);
+          unsubscribe();
+        };
+        req.once("close", cleanup);
+        res.once("close", cleanup);
+        return;
+      }
+      if (req.method !== "POST") {
+        res.writeHead(405).end("Method Not Allowed");
+        return;
+      }
+      const handleBrowserError = (error: unknown) => {
+        if (error instanceof BrowserBridgeError) {
+          reply(error.statusCode, { error: error.code, message: error.message });
+          return;
+        }
+        reply(502, {
+          error: "browser_error",
+          message: error instanceof Error ? error.message : "Browser command failed"
+        });
+      };
+      readBody(req, 32_768).then(
+        async (text) => {
+          let payload: unknown;
+          try {
+            payload = text.trim() ? JSON.parse(text) : {};
+          } catch {
+            reply(400, { error: "invalid_json" });
+            return;
+          }
+          if (!isRecord(payload)) {
+            reply(400, { error: "invalid_payload" });
+            return;
+          }
+          try {
+            if (sub === "navigate") {
+              const kind = payload.kind;
+              let action: BrowserNavigateAction;
+              if (kind === "goto" && typeof payload.url === "string") {
+                action = { kind: "goto", url: payload.url };
+              } else if (kind === "back" || kind === "forward" || kind === "reload") {
+                action = { kind };
+              } else {
+                reply(400, { error: "invalid_navigate_action" });
+                return;
+              }
+              reply(200, await bridge.navigate(action));
+              return;
+            }
+            if (sub === "input") {
+              const kind = payload.kind;
+              let input: BrowserInputEvent;
+              if (
+                kind === "mouse" &&
+                (payload.eventType === "mousePressed" ||
+                  payload.eventType === "mouseReleased" ||
+                  payload.eventType === "mouseMoved") &&
+                typeof payload.x === "number" &&
+                typeof payload.y === "number"
+              ) {
+                input = {
+                  kind: "mouse",
+                  eventType: payload.eventType,
+                  x: payload.x,
+                  y: payload.y,
+                  ...(payload.button === "left" || payload.button === "middle" || payload.button === "right"
+                    ? { button: payload.button }
+                    : {}),
+                  ...(typeof payload.clickCount === "number" ? { clickCount: payload.clickCount } : {})
+                };
+              } else if (
+                kind === "wheel" &&
+                typeof payload.x === "number" &&
+                typeof payload.y === "number" &&
+                typeof payload.deltaX === "number" &&
+                typeof payload.deltaY === "number"
+              ) {
+                input = {
+                  kind: "wheel",
+                  x: payload.x,
+                  y: payload.y,
+                  deltaX: payload.deltaX,
+                  deltaY: payload.deltaY
+                };
+              } else if (
+                kind === "key" &&
+                (payload.eventType === "keyDown" || payload.eventType === "keyUp") &&
+                typeof payload.key === "string"
+              ) {
+                input = {
+                  kind: "key",
+                  eventType: payload.eventType,
+                  key: payload.key,
+                  ...(typeof payload.code === "string" ? { code: payload.code } : {}),
+                  ...(typeof payload.text === "string" ? { text: payload.text } : {}),
+                  ...(typeof payload.modifiers === "number" ? { modifiers: payload.modifiers } : {})
+                };
+              } else if (kind === "text" && typeof payload.text === "string") {
+                input = { kind: "text", text: payload.text };
+              } else {
+                reply(400, { error: "invalid_input_event" });
+                return;
+              }
+              await bridge.dispatchInput(input);
+              reply(200, { ok: true });
+              return;
+            }
+            if (sub === "viewport") {
+              if (typeof payload.width !== "number" || typeof payload.height !== "number") {
+                reply(400, { error: "invalid_viewport" });
+                return;
+              }
+              reply(200, await bridge.setViewport({ width: payload.width, height: payload.height }));
+              return;
+            }
+            if (sub === "tabs") {
+              const kind = payload.kind;
+              let action: BrowserTabAction;
+              if (kind === "new") {
+                action = {
+                  kind: "new",
+                  ...(typeof payload.url === "string" ? { url: payload.url } : {})
+                };
+              } else if ((kind === "select" || kind === "close") && typeof payload.targetId === "string") {
+                action = { kind, targetId: payload.targetId };
+              } else {
+                reply(400, { error: "invalid_tab_action" });
+                return;
+              }
+              reply(200, await bridge.manageTab(action));
+              return;
+            }
+            reply(404, { error: "not_found" });
+          } catch (error) {
+            handleBrowserError(error);
+          }
+        },
+        () => {
+          reply(400, { error: "bad_request" });
+        }
+      );
       return;
     }
 
@@ -2803,6 +3038,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
+      path.startsWith("/browser/") ||
       (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/token-usage" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path.startsWith("/engram/"))) ||
       (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start" || path === "/home-agent/mode" || path === "/client-errors"));
 
