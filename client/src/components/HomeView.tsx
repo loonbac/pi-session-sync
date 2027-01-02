@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "../lib/auth-headers";
+import HomeWallpaper from "./HomeWallpaper";
+import TokenUsagePanel from "./TokenUsagePanel";
 import ApprovalCard, { type ApprovalQuestion } from "./primitives/ApprovalCard";
 import ApprovalConfirm, {
   canRespondToConfirm,
@@ -272,8 +274,9 @@ export default function HomeView({
       }}
     >
       <div className="flex min-h-full w-full flex-col items-center px-4 py-10 sm:px-6">
-       <div className="m-auto flex w-full max-w-[46rem] flex-col items-center">
-        <section aria-label="Agente libre" className="flex w-full flex-col items-center">
+       <div className="relative m-auto flex w-full max-w-[46rem] flex-col items-center">
+        <HomeWallpaper />
+        <section aria-label="Agente libre" className="relative flex w-full flex-col items-center">
           <h1 className="text-center text-[26px] font-light tracking-[-0.01em] text-ink sm:text-[34px]">
             ¿Por dónde empezamos?
           </h1>
@@ -338,6 +341,7 @@ export default function HomeView({
             )}
           </div>
         </section>
+        <TokenUsagePanel token={token} />
         {conversations.length > 0 && (
           <section aria-label="Conversaciones anteriores" className="mt-8 w-full">
             <h2 className="text-[13px] font-medium text-ink-3">Conversaciones anteriores</h2>
