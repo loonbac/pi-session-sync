@@ -126,7 +126,9 @@ test("wallpaper del Inicio: la imagen del usuario, semitranslúcida y sin intera
   const home = source("components/HomeView.tsx");
   assert.match(home, /aria-hidden="true"/, "decorativo: fuera del árbol accesible");
   assert.match(home, /pointer-events-none/, "no intercepta toques ni clics");
-  assert.match(home, /maskImage/, "se desvanece hacia los bordes");
+  assert.match(home, /pointer-events-none absolute inset-0/, "cubre todo el contenedor de scroll del Inicio");
+  assert.doesNotMatch(home, /h-\[560px\]/, "sin alto acotado: la imagen se expande por todo el div");
+  assert.doesNotMatch(home, /maskImage/, "sin máscara recortando la imagen");
   assert.match(home, /object-cover/, "cubre el área del hero sin deformarse");
   assert.match(home, /opacity-50/, "semitranslúcido sobre el fondo");
 });
