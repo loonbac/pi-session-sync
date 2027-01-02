@@ -3158,17 +3158,23 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   }
 
   server.on("upgrade", (req, socket, head) => {
-    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (parsedUrl.pathname !== "/browser/ws") {
-      socket.destroy();
-      return;
-    }
     const reject = (code: number, text: string) => {
       if (!socket.destroyed) {
         socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`);
         socket.destroy();
       }
     };
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    } catch {
+      reject(400, "Bad Request");
+      return;
+    }
+    if (parsedUrl.pathname !== "/browser/ws") {
+      socket.destroy();
+      return;
+    }
     const attachBrowserSocket = () => {
       if (socket.destroyed) return;
       const bridge = options.browserBridge;
@@ -3275,6 +3281,23 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     if (options.cloudflareAccess) {
       const assertion = req.headers["cf-access-jwt-assertion"];
       if (typeof assertion === "string" && assertion.length > 0) {
+        const origin = req.headers.origin;
+        const host = req.headers.host;
+        let sameOrigin = false;
+        if (typeof origin === "string" && typeof host === "string" && host.trim()) {
+          try {
+            const originUrl = new URL(origin);
+            sameOrigin =
+              (originUrl.protocol === "https:" || originUrl.protocol === "http:") &&
+              originUrl.host.toLowerCase() === host.trim().toLowerCase();
+          } catch {
+            sameOrigin = false;
+          }
+        }
+        if (!sameOrigin) {
+          reject(403, "Forbidden");
+          return;
+        }
         void options.cloudflareAccess
           .verify(assertion)
           .then((ok) => {
@@ -3291,9 +3314,19 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     reject(401, "Unauthorized");
   });
 
-  server.once("close", () => {
-    for (const ws of openBrowserSockets) ws.close(1001);
+  const closeOpenBrowserSockets = () => {
+    for (const ws of [...openBrowserSockets]) ws.close(1001);
     openBrowserSockets.clear();
+  };
+
+  const originalClose = server.close.bind(server);
+  server.close = ((callback?: (err?: Error) => void) => {
+    closeOpenBrowserSockets();
+    return originalClose(callback);
+  }) as typeof server.close;
+
+  server.once("close", () => {
+    closeOpenBrowserSockets();
     sessionInbox.closeAll();
     unsubscribeQuota?.();
     unsubscribePlugins?.();

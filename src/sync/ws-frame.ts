@@ -84,11 +84,14 @@ export function acceptWebSocketUpgrade(
   };
 
   const sendCloseFrame = (code = 1000) => {
-    if (isClosed || socket.destroyed) return;
-    const body = Buffer.allocUnsafe(2);
-    body.writeUInt16BE(code, 0);
-    writeRaw(encodeServerFrame(0x8, body));
-    socket.end();
+    if (isClosed) return;
+    if (!socket.destroyed && socket.writable) {
+      const body = Buffer.allocUnsafe(2);
+      body.writeUInt16BE(code, 0);
+      writeRaw(encodeServerFrame(0x8, body));
+      socket.end();
+    }
+    if (!socket.destroyed) socket.destroy();
     finishClose();
   };
 
@@ -193,7 +196,10 @@ export function acceptWebSocketUpgrade(
     for (const fn of drainListeners) fn();
   });
   socket.on("close", finishClose);
-  socket.on("end", finishClose);
+  socket.on("end", () => {
+    if (!socket.destroyed) socket.end();
+    finishClose();
+  });
   socket.on("error", finishClose);
 
   if (rxBuffer.length > 0) parseBuffer();
