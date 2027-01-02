@@ -1252,20 +1252,61 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           connection: "keep-alive",
           "x-accel-buffering": "no"
         });
-        const unsubscribe = bridge.subscribe((event) => {
+        // Bounded backpressure state: coalesce frames/status while the socket
+        // buffer is full so a slow client cannot grow daemon memory unbounded.
+        type StreamWriteState =
+          | { kind: "ready" }
+          | { kind: "draining"; latestStatus: string | null; latestFrame: string | null };
+        let writeState: StreamWriteState = { kind: "ready" };
+        const flushNext = () => {
+          if (res.writableEnded || res.destroyed || writeState.kind !== "draining") return;
+          const nextStatus = writeState.latestStatus;
+          const nextFrame = writeState.latestFrame;
+          writeState = { kind: "ready" };
+          if (nextStatus && !res.write(nextStatus)) {
+            writeState = { kind: "draining", latestStatus: null, latestFrame: nextFrame };
+            res.once("drain", flushNext);
+            return;
+          }
+          if (nextFrame && !res.write(nextFrame)) {
+            writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+            res.once("drain", flushNext);
+          }
+        };
+        const enqueueEvent = (kind: "status" | "frame", payload: string) => {
           if (res.writableEnded || res.destroyed) return;
+          switch (writeState.kind) {
+            case "draining":
+              if (kind === "status") {
+                writeState.latestStatus = payload;
+              } else {
+                writeState.latestFrame = payload;
+              }
+              return;
+            case "ready":
+              if (!res.write(payload)) {
+                writeState = { kind: "draining", latestStatus: null, latestFrame: null };
+                res.once("drain", flushNext);
+              }
+              return;
+          }
+        };
+        const unsubscribe = bridge.subscribe((event) => {
           if (event.type === "status") {
-            res.write(`event: status\ndata: ${JSON.stringify(event.status)}\n\n`);
+            enqueueEvent("status", `event: status\ndata: ${JSON.stringify(event.status)}\n\n`);
           } else {
-            res.write(`event: frame\ndata: ${JSON.stringify(event)}\n\n`);
+            enqueueEvent("frame", `event: frame\ndata: ${JSON.stringify(event)}\n\n`);
           }
         });
         const keepalive = setInterval(() => {
-          if (!res.writableEnded && !res.destroyed) res.write(": keepalive\n\n");
+          if (!res.writableEnded && !res.destroyed && writeState.kind === "ready") {
+            res.write(": keepalive\n\n");
+          }
         }, 20_000);
         keepalive.unref();
         const cleanup = () => {
           clearInterval(keepalive);
+          res.removeListener("drain", flushNext);
           unsubscribe();
         };
         req.once("close", cleanup);
