@@ -1733,7 +1733,11 @@ export default function ChatView({
       )}
 
       {todos.length > 0 && (
-        <div className="max-h-[40vh] shrink-0 overflow-x-hidden overflow-y-auto border-b border-line bg-canvas px-3 py-1.5 sm:px-6 md:hidden">
+        <div
+          className={`max-h-[40vh] shrink-0 overflow-x-hidden overflow-y-auto border-b border-line bg-canvas px-3 py-1.5 sm:px-6 ${
+            browserOpen ? "" : "md:hidden"
+          }`}
+        >
           <div className="mx-auto w-full max-w-[48rem]">
             <TodoTasks tasks={todos} defaultOpen={false} />
           </div>
@@ -2507,8 +2511,12 @@ export default function ChatView({
           cleared) or arrives with the first thread fetch. Empty tasks show
           no content (and are aria-hidden), but the 320px slot stays put. */}
       <aside
-        className="hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex"
-        aria-hidden={todos.length === 0}
+        className={
+          browserOpen
+            ? "hidden"
+            : "hidden w-80 shrink-0 flex-col border-l border-line bg-canvas md:flex"
+        }
+        aria-hidden={browserOpen || todos.length === 0}
       >
         {todos.length > 0 ? (
           <div className="min-h-0 flex-1 overflow-y-auto p-3">

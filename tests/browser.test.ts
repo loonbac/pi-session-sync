@@ -106,8 +106,10 @@ function createFakeCdpSocket() {
 }
 
 describe("normalizeBrowserUrl", () => {
-  it("normalizes bare domains to https and allows about:blank", () => {
+  it("normalizes bare domains and host:port to http(s) and allows about:blank", () => {
     assert.equal(normalizeBrowserUrl("example.com"), "https://example.com/");
+    assert.equal(normalizeBrowserUrl("localhost:3000"), "http://localhost:3000/");
+    assert.equal(normalizeBrowserUrl("app.example.com:8443/dash"), "https://app.example.com:8443/dash");
     assert.equal(normalizeBrowserUrl("http://localhost:3000/app"), "http://localhost:3000/app");
     assert.equal(normalizeBrowserUrl("about:blank"), "about:blank");
   });
@@ -271,6 +273,74 @@ describe("sync server /browser/* routes", () => {
       assert.ok(text.includes("event: status"));
       controller.abort();
       await reader.cancel().catch(() => undefined);
+
+      // WebSocket /browser/ws: rejects unauthenticated, streams binary JPEG frames, and accepts input
+      await new Promise<void>((resolve, reject) => {
+        const badWs = new WebSocket(`ws://127.0.0.1:${port}/browser/ws`);
+        badWs.onerror = () => resolve();
+        badWs.onopen = () => {
+          badWs.close();
+          reject(new Error("expected unauthenticated WS to fail"));
+        };
+      });
+
+      const receivedBinary: Buffer[] = [];
+      const receivedText: string[] = [];
+      const goodWs = new WebSocket(`ws://127.0.0.1:${port}/browser/ws?token=test-token`);
+      goodWs.binaryType = "arraybuffer";
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("WS test timeout")), 5000);
+        goodWs.onopen = () => {
+          goodWs.send(
+            JSON.stringify({
+              type: "input",
+              input: { kind: "mouse", eventType: "mouseMoved", x: 42, y: 84 }
+            })
+          );
+          socket.emitMessage({
+            method: "Page.screencastFrame",
+            sessionId: "sess-t-1",
+            params: {
+              data: Buffer.from("JPEG_BYTES").toString("base64"),
+              sessionId: 99,
+              metadata: { deviceWidth: 1280, deviceHeight: 800 }
+            }
+          });
+        };
+        goodWs.onmessage = (ev) => {
+          if (typeof ev.data === "string") {
+            receivedText.push(ev.data);
+          } else {
+            receivedBinary.push(Buffer.from(ev.data as ArrayBuffer));
+          }
+          if (receivedText.length > 0 && receivedBinary.some((b) => b.toString("utf8") === "JPEG_BYTES")) {
+            clearTimeout(timer);
+            goodWs.close();
+            resolve();
+          }
+        };
+        goodWs.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("WS error"));
+        };
+      });
+      assert.ok(receivedText.some((t) => t.includes('"type":"status"')));
+      assert.ok(receivedBinary.some((b) => b.toString("utf8") === "JPEG_BYTES"));
+      for (let i = 0; i < 20; i++) {
+        if (
+          socket.sent.some(
+            (cmd) => cmd.method === "Input.dispatchMouseEvent" && cmd.params.type === "mouseMoved" && cmd.params.x === 42
+          )
+        ) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.ok(
+        socket.sent.some(
+          (cmd) => cmd.method === "Input.dispatchMouseEvent" && cmd.params.type === "mouseMoved" && cmd.params.x === 42
+        )
+      );
     } finally {
       bridge.dispose();
       await new Promise<void>((resolve) => server.close(() => resolve()));

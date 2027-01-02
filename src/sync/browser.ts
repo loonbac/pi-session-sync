@@ -166,7 +166,14 @@ export function normalizeBrowserUrl(raw: string): string {
     throw new BrowserBridgeError("invalid_url", "URL cannot be empty", 400);
   }
   if (trimmed === "about:blank") return "about:blank";
-  const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+  // Bare host:port (e.g. "localhost:3000" or "app.local:8080/path") has a colon
+  // followed by digits, not a URL scheme.
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d+(?:[/?#]|$))/.test(trimmed);
+  const candidate = hasScheme
+    ? trimmed
+    : /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(trimmed)
+      ? `http://${trimmed}`
+      : `https://${trimmed}`;
   let parsed: URL;
   try {
     parsed = new URL(candidate);
@@ -471,9 +478,10 @@ export function createBrowserBridge(options: BrowserBridgeOptions = {}): Browser
         "Page.startScreencast",
         {
           format: "jpeg",
-          quality: 72,
+          quality: 65,
           maxWidth: viewport.width,
-          maxHeight: viewport.height
+          maxHeight: viewport.height,
+          maxFramesInFlight: 4
         },
         activeSessionId
       );
@@ -513,18 +521,32 @@ export function createBrowserBridge(options: BrowserBridgeOptions = {}): Browser
     }
     connectPromise = (async () => {
       setState({ kind: "connecting" });
+      let openedSocket: BrowserWebSocket | null = null;
       try {
         const wsUrl = await resolveCdpWsUrl(cdpUrl, token, fetchFn);
         const socket = createWs(wsUrl);
+        openedSocket = socket;
         await new Promise<void>((resolve, reject) => {
           let settled = false;
           const timer = setTimeout(() => {
             if (settled) return;
             settled = true;
+            try {
+              socket.close();
+            } catch {
+              // Best-effort close on timeout.
+            }
             reject(new BrowserBridgeError("unavailable", "Timed out connecting to CDP", 502));
           }, commandTimeoutMs);
           socket.addEventListener("open", () => {
-            if (settled) return;
+            if (settled) {
+              try {
+                socket.close();
+              } catch {
+                // Close late-opening socket after timeout.
+              }
+              return;
+            }
             settled = true;
             clearTimeout(timer);
             resolve();
@@ -561,6 +583,13 @@ export function createBrowserBridge(options: BrowserBridgeOptions = {}): Browser
         await attachToTarget(targetId);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Failed to connect to browser";
+        if (openedSocket) {
+          try {
+            openedSocket.close();
+          } catch {
+            // Best-effort close on failed setup.
+          }
+        }
         ws = null;
         activeTargetId = null;
         activeSessionId = null;
