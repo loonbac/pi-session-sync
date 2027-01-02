@@ -88,10 +88,18 @@ export function acceptWebSocketUpgrade(
     if (!socket.destroyed && socket.writable) {
       const body = Buffer.allocUnsafe(2);
       body.writeUInt16BE(code, 0);
-      writeRaw(encodeServerFrame(0x8, body));
-      socket.end();
+      const frame = encodeServerFrame(0x8, body);
+      const destroyTimer = setTimeout(() => {
+        if (!socket.destroyed) socket.destroy();
+      }, 50);
+      destroyTimer.unref();
+      socket.end(frame, () => {
+        clearTimeout(destroyTimer);
+        if (!socket.destroyed) socket.destroy();
+      });
+    } else if (!socket.destroyed) {
+      socket.destroy();
     }
-    if (!socket.destroyed) socket.destroy();
     finishClose();
   };
 
