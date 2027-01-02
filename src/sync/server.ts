@@ -3100,6 +3100,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   });
 
   const openBrowserSockets = new Set<ServerWebSocket>();
+  const pendingUpgradeSockets = new Set<{ destroy(): void }>();
 
   function parseBrowserInputPayload(payload: Record<string, unknown>): BrowserInputEvent | null {
     const kind = payload.kind;
@@ -3298,16 +3299,36 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           reject(403, "Forbidden");
           return;
         }
+        pendingUpgradeSockets.add(socket);
+        const onPendingError = () => {
+          pendingUpgradeSockets.delete(socket);
+          if (!socket.destroyed) socket.destroy();
+        };
+        const onPendingClose = () => {
+          pendingUpgradeSockets.delete(socket);
+        };
+        socket.once("error", onPendingError);
+        socket.once("close", onPendingClose);
+        const releasePending = () => {
+          pendingUpgradeSockets.delete(socket);
+          socket.removeListener("error", onPendingError);
+          socket.removeListener("close", onPendingClose);
+        };
         void options.cloudflareAccess
           .verify(assertion)
           .then((ok) => {
+            releasePending();
+            if (socket.destroyed) return;
             if (!ok) {
               reject(401, "Unauthorized");
               return;
             }
             attachBrowserSocket();
           })
-          .catch(() => reject(401, "Unauthorized"));
+          .catch(() => {
+            releasePending();
+            reject(401, "Unauthorized");
+          });
         return;
       }
     }
@@ -3315,6 +3336,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   });
 
   const closeOpenBrowserSockets = () => {
+    for (const sock of [...pendingUpgradeSockets]) sock.destroy();
+    pendingUpgradeSockets.clear();
     for (const ws of [...openBrowserSockets]) ws.close(1001);
     openBrowserSockets.clear();
   };

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   connectBrowserSocket,
+  connectBrowserStream,
   fetchBrowserStatus,
   manageBrowserTab,
   mapClientPointToViewport,
@@ -44,6 +45,7 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
   const stageRef = useRef<HTMLDivElement | null>(null);
   const socketRef = useRef<BrowserSocketConnection | null>(null);
   const urlEditingRef = useRef(false);
+  const hasFrameRef = useRef(false);
 
   // Off-main-thread JPEG decoding queue: keeps only the newest blob while decoding
   // so fast 30 FPS bursts never backlog behind slow frames.
@@ -109,6 +111,7 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
             }
           }
           bitmap.close();
+          hasFrameRef.current = true;
           setHasFrame(true);
         }
       } catch {
@@ -124,6 +127,30 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
     let cancelled = false;
     setErrorMsg(null);
     let conn: BrowserSocketConnection | null = null;
+    let sseCleanup: (() => void) | null = null;
+
+    const startSseFallback = () => {
+      if (cancelled || sseCleanup) return;
+      sseCleanup = connectBrowserStream(token, {
+        onStatus: (next) => {
+          if (cancelled) return;
+          setStatus(next);
+          if (next.state.kind === "live" && !urlEditingRef.current) {
+            setUrlInput(next.state.url);
+          }
+          if (next.state.kind === "error") setErrorMsg(next.state.message);
+          else if (next.state.kind === "live") setErrorMsg(null);
+        },
+        onFrame: (nextFrame) => {
+          if (cancelled) return;
+          const bytes = Uint8Array.from(atob(nextFrame.data), (c) => c.charCodeAt(0));
+          paintBlob(new Blob([bytes], { type: nextFrame.mimeType }));
+        },
+        onError: (msg) => {
+          if (!cancelled) setErrorMsg(msg);
+        }
+      });
+    };
 
     void fetchBrowserStatus(token)
       .then((initial) => {
@@ -150,7 +177,13 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
             if (!cancelled) paintBlob(blob);
           },
           onDisconnect: (reason) => {
-            if (!cancelled) setErrorMsg(reason);
+            if (cancelled) return;
+            socketRef.current = null;
+            if (!hasFrameRef.current) {
+              startSseFallback();
+            } else {
+              setErrorMsg(reason);
+            }
           }
         });
         socketRef.current = conn;
@@ -164,6 +197,7 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
     return () => {
       cancelled = true;
       conn?.close();
+      sseCleanup?.();
       socketRef.current = null;
       if (inputRafRef.current !== null) {
         cancelAnimationFrame(inputRafRef.current);
@@ -308,7 +342,10 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
     const text = event.clipboardData.getData("text/plain");
     if (!text) return;
     event.preventDefault();
-    dispatchInput({ kind: "text", text });
+    const CHUNK = 4096;
+    for (let i = 0; i < text.length; i += CHUNK) {
+      dispatchInput({ kind: "text", text: text.slice(i, i + CHUNK) });
+    }
   };
 
   const handleTabAction = (action: Parameters<typeof manageBrowserTab>[1]) => {
