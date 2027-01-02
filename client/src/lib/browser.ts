@@ -208,17 +208,56 @@ export function buildBrowserWsUrl(
 export function connectBrowserSocket(
   token: string,
   handlers: {
+    onOpen?: () => void;
     onStatus: (status: BrowserStatusSnapshot) => void;
     onFrameBlob: (blob: Blob) => void;
     onDisconnect: (reason: string) => void;
-  }
+  },
+  options: { connectTimeoutMs?: number } = {}
 ): BrowserSocketConnection {
   let closedByCaller = false;
+  let disconnected = false;
+  const connectTimeoutMs = options.connectTimeoutMs ?? 8000;
   const ws = new WebSocket(buildBrowserWsUrl(), buildBrowserWsProtocols(token));
   ws.binaryType = "blob";
 
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearConnectTimer = () => {
+    if (connectTimer !== null) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+  };
+
+  const notifyDisconnect = (reason: string) => {
+    clearConnectTimer();
+    if (closedByCaller || disconnected) return;
+    disconnected = true;
+    handlers.onDisconnect(reason);
+  };
+
+  if (connectTimeoutMs > 0) {
+    connectTimer = setTimeout(() => {
+      connectTimer = null;
+      if (closedByCaller || disconnected || ws.readyState !== WebSocket.CONNECTING) return;
+      try {
+        ws.close();
+      } catch {
+        // Best-effort close on handshake timeout.
+      }
+      notifyDisconnect("Tiempo de espera agotado al conectar con el navegador");
+    }, connectTimeoutMs);
+  }
+
+  ws.onopen = () => {
+    clearConnectTimer();
+    if (!closedByCaller && !disconnected) {
+      handlers.onOpen?.();
+    }
+  };
+
   ws.onmessage = (event) => {
-    if (closedByCaller) return;
+    if (closedByCaller || disconnected) return;
     if (event.data instanceof Blob) {
       handlers.onFrameBlob(event.data);
       return;
@@ -236,15 +275,15 @@ export function connectBrowserSocket(
   };
 
   ws.onerror = () => {
-    if (!closedByCaller) handlers.onDisconnect("Error de conexión con el navegador");
+    notifyDisconnect("Error de conexión con el navegador");
   };
 
   ws.onclose = () => {
-    if (!closedByCaller) handlers.onDisconnect("Conexión cerrada");
+    notifyDisconnect("Conexión cerrada");
   };
 
   const sendJson = (payload: Record<string, unknown>): boolean => {
-    if (closedByCaller || ws.readyState !== WebSocket.OPEN) return false;
+    if (closedByCaller || disconnected || ws.readyState !== WebSocket.OPEN) return false;
     try {
       ws.send(JSON.stringify(payload));
       return true;
@@ -262,6 +301,7 @@ export function connectBrowserSocket(
     },
     close(): void {
       closedByCaller = true;
+      clearConnectTimer();
       try {
         ws.close();
       } catch {

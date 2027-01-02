@@ -46,6 +46,9 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
   const socketRef = useRef<BrowserSocketConnection | null>(null);
   const urlEditingRef = useRef(false);
   const hasFrameRef = useRef(false);
+  const desiredViewportRef = useRef<{ width: number; height: number } | null>(null);
+  const sentViewportRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const pasteQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   // Off-main-thread JPEG decoding queue: keeps only the newest blob while decoding
   // so fast 30 FPS bursts never backlog behind slow frames.
@@ -89,6 +92,19 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
     }
   }, [flushPendingInputs]);
 
+  const syncViewport = useCallback((next?: { width: number; height: number }) => {
+    const target = next ?? desiredViewportRef.current;
+    if (!target) return;
+    desiredViewportRef.current = target;
+    const prev = sentViewportRef.current;
+    if (Math.abs(target.width - prev.width) < 24 && Math.abs(target.height - prev.height) < 24) {
+      return;
+    }
+    if (socketRef.current?.sendViewport(target)) {
+      sentViewportRef.current = target;
+    }
+  }, []);
+
   const paintBlob = useCallback((blob: Blob) => {
     latestBlobRef.current = blob;
     if (decodingRef.current) return;
@@ -98,24 +114,29 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
         while (latestBlobRef.current) {
           const nextBlob = latestBlobRef.current;
           latestBlobRef.current = null;
-          const bitmap = await createImageBitmap(nextBlob);
-          const canvas = canvasRef.current;
-          if (canvas) {
-            if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-              canvas.width = bitmap.width;
-              canvas.height = bitmap.height;
+          try {
+            const bitmap = await createImageBitmap(nextBlob);
+            const canvas = canvasRef.current;
+            if (canvas) {
+              if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                canvas.width = bitmap.width;
+                canvas.height = bitmap.height;
+              }
+              const ctx = canvas.getContext("2d");
+              if (ctx) {
+                ctx.drawImage(bitmap, 0, 0);
+              }
             }
-            const ctx = canvas.getContext("2d");
-            if (ctx) {
-              ctx.drawImage(bitmap, 0, 0);
+            bitmap.close();
+            hasFrameRef.current = true;
+            setHasFrame(true);
+            setErrorMsg((prev) => (prev === "Error al decodificar un fotograma" ? null : prev));
+          } catch {
+            if (!latestBlobRef.current) {
+              setErrorMsg("Error al decodificar un fotograma");
             }
           }
-          bitmap.close();
-          hasFrameRef.current = true;
-          setHasFrame(true);
         }
-      } catch {
-        // Ignore transient decode errors on closed/corrupt frames.
       } finally {
         decodingRef.current = false;
       }
@@ -152,6 +173,42 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
       });
     };
 
+    const openSocket = () => {
+      if (cancelled || conn) return;
+      conn = connectBrowserSocket(token, {
+        onOpen: () => {
+          if (cancelled) return;
+          sentViewportRef.current = { width: 0, height: 0 };
+          syncViewport();
+        },
+        onStatus: (next) => {
+          if (cancelled) return;
+          setStatus(next);
+          if (next.state.kind === "live" && !urlEditingRef.current) {
+            setUrlInput(next.state.url);
+          }
+          if (next.state.kind === "error") {
+            setErrorMsg(next.state.message);
+          } else if (next.state.kind === "live") {
+            setErrorMsg(null);
+          }
+        },
+        onFrameBlob: (blob) => {
+          if (!cancelled) paintBlob(blob);
+        },
+        onDisconnect: (reason) => {
+          if (cancelled) return;
+          socketRef.current = null;
+          if (!hasFrameRef.current) {
+            startSseFallback();
+          } else {
+            setErrorMsg(reason);
+          }
+        }
+      });
+      socketRef.current = conn;
+    };
+
     void fetchBrowserStatus(token)
       .then((initial) => {
         if (cancelled) return;
@@ -160,38 +217,12 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
         if (initial.state.kind === "live" && !urlEditingRef.current) {
           setUrlInput(initial.state.url);
         }
-        conn = connectBrowserSocket(token, {
-          onStatus: (next) => {
-            if (cancelled) return;
-            setStatus(next);
-            if (next.state.kind === "live" && !urlEditingRef.current) {
-              setUrlInput(next.state.url);
-            }
-            if (next.state.kind === "error") {
-              setErrorMsg(next.state.message);
-            } else if (next.state.kind === "live") {
-              setErrorMsg(null);
-            }
-          },
-          onFrameBlob: (blob) => {
-            if (!cancelled) paintBlob(blob);
-          },
-          onDisconnect: (reason) => {
-            if (cancelled) return;
-            socketRef.current = null;
-            if (!hasFrameRef.current) {
-              startSseFallback();
-            } else {
-              setErrorMsg(reason);
-            }
-          }
-        });
-        socketRef.current = conn;
+        openSocket();
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
-          setErrorMsg(error instanceof Error ? error.message : "Navegador no disponible");
-        }
+        if (cancelled) return;
+        setErrorMsg(error instanceof Error ? error.message : "Navegador no disponible");
+        openSocket();
       });
 
     return () => {
@@ -204,26 +235,22 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
         inputRafRef.current = null;
       }
     };
-  }, [token, reconnectSeq, paintBlob]);
+  }, [token, reconnectSeq, paintBlob, syncViewport]);
 
   // Match remote viewport 1:1 to the rendered stage size (debounced).
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage || typeof ResizeObserver === "undefined") return;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let lastW = 0;
-    let lastH = 0;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (!rect) return;
       const width = Math.round(Math.min(1920, Math.max(360, rect.width - 16)));
       const height = Math.round(Math.min(1200, Math.max(360, rect.height - 16)));
-      if (Math.abs(width - lastW) < 24 && Math.abs(height - lastH) < 24) return;
+      desiredViewportRef.current = { width, height };
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        lastW = width;
-        lastH = height;
-        socketRef.current?.sendViewport({ width, height });
+        syncViewport({ width, height });
       }, 220);
     });
     observer.observe(stage);
@@ -231,7 +258,7 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [syncViewport]);
 
   const viewport = status?.viewport ?? { width: 1280, height: 800 };
   const liveState = status?.state.kind === "live" ? status.state : null;
@@ -343,15 +370,27 @@ export default function BrowserPanel({ token, onClose, narrow = false }: Browser
     if (!text) return;
     event.preventDefault();
     const CHUNK = 4096;
+    const chunks: string[] = [];
     for (let i = 0; i < text.length; ) {
       let end = Math.min(text.length, i + CHUNK);
       if (end < text.length) {
         const code = text.charCodeAt(end - 1);
         if (code >= 0xd800 && code <= 0xdbff) end -= 1;
       }
-      dispatchInput({ kind: "text", text: text.slice(i, end) });
+      chunks.push(text.slice(i, end));
       i = end;
     }
+    pasteQueueRef.current = pasteQueueRef.current.then(async () => {
+      for (const chunk of chunks) {
+        const payload: BrowserInputEvent = { kind: "text", text: chunk };
+        if (socketRef.current?.sendInput(payload)) continue;
+        try {
+          await sendBrowserInput(token, payload);
+        } catch {
+          // Ignore individual chunk errors without breaking subsequent pastes.
+        }
+      }
+    });
   };
 
   const handleTabAction = (action: Parameters<typeof manageBrowserTab>[1]) => {
