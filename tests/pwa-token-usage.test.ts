@@ -108,7 +108,10 @@ test("TokenUsagePanel: consume ./token-usage autenticado y pinta el heatmap bajo
 
   const home = source("components/HomeView.tsx");
   assert.match(home, /import TokenUsagePanel from ["']\.\/TokenUsagePanel["']/, "HomeView monta el panel");
-  assert.match(home, /import homeWallpaperUrl from ["']\.\.\/assets\/home-wallpaper\.webp["']/, "HomeView usa la imagen del usuario como fondo");
+  const catalog = source("lib/wallpapers.ts");
+  assert.match(catalog, /assets\/home-wallpaper\.webp/, "el catálogo incluye la primera imagen del usuario");
+  assert.match(catalog, /assets\/wallpaper-evening\.webp/, "el catálogo incluye el segundo wallpaper del usuario");
+  assert.match(home, /wallpaper\?: WallpaperOption/, "HomeView recibe el fondo elegido por prop");
   assert.match(home, /<TokenUsagePanel token=\{token\} \/>|<TokenUsagePanel token=\{token\}/, "el panel recibe el token del dispositivo");
   assert.match(home, /startCollapsed=\{queue\.length > 0 \|\| feedNotifications\.length > 0\}/, "con notificaciones pendientes el panel arranca colapsado y no empuja el Inicio");
   assert.match(home, /max-h-\[34vh\]/, "el feed de notificaciones está acotado: no hace crecer el scroll de la página");
@@ -123,6 +126,7 @@ test("TokenUsagePanel: consume ./token-usage autenticado y pinta el heatmap bajo
 test("wallpaper del Inicio: la imagen del usuario, semitranslúcida y sin interacción; la decoración SVG ya no existe", () => {
   assert.ok(!existsSync(join(srcDir, "components", "HomeWallpaper.tsx")), "la decoración SVG anterior se borró");
   assert.ok(existsSync(join(srcDir, "assets", "home-wallpaper.webp")), "el asset de la imagen vive en client/src/assets");
+  assert.ok(existsSync(join(srcDir, "assets", "wallpaper-evening.webp")), "el segundo asset también vive en client/src/assets");
   const home = source("components/HomeView.tsx");
   assert.match(home, /aria-hidden="true"/, "decorativo: fuera del árbol accesible");
   assert.match(home, /pointer-events-none/, "no intercepta toques ni clics");

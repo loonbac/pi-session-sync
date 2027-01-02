@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "../lib/auth-headers";
-import homeWallpaperUrl from "../assets/home-wallpaper.webp";
+import type { WallpaperOption } from "../lib/wallpapers";
 import TokenUsagePanel from "./TokenUsagePanel";
 import ApprovalCard, { type ApprovalQuestion } from "./primitives/ApprovalCard";
 import ApprovalConfirm, {
@@ -196,7 +196,8 @@ export default function HomeView({
   onSetConversationMode,
   onNewWorkspace,
   onOpenEngram,
-  onNotice
+  onNotice,
+  wallpaper
 }: {
   token: string;
   conversations: HomeConversation[];
@@ -207,6 +208,8 @@ export default function HomeView({
   onNewWorkspace: () => void;
   onOpenEngram: () => void;
   onNotice: (message: string) => void;
+  /** Fondo a pantalla completa del Inicio; sin prop no se pinta imagen. */
+  wallpaper?: WallpaperOption;
 }) {
   const [draft, setDraft] = useState("");
   const [starting, setStarting] = useState(false);
@@ -286,11 +289,14 @@ export default function HomeView({
       }}
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-        <img
-          src={homeWallpaperUrl}
-          alt=""
-          className="h-full w-full object-cover object-[35%_20%] opacity-50"
-        />
+        {wallpaper && (
+          <img
+            src={wallpaper.src}
+            alt=""
+            style={{ objectPosition: wallpaper.position }}
+            className="h-full w-full object-cover opacity-50"
+          />
+        )}
       </div>
       <div className="flex min-h-full w-full flex-col items-center px-4 py-3 sm:px-6 sm:py-4">
        <div className="relative m-auto flex w-full max-w-[46rem] flex-col items-center">
