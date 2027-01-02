@@ -13,6 +13,8 @@ import { pushToast } from "./lib/toast";
 import type { ApprovalQuestion } from "./components/primitives/ApprovalCard";
 import ChatView, { headerState } from "./chat";
 import ThemeToggle from "./components/ThemeToggle";
+import SettingsMenu from "./components/SettingsMenu";
+import { initialWallpaperId, resolveWallpaper, storeWallpaperId } from "./lib/wallpapers";
 import NotificationToggle from "./components/NotificationToggle";
 const EngramView = lazy(() => import("./components/EngramView"));
 import QuotaPanel, {
@@ -610,6 +612,11 @@ function App() {
     }
   }));
   const [quotaRefreshing, setQuotaRefreshing] = useState(false);
+  const [wallpaperId, setWallpaperId] = useState<string>(() => initialWallpaperId());
+  const selectWallpaper = useCallback((id: string) => {
+    setWallpaperId(id);
+    storeWallpaperId(id);
+  }, []);
   const [pluginUpdate, setPluginUpdate] = useState<PluginUpdateState>({
     kind: "idle",
     lastCheckedAt: null,
@@ -1320,7 +1327,8 @@ function App() {
               <img className="roam-app-icon" src="./icon-192.png" alt="" aria-hidden="true" />
               <span>Ressy-Agents</span>
             </div>
-            <div className="roam-topbar-actions">
+            <div className="roam-topbar-actions flex items-center gap-1">
+              <SettingsMenu wallpaperId={wallpaperId} onSelectWallpaper={selectWallpaper} />
               <ThemeToggle />
             </div>
           </header>
@@ -1684,6 +1692,7 @@ function App() {
           <span className="text-[15px] font-semibold tracking-[-0.015em] text-ink">Inicio</span>
         </div>
         <HomeView
+          wallpaper={resolveWallpaper(wallpaperId)}
           token={token}
           conversations={homeConversations}
           pendingApprovals={homePendingApprovals}
@@ -1830,7 +1839,8 @@ function App() {
               refreshing={quotaRefreshing}
               onRefresh={handleRefreshQuota}
             />
-            <div className="roam-foot-theme">
+            <div className="roam-foot-theme flex items-center gap-1">
+              <SettingsMenu wallpaperId={wallpaperId} onSelectWallpaper={selectWallpaper} />
               <ThemeToggle />
             </div>
           </footer>
@@ -1937,6 +1947,7 @@ function App() {
               case "empty":
                 return (
                   <HomeView
+                    wallpaper={resolveWallpaper(wallpaperId)}
                     token={token}
                               conversations={homeConversations}
                     pendingApprovals={homePendingApprovals}
