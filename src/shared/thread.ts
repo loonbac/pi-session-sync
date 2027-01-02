@@ -77,12 +77,7 @@ interface ParsedThreadCache {
   mtimeMs: number;
   size: number;
   ino: number;
-  /** Byte offset already parsed (ends on a newline boundary when complete). */
-  parsedOffset: number;
-  /** Up to 64 bytes immediately preceding `parsedOffset` to detect in-place overwrites. */
-  tailSignature: Buffer;
   entries: ThreadEntry[];
-  toolsById: Map<string, ThreadTool>;
   todos: ThreadTodo[];
   thinkingLevel: string | undefined;
 }
@@ -90,15 +85,11 @@ interface ParsedThreadCache {
 // Transcripts are append-only JSONL and can be tens of MB: re-parsing the
 // whole file on every /thread poll (for entries, todos, and thinking level)
 // saturates the single-threaded daemon event loop. One unified cache per file
-// serves all three readers and incrementally parses only appended bytes.
+// keyed by (mtimeMs, size, ino) serves all three readers in one pass.
 const threadCache = new Map<string, ParsedThreadCache>();
 const MAX_CACHED_THREADS = 64;
 /** Entries kept per cached transcript: enough for since-cursors and the 200-entry tail. */
 const MAX_CACHED_ENTRIES = 1000;
-const TAIL_SIGNATURE_BYTES = 64;
-
-const transcriptPathCache = new Map<string, string>();
-const MAX_CACHED_PATHS = 256;
 
 const DAEMON_PREFIX_PATTERN = /^Session message from pi-sync-daemon(?:\s*\([^)]*\))?:\s*/i;
 
@@ -219,23 +210,6 @@ function extractToolQuestionText(content: unknown): string {
  * by delegated subagent sessions.
  */
 export function findTranscript(sessionsDir: string, sessionId: string): string | null {
-  const cacheKey = `${sessionsDir}\0${sessionId}`;
-  const cachedPath = transcriptPathCache.get(cacheKey);
-  if (cachedPath) {
-    try {
-      if (statSync(cachedPath).isFile()) return cachedPath;
-    } catch {
-      transcriptPathCache.delete(cacheKey);
-    }
-  }
-  const remember = (found: string): string => {
-    transcriptPathCache.set(cacheKey, found);
-    if (transcriptPathCache.size > MAX_CACHED_PATHS) {
-      const oldest = transcriptPathCache.keys().next().value;
-      if (oldest !== undefined) transcriptPathCache.delete(oldest);
-    }
-    return found;
-  };
   const dirsToScan = [sessionsDir, join(dirname(sessionsDir), "gentle-agents", "sessions")];
   for (const baseDir of dirsToScan) {
     let projects: string[];
@@ -248,7 +222,7 @@ export function findTranscript(sessionsDir: string, sessionId: string): string |
       .filter((file) => file.endsWith(`_${sessionId}.jsonl`))
       .sort()
       .at(-1);
-    if (directMatch) return remember(join(baseDir, directMatch));
+    if (directMatch) return join(baseDir, directMatch);
 
     for (const project of projects) {
       const dir = join(baseDir, project);
@@ -263,7 +237,7 @@ export function findTranscript(sessionsDir: string, sessionId: string): string |
         .filter((file) => file.endsWith(`_${sessionId}.jsonl`))
         .sort()
         .at(-1);
-      if (match) return remember(join(dir, match));
+      if (match) return join(dir, match);
     }
   }
   return null;
@@ -431,25 +405,6 @@ function applyTranscriptLines(
   }
 }
 
-function trimCachedState(state: ParsedThreadCache): void {
-  if (state.entries.length <= MAX_CACHED_ENTRIES) return;
-  state.entries = state.entries.slice(-MAX_CACHED_ENTRIES);
-  const keptTools = new Map<string, ThreadTool>();
-  for (const entry of state.entries) {
-    if (!entry.tools) continue;
-    for (const tool of entry.tools) {
-      keptTools.set(tool.id, tool);
-    }
-  }
-  state.toolsById = keptTools;
-}
-
-function computeParsedOffset(buf: Buffer, baseOffset: number): number {
-  const lastNewline = buf.lastIndexOf(0x0a);
-  if (lastNewline === -1) return baseOffset;
-  return baseOffset + lastNewline + 1;
-}
-
 function readTranscriptSnapshot(
   sessionsDir: string,
   sessionId: string
@@ -469,102 +424,27 @@ function readTranscriptSnapshot(
     return cached;
   }
 
-  // Incremental append path: read only newly appended bytes (plus a 64-byte
-  // tail signature to detect in-place overwrites that happen to grow the file).
-  if (
-    cached &&
-    cached.ino === stats.ino &&
-    stats.size > cached.size &&
-    cached.parsedOffset > 0 &&
-    cached.parsedOffset <= stats.size
-  ) {
-    const sigStart = Math.max(0, cached.parsedOffset - cached.tailSignature.length);
-    const sigLen = cached.parsedOffset - sigStart;
-    const readLen = stats.size - sigStart;
-    let fd: number | null = null;
-    try {
-      fd = openSync(transcript, "r");
-      const buf = Buffer.allocUnsafe(readLen);
-      const bytesRead = readSync(fd, buf, 0, readLen, sigStart);
-      if (bytesRead >= sigLen && buf.subarray(0, sigLen).equals(cached.tailSignature)) {
-        const deltaBuf = buf.subarray(sigLen, bytesRead);
-        const lastNewline = deltaBuf.lastIndexOf(0x0a);
-        const completeChunk = lastNewline >= 0 ? deltaBuf.subarray(0, lastNewline + 1) : Buffer.alloc(0);
-        if (completeChunk.length > 0) {
-          applyTranscriptLines(completeChunk.toString("utf8"), cached);
-          trimCachedState(cached);
-          cached.parsedOffset = cached.parsedOffset + completeChunk.length;
-          const newSigEnd = sigLen + completeChunk.length;
-          cached.tailSignature = Buffer.from(buf.subarray(Math.max(0, newSigEnd - TAIL_SIGNATURE_BYTES), newSigEnd));
-        }
-        if (lastNewline < deltaBuf.length - 1) {
-          const trailing = deltaBuf.subarray(lastNewline + 1).toString("utf8").trim();
-          if (trailing) {
-            try {
-              JSON.parse(trailing);
-              applyTranscriptLines(trailing, cached);
-              trimCachedState(cached);
-              cached.parsedOffset = sigStart + bytesRead;
-              cached.tailSignature = Buffer.from(buf.subarray(Math.max(0, bytesRead - TAIL_SIGNATURE_BYTES), bytesRead));
-            } catch {
-              // Mid-write line without trailing newline: keep parsedOffset at last '\n'
-              // so the next poll parses the completed line cleanly.
-            }
-          }
-        }
-        cached.mtimeMs = stats.mtimeMs;
-        cached.size = stats.size;
-        return cached;
-      }
-    } catch {
-      // Fall through to full parse on any incremental read error.
-    } finally {
-      if (fd !== null) {
-        try {
-          closeSync(fd);
-        } catch {
-          // Ignore close errors.
-        }
-      }
-    }
-  }
-
-  // Full parse path (cold cache, file replaced, truncated, or overwritten in-place).
-  let buf: Buffer;
+  let raw: string;
   try {
-    buf = readFileSync(transcript);
+    raw = readFileSync(transcript, "utf8");
   } catch {
     return null;
   }
+  const state = {
+    entries: [] as ThreadEntry[],
+    toolsById: new Map<string, ThreadTool>(),
+    todos: [] as ThreadTodo[],
+    thinkingLevel: undefined as string | undefined
+  };
+  applyTranscriptLines(raw, state);
   const next: ParsedThreadCache = {
     mtimeMs: stats.mtimeMs,
     size: stats.size,
     ino: stats.ino,
-    parsedOffset: buf.length,
-    tailSignature: Buffer.from(buf.subarray(Math.max(0, buf.length - TAIL_SIGNATURE_BYTES), buf.length)),
-    entries: [],
-    toolsById: new Map(),
-    todos: [],
-    thinkingLevel: undefined
+    entries: state.entries.slice(-MAX_CACHED_ENTRIES),
+    todos: state.todos,
+    thinkingLevel: state.thinkingLevel
   };
-  applyTranscriptLines(buf.toString("utf8"), next);
-  trimCachedState(next);
-  // If the file ends with an incomplete non-JSON line, keep parsedOffset at the
-  // last newline so the next append completes it cleanly.
-  const lastNlOffset = computeParsedOffset(buf, 0);
-  if (lastNlOffset < buf.length) {
-    const tail = buf.subarray(lastNlOffset).toString("utf8").trim();
-    if (tail) {
-      try {
-        JSON.parse(tail);
-      } catch {
-        next.parsedOffset = lastNlOffset;
-        next.tailSignature = Buffer.from(
-          buf.subarray(Math.max(0, lastNlOffset - TAIL_SIGNATURE_BYTES), lastNlOffset)
-        );
-      }
-    }
-  }
   threadCache.set(transcript, next);
   if (threadCache.size > MAX_CACHED_THREADS) {
     const oldest = threadCache.keys().next().value;
@@ -680,5 +560,5 @@ function parseThreadEntries(raw: string): ThreadEntry[] {
  * (the old rpiv-todo shape uses details.tasks + nextId).
  */
 export function readTodoState(sessionsDir: string, sessionId: string): ThreadTodo[] {
-  return readTranscriptSnapshot(sessionsDir, sessionId)?.todos ?? [];
+  return (readTranscriptSnapshot(sessionsDir, sessionId)?.todos ?? []).slice();
 }
