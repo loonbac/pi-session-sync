@@ -279,30 +279,21 @@ export default function HomeView({
 
   return (
     <div
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
       style={{
         backgroundImage:
           "radial-gradient(ellipse 62% 52% at 50% 42%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%)"
       }}
     >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+        <img
+          src={homeWallpaperUrl}
+          alt=""
+          className="h-full w-full object-cover object-[35%_20%] opacity-50"
+        />
+      </div>
       <div className="flex min-h-full w-full flex-col items-center px-4 py-3 sm:px-6 sm:py-4">
        <div className="relative m-auto flex w-full max-w-[46rem] flex-col items-center">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[560px] max-h-[72vh] overflow-hidden"
-          style={{
-            maskImage:
-              "radial-gradient(ellipse 105% 85% at 50% 16%, black 32%, transparent 76%)",
-            WebkitMaskImage:
-              "radial-gradient(ellipse 105% 85% at 50% 16%, black 32%, transparent 76%)"
-          }}
-        >
-          <img
-            src={homeWallpaperUrl}
-            alt=""
-            className="h-full w-full object-cover object-[30%_16%] opacity-50"
-          />
-        </div>
        <div className="relative z-10 flex w-full flex-col items-center">
         <section aria-label="Agente libre" className="relative flex w-full flex-col items-center">
           <h1 className="text-center text-[26px] font-light tracking-[-0.01em] text-ink sm:text-[34px]">
