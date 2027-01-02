@@ -100,11 +100,18 @@ test("TokenUsagePanel: consume ./token-usage autenticado y pinta el heatmap bajo
   assert.match(panel, /Menos/, "leyenda de la referencia");
   assert.match(panel, /Más/, "leyenda de la referencia");
   assert.match(panel, /aria-label=\{`Mapa de calor/, "el heatmap lleva nombre accesible");
+  assert.doesNotMatch(panel, /overflow-x-auto/, "la rejilla se adapta al ancho: sin scroll horizontal");
+  assert.match(panel, /minmax\(0, 1fr\)/, "columnas fluidas que encogen al ancho disponible");
+  assert.match(panel, /aspect-square/, "celdas cuadradas al ancho de su columna");
+  assert.match(panel, /startCollapsed/, "el panel puede arrancar colapsado");
+  assert.match(panel, /aria-expanded=\{open\}/, "el colapso manual es accesible");
 
   const home = source("components/HomeView.tsx");
   assert.match(home, /import TokenUsagePanel from ["']\.\/TokenUsagePanel["']/, "HomeView monta el panel");
-  assert.match(home, /import HomeWallpaper from ["']\.\/HomeWallpaper["']/, "HomeView monta el wallpaper");
+  assert.match(home, /import homeWallpaperUrl from ["']\.\.\/assets\/home-wallpaper\.webp["']/, "HomeView usa la imagen del usuario como fondo");
   assert.match(home, /<TokenUsagePanel token=\{token\} \/>|<TokenUsagePanel token=\{token\}/, "el panel recibe el token del dispositivo");
+  assert.match(home, /startCollapsed=\{queue\.length > 0 \|\| feedNotifications\.length > 0\}/, "con notificaciones pendientes el panel arranca colapsado y no empuja el Inicio");
+  assert.match(home, /max-h-\[34vh\]/, "el feed de notificaciones está acotado: no hace crecer el scroll de la página");
   const greetingAt = home.indexOf("¿Por dónde empezamos?");
   const panelAt = home.indexOf("<TokenUsagePanel");
   const conversationsAt = home.indexOf("Conversaciones anteriores");
@@ -113,12 +120,15 @@ test("TokenUsagePanel: consume ./token-usage autenticado y pinta el heatmap bajo
   assert.match(home, /¿Por dónde empezamos\?/, "el saludo existente se mantiene");
 });
 
-test("HomeWallpaper: fondo semitranslúcido detrás del contenido, sin interacción", () => {
-  const wallpaper = source("components/HomeWallpaper.tsx");
-  assert.match(wallpaper, /aria-hidden="true"/, "decorativo: fuera del árbol accesible");
-  assert.match(wallpaper, /pointer-events-none/, "no intercepta toques ni clics");
-  assert.match(wallpaper, /maskImage/, "se desvanece hacia el centro");
-  assert.match(wallpaper, /var\(--accent\)/, "usa el acento del sistema de diseño");
+test("wallpaper del Inicio: la imagen del usuario, semitranslúcida y sin interacción; la decoración SVG ya no existe", () => {
+  assert.ok(!existsSync(join(srcDir, "components", "HomeWallpaper.tsx")), "la decoración SVG anterior se borró");
+  assert.ok(existsSync(join(srcDir, "assets", "home-wallpaper.webp")), "el asset de la imagen vive en client/src/assets");
+  const home = source("components/HomeView.tsx");
+  assert.match(home, /aria-hidden="true"/, "decorativo: fuera del árbol accesible");
+  assert.match(home, /pointer-events-none/, "no intercepta toques ni clics");
+  assert.match(home, /maskImage/, "se desvanece hacia los bordes");
+  assert.match(home, /object-cover/, "cubre el área del hero sin deformarse");
+  assert.match(home, /opacity-50/, "semitranslúcido sobre el fondo");
 });
 
 test("server.ts: GET /token-usage sirve el agregado del daemon", () => {

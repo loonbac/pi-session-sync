@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "../lib/auth-headers";
-import HomeWallpaper from "./HomeWallpaper";
+import homeWallpaperUrl from "../assets/home-wallpaper.webp";
 import TokenUsagePanel from "./TokenUsagePanel";
 import ApprovalCard, { type ApprovalQuestion } from "./primitives/ApprovalCard";
 import ApprovalConfirm, {
@@ -285,15 +285,31 @@ export default function HomeView({
           "radial-gradient(ellipse 62% 52% at 50% 42%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%)"
       }}
     >
-      <div className="flex min-h-full w-full flex-col items-center px-4 py-10 sm:px-6">
+      <div className="flex min-h-full w-full flex-col items-center px-4 py-3 sm:px-6 sm:py-4">
        <div className="relative m-auto flex w-full max-w-[46rem] flex-col items-center">
-        <HomeWallpaper />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[560px] max-h-[72vh] overflow-hidden"
+          style={{
+            maskImage:
+              "radial-gradient(ellipse 105% 85% at 50% 16%, black 32%, transparent 76%)",
+            WebkitMaskImage:
+              "radial-gradient(ellipse 105% 85% at 50% 16%, black 32%, transparent 76%)"
+          }}
+        >
+          <img
+            src={homeWallpaperUrl}
+            alt=""
+            className="h-full w-full object-cover object-[30%_16%] opacity-50"
+          />
+        </div>
+       <div className="relative z-10 flex w-full flex-col items-center">
         <section aria-label="Agente libre" className="relative flex w-full flex-col items-center">
           <h1 className="text-center text-[26px] font-light tracking-[-0.01em] text-ink sm:text-[34px]">
             ¿Por dónde empezamos?
           </h1>
           <form
-            className="mt-7 flex w-full items-center gap-2 rounded-[28px] border border-line bg-surface py-2 pl-5 pr-2 shadow-card transition-colors focus-within:border-line-strong"
+            className="mt-5 flex w-full items-center gap-2 rounded-[28px] border border-line bg-surface py-2 pl-5 pr-2 shadow-card transition-colors focus-within:border-line-strong"
             onSubmit={(event) => {
               event.preventDefault();
               submit();
@@ -343,7 +359,7 @@ export default function HomeView({
             </button>
           </div>
         </section>
-        <TokenUsagePanel token={token} />
+        <TokenUsagePanel token={token} startCollapsed={queue.length > 0 || feedNotifications.length > 0} />
         {conversations.length > 0 && (
           <section aria-label="Conversaciones anteriores" className="mt-8 w-full">
             <h2 className="text-[13px] font-medium text-ink-3">Conversaciones anteriores</h2>
@@ -447,7 +463,7 @@ export default function HomeView({
               </div>
             )}
             {feedNotifications.length > 0 && (
-              <ul className={`flex flex-col ${activeApproval ? "mt-3" : "mt-1"}`}>
+              <ul className={`flex max-h-[34vh] flex-col overflow-y-auto overscroll-contain pr-1 ${activeApproval ? "mt-3" : "mt-1"}`}>
                 {feedNotifications.map((notification) => (
                   <li
                     key={notification.id}
@@ -515,6 +531,7 @@ export default function HomeView({
             )}
           </section>
         )}
+       </div>
        </div>
       </div>
     </div>

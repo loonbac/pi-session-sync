@@ -35,12 +35,21 @@ const LEVEL_FILL = [
 
 type UsageView = "year" | "month";
 
-export default function TokenUsagePanel({ token }: { token: string }) {
+export default function TokenUsagePanel({
+  token,
+  startCollapsed = false
+}: {
+  token: string;
+  /** Con notificaciones pendientes el panel arranca colapsado para no empujar el Inicio fuera de pantalla. */
+  startCollapsed?: boolean;
+}) {
   const [report, setReport] = useState<TokenUsageReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [view, setView] = useState<UsageView>("year");
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const open = userOpen ?? !startCollapsed;
 
   const generated = useMemo(() => {
     const parsed = report?.generatedAt ? new Date(report.generatedAt) : new Date();
@@ -113,12 +122,12 @@ export default function TokenUsagePanel({ token }: { token: string }) {
   return (
     <section
       aria-label="Uso de tokens"
-      className="mt-6 w-full rounded-[12px] border border-line bg-surface p-4 shadow-card sm:p-5"
+      className="mt-3 w-full overflow-x-clip rounded-[12px] border border-line bg-surface p-4 shadow-card"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 className="text-[14px] font-semibold text-ink">Uso de tokens</h2>
         {report && (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] tabular-nums text-ink-3">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] tabular-nums text-ink-3">
             <span>
               Hoy <strong className="font-semibold text-ink">{formatTokenCount(report.today)}</strong>
             </span>
@@ -130,7 +139,7 @@ export default function TokenUsagePanel({ token }: { token: string }) {
             </span>
           </p>
         )}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-1">
           <button
             type="button"
             aria-label={view === "year" ? "Año anterior" : "Mes anterior"}
@@ -139,7 +148,7 @@ export default function TokenUsagePanel({ token }: { token: string }) {
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
           </button>
-          <span className="min-w-[7.5rem] text-center text-[13px] font-medium tabular-nums text-ink capitalize" aria-live="polite">
+          <span className="min-w-[4.25rem] text-center text-[12.5px] font-medium tabular-nums text-ink capitalize" aria-live="polite">
             {periodLabel}
           </span>
           <button
@@ -167,6 +176,15 @@ export default function TokenUsagePanel({ token }: { token: string }) {
           </div>
           <button
             type="button"
+            aria-expanded={open}
+            aria-label={open ? "Colapsar panel de uso de tokens" : "Expandir panel de uso de tokens"}
+            onClick={() => setUserOpen(!open)}
+            className="btn-spring flex size-8 items-center justify-center rounded-full text-ink-3 hover:bg-hover hover:text-ink"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={open ? "rotate-180 transition-transform" : "transition-transform"}><path d="M5 9l7 7 7-7" /></svg>
+          </button>
+          <button
+            type="button"
             onClick={() => setRefreshTick((tick) => tick + 1)}
             disabled={loading}
             className="btn-spring ml-1 rounded-full px-2.5 py-1.5 text-[12.5px] font-medium text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
@@ -192,13 +210,13 @@ export default function TokenUsagePanel({ token }: { token: string }) {
           Calculando el uso desde los transcripts…
         </p>
       ) : (
-        <div className="mt-3.5 overflow-x-auto pb-1">
-          <div className="w-max">
+        open && (
+        <div className="mt-3.5">
             {view === "month" && (
               <div
                 className="mb-1 grid text-[10px] text-ink-3"
                 style={{
-                  gridTemplateColumns: `2rem repeat(${weeks.length}, 9px)`,
+                  gridTemplateColumns: `2rem repeat(${weeks.length}, minmax(0, 1fr))`,
                   gap: "0 2px",
                   marginLeft: 0
                 }}
@@ -211,16 +229,16 @@ export default function TokenUsagePanel({ token }: { token: string }) {
               </div>
             )}
             <div className="flex gap-[6px]">
-              <div className="grid w-7 shrink-0 text-[10px] leading-none text-ink-3" style={{ gridTemplateRows: "repeat(7, 9px)", gap: "2px" }} aria-hidden="true">
+              <div className="grid w-7 shrink-0 text-[10px] leading-none text-ink-3" style={{ gridTemplateRows: "repeat(7, minmax(0, 1fr))", gap: "2px" }} aria-hidden="true">
                 {WEEKDAY_LABELS.map((label, index) => (
                   <span key={index} className="flex items-center">{label}</span>
                 ))}
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 {view === "year" && (
                   <div
                     className="mb-1 grid text-[10px] capitalize text-ink-3"
-                    style={{ gridTemplateColumns: `repeat(${weeks.length}, 9px)`, gap: "0 2px" }}
+                    style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gap: "0 2px" }}
                     aria-hidden="true"
                   >
                     {monthLabels.map((label, index) => (
@@ -233,8 +251,8 @@ export default function TokenUsagePanel({ token }: { token: string }) {
                   role="img"
                   aria-label={`Mapa de calor de tokens de ${periodLabel}`}
                   style={{
-                    gridTemplateRows: "repeat(7, 9px)",
-                    gridAutoColumns: "9px",
+                    gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`,
+                    gridTemplateRows: "repeat(7, auto)",
                     gridAutoFlow: "column",
                     gap: "2px"
                   }}
@@ -244,7 +262,7 @@ export default function TokenUsagePanel({ token }: { token: string }) {
                       <div
                         key={`${weekIndex}-${cell.date}`}
                         title={`${cell.date} — ${cell.tokens.toLocaleString("es")} tokens`}
-                        className="size-[9px] rounded-[2px]"
+                        className="aspect-square w-full rounded-[2px]"
                         style={{
                           backgroundColor: cell.inPeriod ? LEVEL_FILL[cell.level] : "transparent",
                           opacity: cell.inPeriod ? 1 : 0
@@ -262,8 +280,8 @@ export default function TokenUsagePanel({ token }: { token: string }) {
               ))}
               <span>Más</span>
             </div>
-          </div>
         </div>
+        )
       )}
     </section>
   );
