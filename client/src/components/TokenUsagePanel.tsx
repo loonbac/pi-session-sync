@@ -264,12 +264,20 @@ export default function TokenUsagePanel({
       ) : (
         open && (
         <div className="mt-3.5">
+          <div
+            style={{
+              maxWidth:
+                view === "month"
+                  ? `calc(2rem + ${weeks.length * 18 + Math.max(0, weeks.length - 1) * 3}px)`
+                  : undefined
+            }}
+          >
             {view === "month" && (
               <div
-                className="mb-1 grid text-[10px] text-ink-3"
+                className="mb-1 grid text-[10px] capitalize text-ink-3"
                 style={{
                   gridTemplateColumns: `2rem repeat(${weeks.length}, minmax(0, 1fr))`,
-                  gap: "0 2px",
+                  gap: "0 3px",
                   marginLeft: 0
                 }}
                 aria-hidden="true"
@@ -281,7 +289,11 @@ export default function TokenUsagePanel({
               </div>
             )}
             <div className="flex gap-[6px]">
-              <div className="grid w-7 shrink-0 text-[10px] leading-none text-ink-3" style={{ gridTemplateRows: "repeat(7, minmax(0, 1fr))", gap: "2px" }} aria-hidden="true">
+              <div
+                className="grid w-7 shrink-0 text-[10px] leading-none text-ink-3"
+                style={{ gridTemplateRows: "repeat(7, minmax(0, 1fr))", gap: view === "month" ? "3px" : "2px" }}
+                aria-hidden="true"
+              >
                 {WEEKDAY_LABELS.map((label, index) => (
                   <span key={index} className="flex items-center">{label}</span>
                 ))}
@@ -306,7 +318,7 @@ export default function TokenUsagePanel({
                     gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`,
                     gridTemplateRows: "repeat(7, auto)",
                     gridAutoFlow: "column",
-                    gap: "2px"
+                    gap: view === "month" ? "3px" : "2px"
                   }}
                 >
                   {weeks.flatMap((week, weekIndex) =>
@@ -325,13 +337,14 @@ export default function TokenUsagePanel({
                 </div>
               </div>
             </div>
-            <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-ink-3">
-              <span>Menos</span>
-              {LEVEL_FILL.map((fill, index) => (
-                <span key={index} className="size-[9px] rounded-[2px]" style={{ backgroundColor: fill }} aria-hidden="true" />
-              ))}
-              <span>Más</span>
-            </div>
+          </div>
+          <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-ink-3">
+            <span>Menos</span>
+            {LEVEL_FILL.map((fill, index) => (
+              <span key={index} className="size-[9px] rounded-[2px]" style={{ backgroundColor: fill }} aria-hidden="true" />
+            ))}
+            <span>Más</span>
+          </div>
         </div>
         )
       )}
