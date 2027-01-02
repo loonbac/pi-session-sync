@@ -34,12 +34,22 @@ export interface HomeNotification {
 export interface HomeAgentInfo {
   sessionId: string | null;
   live: boolean;
-  conversations?: Array<{ sessionId: string; live: boolean }>;
+  conversations?: Array<{
+    sessionId: string;
+    live: boolean;
+    name?: string;
+    updatedAt?: number;
+    mode?: "persistent" | "close-on-switch";
+  }>;
 }
+
+export type HomeConversationMode = "persistent" | "close-on-switch";
 
 export interface HomeConversation {
   sessionId: string;
   name: string;
+  live?: boolean;
+  mode?: HomeConversationMode;
   /** Last activity, ms epoch. */
   at: number;
 }
@@ -179,21 +189,21 @@ function QueueQuestionItem({
 
 export default function HomeView({
   token,
-  homeAgent,
   conversations,
   pendingApprovals,
   notifications,
   onOpenSession,
+  onSetConversationMode,
   onNewWorkspace,
   onOpenEngram,
   onNotice
 }: {
   token: string;
-  homeAgent: HomeAgentInfo;
   conversations: HomeConversation[];
   pendingApprovals: HomePendingApproval[];
   notifications: HomeNotification[];
   onOpenSession: (sessionId: string) => void;
+  onSetConversationMode?: (sessionId: string, mode: HomeConversationMode) => void;
   onNewWorkspace: () => void;
   onOpenEngram: () => void;
   onNotice: (message: string) => void;
@@ -225,11 +235,13 @@ export default function HomeView({
 
   // "fresh" starts a brand-new free conversation (the hero composer);
   // "latest" resumes the most recent one (the Continuar chip / history).
-  const openHomeAgent = async (mode: "fresh" | "latest") => {
+  const openHomeAgent = async (mode: "fresh" | "latest", resumeSessionId?: string) => {
     const response = await fetch("./home-agent/start", {
       method: "POST",
       headers: { "content-type": "application/json", ...authHeaders(token) },
-      body: JSON.stringify(mode === "fresh" ? { fresh: true } : {})
+      body: JSON.stringify(
+        resumeSessionId ? { resumeSessionId } : mode === "fresh" ? { fresh: true } : {}
+      )
     });
     if (!response.ok) throw new Error(`home-agent ${response.status}`);
     const data = (await response.json()) as { sessionId?: unknown };
@@ -257,11 +269,11 @@ export default function HomeView({
       .finally(() => setStarting(false));
   };
 
-  const continueConversation = () => {
+  const resumeConversation = (sessionId: string) => {
     if (starting) return;
     setStarting(true);
-    void openHomeAgent("latest")
-      .catch(() => onNotice("no se pudo abrir el agente de Inicio"))
+    void openHomeAgent("latest", sessionId)
+      .catch(() => onNotice("no se pudo reanudar la conversación anterior"))
       .finally(() => setStarting(false));
   };
 
@@ -329,16 +341,6 @@ export default function HomeView({
             >
               Memoria Engram
             </button>
-            {homeAgent.live && (
-              <button
-                type="button"
-                disabled={starting}
-                onClick={continueConversation}
-                className="btn-spring rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink-2 shadow-card hover:text-ink disabled:opacity-50"
-              >
-                Continuar conversación
-              </button>
-            )}
           </div>
         </section>
         <TokenUsagePanel token={token} />
@@ -347,17 +349,54 @@ export default function HomeView({
             <h2 className="text-[13px] font-medium text-ink-3">Conversaciones anteriores</h2>
             <ul className="mt-2 flex flex-col">
               {conversations.map((conversation) => (
-                <li key={conversation.sessionId}>
+                <li
+                  key={conversation.sessionId}
+                  className="group flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] px-2.5 py-2 transition-colors hover:bg-hover"
+                >
                   <button
                     type="button"
-                    onClick={() => onOpenSession(conversation.sessionId)}
-                    className="btn-spring flex w-full items-center justify-between gap-3 rounded-[10px] px-2.5 py-2.5 text-left hover:bg-hover"
+                    onClick={() =>
+                      conversation.live === false
+                        ? resumeConversation(conversation.sessionId)
+                        : onOpenSession(conversation.sessionId)
+                    }
+                    className="flex min-w-0 flex-1 basis-48 items-center justify-between gap-3 py-0.5 text-left transition-colors"
                   >
                     <span className="min-w-0 truncate text-[14.5px] text-ink">{conversation.name}</span>
                     <span className="shrink-0 text-[12.5px] tabular-nums text-ink-3">
                       {conversationDate.format(new Date(conversation.at))}
                     </span>
                   </button>
+                  {onSetConversationMode && (
+                    <div className="ml-auto flex shrink-0 items-center gap-1" role="group" aria-label={`Modo de la sesión ${conversation.name}`}>
+                      <button
+                        type="button"
+                        aria-pressed={(conversation.mode ?? "persistent") === "persistent"}
+                        onClick={() => onSetConversationMode(conversation.sessionId, "persistent")}
+                        title="Mantener la sesión activa siempre (por defecto)"
+                        className={`inline-flex min-h-9 items-center rounded-full px-2.5 text-[11px] font-medium transition-colors sm:min-h-8 ${
+                          (conversation.mode ?? "persistent") === "persistent"
+                            ? "bg-green-tint text-green"
+                            : "text-ink-3 hover:bg-hover hover:text-ink"
+                        }`}
+                      >
+                        Persistente
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={(conversation.mode ?? "persistent") === "close-on-switch"}
+                        onClick={() => onSetConversationMode(conversation.sessionId, "close-on-switch")}
+                        title="Cerrar esta sesión al cambiar a otra"
+                        className={`inline-flex min-h-9 items-center rounded-full px-2.5 text-[11px] font-medium transition-colors sm:min-h-8 ${
+                          (conversation.mode ?? "persistent") === "close-on-switch"
+                            ? "bg-orange-tint text-orange"
+                            : "text-ink-3 hover:bg-hover hover:text-ink"
+                        }`}
+                      >
+                        Cerrar al cambiar
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

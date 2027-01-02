@@ -10,6 +10,7 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
 - **Comandos:**
   - Prueba de un archivo: `npx tsx --test tests/<archivo>.test.ts` (en la raíz)
   - Pruebas completas: `npm test` (raíz; `pretest` corre `scripts/ensure-shell.mjs`, que despliega el shell si falta `pwa/index.html`)
+  - Puerta de dispositivos (obligatoria, sección 10): `npm run test:devices` (matriz 320/390/768 + navegación móvil, aislada con stub)
   - Lint / tipos: `npm run lint` (`eslint .`, `eslint.config.mjs`). Tipos raíz: `npm run build` (`tsc -p tsconfig.json`). Tipos del cliente: `npx tsc -p tsconfig.json --noEmit` dentro de `client/`
   - Build: raíz `npm run build`; cliente `npm run build` dentro de `client/` (`tsc --noEmit` + `vite build`)
   - Deploy del shell: `npm run deploy` dentro de `client/` (estampa `client/src/version.ts` por conteo de commits y copia `client/dist` a `pwa/`)
@@ -32,6 +33,9 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
 | `src/sync/token-usage.ts` | Agregado diario de tokens de asistente desde los transcripts JSONL del daemon (caché por archivo `mtime+size`), para el heatmap del Inicio (`GET /token-usage`) | `createTokenUsageAggregator`, `tokenDaysFromTranscript`, `TokenUsageReport`, `TokenUsageDay` |
   | `src/sync/web-push.ts` | Almacén de suscripciones, llaves VAPID y envío cifrado de notificaciones Web Push | `createWebPushService`, `createPushSubscriptionStore`, `loadOrCreateVapidKeys`, `generateVapidKeys`, `createVapidAuthHeader`, `encryptWebPushPayload`, `validatePushSubscription`, `sendWebPushNotification` |
   | `src/sync/workspaces.ts` | Store JSON de workspaces (carpetas git elegidas desde la PWA) con persistencia atómica | `createWorkspaceStore`, `WorkspaceRecord`, `WorkspaceStore`, `WorkspaceStoreOptions` |
+  | `src/sync/workspace-git.ts` | Inspector git de solo lectura por workspace (HEAD, árbol de trabajo, ramas locales/remotas, worktrees, commits, stashes, tags, remotos) | `inspectWorkspaceGit`, `WorkspaceGitSnapshot`, `WorkspaceGitError`, parsers puros |
+  | `src/sync/workspace-files.ts` | Listado de archivos del workspace (git ls-files, gitignore-aware) con indicadores de estado git por archivo y lectura de texto acotada/sanitizada para el visor | `listWorkspaceFiles`, `readWorkspaceTextFile`, `WorkspaceFileEntry`, `WorkspaceFileError` |
+  | `src/sync/client-errors.ts` | Telemetría de errores de la PWA (`POST/GET /client-errors`): log JSONL acotado y sanitizado (sin tokens), consultable con auth | `createClientErrorLog`, `ClientErrorLog`, `formatClientErrorLogLine`, `sanitizeClientUrl` |
   | `src/sync/folders.ts` | Listado de carpetas del host del daemon acotado a `PI_SYNC_FS_ROOT`, con marca `isGit` | `listFolders`, `isGitDirectory`, `FolderListing`, `FolderEntry` |
   | `src/sync/session-manager.ts` | Sesiones Pi gestionadas: lanza `pi --mode rpc` por workspace (`--session-id` nueva, `--session` para reanudar), las detiene ordenadamente y las cierra al apagar el daemon | `createSessionManager`, `SessionManager` |
   | `src/sync/plugin-updater.ts` | Comprobación periódica y actualización de plugins de Pi con máquina de estados explícita (`idle`/`checking`/`available`/`updating`/`error`), cierre y reapertura de sesiones gestionadas | `createPluginUpdater`, `PluginUpdater`, `PluginUpdaterOptions` |
@@ -46,8 +50,8 @@ revisión nativa y entrega están en el `AGENTS.md` global y no se repiten aquí
   | `service/` | Servicios de la VPS versionados: meditación de Engram (prompts + runner), unidades systemd de usuario y persona Ressy (overlay + sync) | `scripts/install-vps-services.sh` los instala en `$HOME` (idempotente); `sync-ressy-persona --check` verifica la persona |
   | `client/src/` | PWA en React: arranque y lista de sesiones (`main.tsx`), chat y composer (`chat.tsx`), versión (`version.ts`) | Shell estático servido desde `pwa/` |
   | `client/src/*.css` | Estilos de la PWA: tokens/Tailwind (`tokens.css`), skin Roam (`roam.css`), animaciones (`motion.css`) y contención de scroll (`scroll.css`) | Hojas importadas desde `main.tsx` y `chat.tsx` |
-  | `client/src/lib/` | Helpers puros y hooks compartidos (`attachment`, `auth-headers`, `bot-colors`, `cn`, `code-diff`, `dictation`, `echo`, `folders`, `markdown`, `notification-sound`, `notifications`, `pinned-scroll`, `prefetch`, `prompt-token`, `streaming`, `streaming-text`, `subagent-tree`, `theme`, `thread-grouping`, `token-usage`, `use-keyboard-height`, `use-scroll-lock`, `use-visual-height`, `work-indicator`, `workspaces`) | Exports de cada archivo, cubiertos por tests en `tests/pwa-*.test.ts` |
-  | `client/src/components/` | Componentes de dominio (`BotIcon.tsx`, `CodeBlock.tsx`, `EngramView.tsx`, `HomeWallpaper.tsx`, `NotificationToggle.tsx`, `PluginUpdateBanner.tsx`, `QuotaPanel.tsx`, `SubagentResultCard.tsx`, `ThemeToggle.tsx`, `TodoTasks.tsx`, `TokenUsagePanel.tsx`, `ToolChips.tsx`, `WorkspacePicker.tsx`, `WorkspacesSection.tsx`) | Export `default` de cada componente y tipos (`TodoTask`, `ToolStep`, `ToolDetailLine`, `PluginUpdateState`, etc.) |
+  | `client/src/lib/` | Helpers puros y hooks compartidos (`attachment`, `auth-headers`, `bot-colors`, `client-error-reporter`, `cn`, `code-diff`, `dictation`, `echo`, `folders`, `git-graph`, `markdown`, `notification-sound`, `notifications`, `pinned-scroll`, `prefetch`, `prompt-token`, `streaming`, `streaming-text`, `subagent-tree`, `theme`, `thread-grouping`, `token-usage`, `use-keyboard-height`, `use-scroll-lock`, `use-visual-height`, `work-indicator`, `workspace-git`, `workspace-files`, `workspaces`) | Exports de cada archivo, cubiertos por tests en `tests/pwa-*.test.ts` |
+  | `client/src/components/` | Componentes de dominio (`BotIcon.tsx`, `CodeBlock.tsx`, `EngramView.tsx`, `ErrorBoundary.tsx`, `FileTypeIcon.tsx`, `GitGraphView.tsx`, `HomeWallpaper.tsx`, `NotificationToggle.tsx`, `PluginUpdateBanner.tsx`, `QuotaPanel.tsx`, `SubagentResultCard.tsx`, `ThemeToggle.tsx`, `TodoTasks.tsx`, `TokenUsagePanel.tsx`, `ToolChips.tsx`, `WorkspaceGitDrawer.tsx`, `WorkspaceFilesDrawer.tsx`, `WorkspacePicker.tsx`, `WorkspacesSection.tsx`) | Export `default` de cada componente y tipos (`TodoTask`, `ToolStep`, `ToolDetailLine`, `PluginUpdateState`, etc.) |
   | `client/src/components/atoms/` | Átomos de UI reutilizables (`Button.tsx`, `HoldButton.tsx`) | `Button`, `buttonVariants`, `ButtonVariant`, `HoldButton` |
   | `client/src/components/primitives/` | Primitivas de UI (`ApprovalCard.tsx`, `ApprovalConfirm.tsx`, `GlideMenu.tsx`, `TaskRows.tsx`, `ThinkingState.tsx`) | Export `default`, `toggleAnswer` y tipos (`ApprovalQuestion`, `TaskRow`, `ThinkingRow`) |
   | `pwa/group.js` | Agrupación pura y sin DOM de sesiones por proyecto (`cwd`), compartida entre cliente y tests | `projectNameOf`, `groupByProject`, `sortGroupsByOpenTime`, `joinSpacesWithSessions` |
@@ -332,3 +336,43 @@ más lento, un PR por mejora con números de antes y después.
 5. Correr el flujo completo una vez, con evidencia. Después, quitar de los workflows viejos
    los jobs que ya están en `ci/checks` y marcar `attestation` como check requerido.
 
+
+## 10. Puerta obligatoria de dispositivos (matriz PWA) antes de entregar diseño
+
+La PWA se usa en celular, tablet, laptop y desktop: un cambio visual no está
+terminado hasta probarse en varias resoluciones. Esto es **obligatorio y
+determinista**, no una recomendación.
+
+Skill obligatoria: `skills/pwa-device-matrix/SKILL.md` (cargarla antes
+de cualquier cambio de diseño/layout en `client/`).
+
+### Cuándo corre
+
+1. **Antes de commitear** cualquier cambio que toque `client/` (diseño, layout,
+   componentes, CSS, navegación): correr la puerta completa.
+2. **Antes de hacer push / abrir PR / actualizar la PWA en producción**
+   (`vps-hostbrr`): la puerta debe estar en verde sobre el árbol que se publica.
+   Si falla o no puede correr (sin navegador en PATH), se reporta **bloqueada**;
+   nunca se publica afirmando que pasó.
+3. Exención única: cambios sin diff en `client/` (solo backend/tests/docs). Declararla
+   explícitamente en el reporte.
+
+### La puerta (en este orden)
+
+1. Si el shell desplegado está desactualizado frente a `client/src`:
+   `(cd client && npm run deploy)`.
+2. `npm run test:devices` — matriz determinista aislada (320×568, 390×844,
+   768×1024; stub sin sesiones reales) + navegación móvil. Debe pasar al 100 %.
+3. Capturas visuales 390×844 (lista, Inicio, chat) y desktop con navegador real
+   contra el stub; leer cada imagen (nunca una captura a mitad de animación).
+4. Comparar contra `PRODUCT.md`/`DESIGN.md` y listar **todo** lo sospechoso,
+   aunque parezca un patrón: el humano clasifica error vs patrón. Nada se da
+   por bueno por costumbre del propio autor.
+
+### Sobre hacerlo automático antes del push
+
+Hoy el repo no tiene `ci/` ni hooks instalados (ver sección 9: adoptarlo es un
+cambio aparte propuesto al usuario). Hasta adoptarlo, la puerta es el comando
+determinista anterior, ejecutado y reportado en cada entrega que toque la PWA.
+Si se adopta `ci-local`, `npm run test:devices` entra en `ci/checks` en el mismo
+cambio de adopción — nunca antes sin el kit completo.

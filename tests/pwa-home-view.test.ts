@@ -18,7 +18,7 @@ test("HomeView: agente libre + notificaciones, arranca con POST ./home-agent/sta
   assert.match(src, /Notificaciones/, "sección de notificaciones");
   assert.match(src, /¿Por dónde empezamos\?/, "saludo hero centrado");
   assert.match(src, /Preguntarle al agente/, "composer píldora central");
-  assert.match(src, /Continuar conversación/, "chip para seguir la conversación viva");
+  assert.doesNotMatch(src, /Continuar conversación/, "sin chip redundante: Conversaciones anteriores ya cubre continuar");
   assert.match(src, /Conversaciones anteriores/, "lista de conversaciones título-fecha bajo el composer");
   assert.match(src, /Intl\.DateTimeFormat\("es"/, "fechas estilo 23 dic");
   assert.match(src, /fetch\(\s*["']\.\/home-agent\/start["']/, "arranca la sesión del agente");

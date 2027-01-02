@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { StrictMode, Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
 import "./motion.css";
@@ -21,6 +21,15 @@ import QuotaPanel, {
   type QuotaSnapshot
 } from "./components/QuotaPanel";
 import WorkspacePicker from "./components/WorkspacePicker";
+import ErrorBoundary from "./components/ErrorBoundary";
+import {
+  createClientErrorReporter,
+  extractErrorDetails,
+  type ClientErrorReporter
+} from "./lib/client-error-reporter";
+import { APP_VERSION } from "./version";
+const WorkspaceGitDrawer = lazy(() => import("./components/WorkspaceGitDrawer"));
+const WorkspaceFilesDrawer = lazy(() => import("./components/WorkspaceFilesDrawer"));
 import WorkspacesSection from "./components/WorkspacesSection";
 import HomeView, { type HomeAgentInfo, type HomeNotification } from "./components/HomeView";
 import PluginUpdateBanner, {
@@ -388,82 +397,165 @@ function UpdatePill() {
  * then cross-faded out via View Transition. The token gate skips it.
  */
 function BootSkeletonScreen() {
-  const railBar = (label: string, key: number) => (
-    <div key={key} className="relative flex min-h-11 items-center gap-2.5 rounded-[8px] px-2.5" aria-hidden="true">
-      <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
-      <span className="invisible relative size-5 shrink-0" />
-      <span className="invisible relative min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">{label}</span>
-    </div>
-  );
   return (
     <div className="anim-panel-enter fixed inset-0 z-[90] flex bg-canvas" role="status" aria-label="Cargando Ressy-Agents">
-      <aside className="hidden w-[280px] shrink-0 flex-col gap-2 border-r border-line p-3 md:flex" aria-hidden="true">
-        <div className="relative h-7 w-36">
-          <div className="anim-skeleton absolute inset-0 rounded-[8px]" />
-          <p className="invisible relative px-2 py-1 text-[15px] font-semibold leading-snug">Ressy-Agents</p>
-        </div>
-        {railBar("Nuevo workspace", 0)}
-        {railBar("Memoria Engram", 1)}
-        <div className="relative flex h-9 items-center rounded-[10px] border border-line px-3.5">
-          <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
-          <p className="invisible relative text-[13.5px] leading-snug">Buscar</p>
-        </div>
-        {[0, 1, 2].map((row) => (
-          <div key={row} className="relative flex min-h-11 items-center gap-1 rounded-[10px] border border-line px-2.5" aria-hidden="true">
-            <div className="anim-skeleton absolute inset-0 rounded-[10px]" />
-            <span className="invisible relative size-7 shrink-0" />
-            <span className="invisible relative min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">workspace</span>
-            <span className="invisible relative size-11 shrink-0" />
-            <span className="invisible relative size-11 shrink-0" />
+      <aside className="hidden w-[304px] shrink-0 flex-col border-r border-line bg-canvas md:flex" aria-hidden="true">
+        {/* Rail header (matches .roam-rail-head 64px) */}
+        <div className="flex min-h-[64px] shrink-0 items-center justify-between border-b border-line px-4">
+          <div className="flex items-center gap-2.5">
+            <span className="relative size-6 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            </span>
+            <span className="relative">
+              <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <span className="invisible relative text-[15px] font-semibold leading-snug">Ressy-Agents</span>
+            </span>
           </div>
-        ))}
-        <div className="mt-auto flex flex-col gap-1.5" aria-hidden="true">
-          {[0, 1, 2].map((row) => (
-            <div key={row} className="relative">
-              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-              <p className="invisible relative px-2 py-0.5 text-[12px] leading-[1.45]">cuota del proveedor</p>
-            </div>
-          ))}
+          <span className="relative size-8 shrink-0">
+            <span className="anim-skeleton absolute inset-0 rounded-control" />
+          </span>
+        </div>
+
+        {/* Rail body: Inicio + Workspaces (no removed search/actions) */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-2.5">
+          <div className="flex min-h-11 items-center gap-2.5 rounded-[8px] bg-surface px-2.5">
+            <span className="relative size-5 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+            </span>
+            <span className="relative w-16">
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+              <span className="invisible relative text-[14px] font-medium leading-snug">Inicio</span>
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="relative ml-1 w-20">
+              <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+              <span className="invisible relative text-[12px] font-medium leading-snug">Workspaces</span>
+            </span>
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="flex min-h-11 items-center gap-1 rounded-[10px] border border-line bg-surface pr-1">
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative h-3.5 w-2.5">
+                    <span className="anim-skeleton absolute inset-0 rounded-[2px]" />
+                  </span>
+                </span>
+                <span className="relative size-5 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                </span>
+                <span className={`relative mx-1.5 min-w-0 flex-1 ${row === 1 ? "max-w-[96px]" : "max-w-[120px]"}`}>
+                  <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+                  <span className="invisible relative block truncate text-[14px] font-medium leading-snug">workspace</span>
+                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative size-5">
+                    <span className="anim-skeleton absolute inset-0 rounded-control" />
+                  </span>
+                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative size-5">
+                    <span className="anim-skeleton absolute inset-0 rounded-control" />
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Unified footer bar: Uso ⌃ + ThemeToggle */}
+        <div className="mt-auto flex items-center justify-between border-t border-line px-3 py-2">
+          <span className="relative w-16">
+            <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <span className="invisible relative px-1.5 py-1 text-[13px] leading-snug">Uso ⌃</span>
+          </span>
+          <span className="relative size-8 shrink-0">
+            <span className="anim-skeleton absolute inset-0 rounded-full" />
+          </span>
         </div>
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col gap-3 p-4" aria-hidden="true">
-        <div className="flex justify-end pl-6 sm:pl-12">
-          <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
-            <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
-            <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">Mensaje anterior del usuario ocupando su lugar real</p>
-          </div>
+
+      {/* Main pane with reserved 64px .roam-main-topbar */}
+      <main className="flex min-w-0 flex-1 flex-col" aria-hidden="true">
+        <div className="flex min-h-[64px] shrink-0 flex-col justify-center gap-1 border-b border-line px-4">
+          <span className="relative w-36">
+            <span className="anim-skeleton absolute inset-0 rounded-[6px]" />
+            <span className="invisible relative text-[15px] font-semibold leading-snug">Sesión activa</span>
+          </span>
+          <span className="relative w-52">
+            <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+            <span className="invisible relative text-[13px] leading-snug">Estado actual de la sesión</span>
+          </span>
         </div>
-        <div className="flex flex-col gap-1.5 pr-6 sm:pr-12">
-          <div className="relative">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Primera línea completa de la respuesta del asistente ocupando su lugar</p>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+          <div className="flex justify-end pl-6 sm:pl-12">
+            <div className="relative max-w-[min(90%,40rem)] sm:max-w-[min(80%,40rem)]">
+              <div className="anim-skeleton absolute inset-0 rounded-[14px]" />
+              <p className="invisible relative px-4 py-2.5 text-[17px] leading-[1.45]">Mensaje anterior del usuario ocupando su lugar real</p>
+            </div>
           </div>
-          <div className="relative">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Segunda línea también completa con más texto invisible de relleno</p>
+          <div className="flex flex-col gap-1.5 pr-6 sm:pr-12">
+            <div className="relative">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Primera línea completa de la respuesta del asistente ocupando su lugar</p>
+            </div>
+            <div className="relative">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">Segunda línea también completa con más texto invisible de relleno</p>
+            </div>
+            <div className="relative w-1/2">
+              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
+              <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">corta</p>
+            </div>
           </div>
-          <div className="relative w-1/2">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-1 py-0.5 text-[17px] leading-[1.6]">corta</p>
+          {/* Stacked composer skeleton matching PromptBar */}
+          <div className="mt-auto flex flex-col gap-2 rounded-[16px] border border-line bg-surface p-3">
+            <span className="relative w-48">
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+              <span className="invisible relative text-[15px] leading-snug">Escribe un mensaje…</span>
+            </span>
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-1.5">
+                <span className="relative size-7">
+                  <span className="anim-skeleton absolute inset-0 rounded-control" />
+                </span>
+                <span className="relative h-7 w-24">
+                  <span className="anim-skeleton absolute inset-0 rounded-control" />
+                </span>
+              </div>
+              <span className="relative size-7">
+                <span className="anim-skeleton absolute inset-0 rounded-full" />
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="relative mt-auto h-14 rounded-[16px] border border-line">
-          <div className="anim-skeleton absolute inset-0 rounded-[16px]" />
-          <p className="invisible relative px-4 py-4 text-[15px] leading-snug">Escribe un mensaje…</p>
         </div>
       </main>
       {/* Right todo sidebar slot reserved by default: without it the chat
           column is centered in the full width during boot and jumps
           sideways when the loaded session shows its sidebar. */}
       <aside className="hidden w-80 shrink-0 flex-col gap-2 border-l border-line p-3 md:flex" aria-hidden="true">
-        <div className="relative w-28">
-          <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-          <p className="invisible relative px-1 py-0.5 text-[13px] leading-[1.45]">Tareas</p>
+        <div className="mb-0.5 flex items-center gap-2 px-1 py-1">
+          <span className="relative w-14">
+            <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+            <span className="invisible relative text-[13px] font-medium leading-snug">Tareas</span>
+          </span>
+          <span className="relative w-8">
+            <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+            <span className="invisible relative text-[13px] leading-snug">1/3</span>
+          </span>
         </div>
         {[0, 1, 2].map((row) => (
-          <div key={row} className="relative">
-            <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-            <p className="invisible relative px-2 py-2 text-[14px] leading-[1.45]">tarea en curso…</p>
+          <div key={row} className="flex min-h-11 items-center gap-2.5 rounded-[14px] bg-surface px-2.5 shadow-card">
+            <span className="relative size-6 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-full" />
+            </span>
+            <span className={`relative min-w-0 flex-1 ${row === 1 ? "max-w-[130px]" : "max-w-[165px]"}`}>
+              <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+              <span className="invisible relative block truncate text-[13.5px] leading-snug">tarea en curso…</span>
+            </span>
+            <span className="relative ml-auto w-12 shrink-0">
+              <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+              <span className="invisible relative text-[12px] leading-snug">Hecha</span>
+            </span>
           </div>
         ))}
       </aside>
@@ -471,7 +563,22 @@ function BootSkeletonScreen() {
   );
 }
 
+interface ClientErrorBridge {
+  reporter: ClientErrorReporter;
+  onTokenChange: (token: string) => void;
+  onSessionIdChange: (sessionId: string | null) => void;
+}
+
+const ClientErrorContext = createContext<ClientErrorBridge | null>(null);
+
 function App() {
+  const errorBridge = useContext(ClientErrorContext);
+  const handleClientError = useCallback(
+    (input: Parameters<ClientErrorReporter["report"]>[0]) => {
+      void errorBridge?.reporter.report(input);
+    },
+    [errorBridge]
+  );
   const [authState, setAuthState] = useState<AuthState>(() => {
     const initial = readToken();
     return initial ? { kind: "authenticated", mode: "token", token: initial } : { kind: "probing" };
@@ -489,6 +596,8 @@ function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [botColors, setBotColors] = useState<Record<string, string>>(loadStoredBotColors);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [gitWorkspace, setGitWorkspace] = useState<Workspace | null>(null);
+  const [filesWorkspace, setFilesWorkspace] = useState<Workspace | null>(null);
   const [workspacesRefresh, setWorkspacesRefresh] = useState(0);
   const [quota, setQuota] = useState<QuotaSnapshot>(() => ({
     updatedAt: 0,
@@ -521,6 +630,7 @@ function App() {
   const [error, setError] = useState("");
   type MainView =
     | { kind: "empty" }
+    | { kind: "home" }
     | { kind: "session"; sessionId: string }
     | { kind: "engram" };
   const [mainView, setMainView] = useState<MainView>(() => {
@@ -652,7 +762,8 @@ function App() {
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
   const refreshHomeAgent = useCallback(async () => {
-    if (!token) return;
+    // Con Cloudflare Access el token es "" y autentica la cookie: no abortar.
+    if (!isAuthenticated) return;
     try {
       const response = await fetch("./home-agent", { headers: authHeaders(token) });
       if (!response.ok) return;
@@ -663,7 +774,19 @@ function App() {
               ? [
                   {
                     sessionId: (entry as { sessionId: string }).sessionId,
-                    live: (entry as { live?: unknown }).live === true
+                    live: (entry as { live?: unknown }).live === true,
+                    name:
+                      typeof (entry as { name?: unknown }).name === "string"
+                        ? (entry as { name: string }).name
+                        : undefined,
+                    updatedAt:
+                      typeof (entry as { updatedAt?: unknown }).updatedAt === "number"
+                        ? (entry as { updatedAt: number }).updatedAt
+                        : undefined,
+                    mode:
+                      (entry as { mode?: unknown }).mode === "close-on-switch"
+                        ? ("close-on-switch" as const)
+                        : ("persistent" as const)
                   }
                 ]
               : []
@@ -677,14 +800,32 @@ function App() {
     } catch {
       // Sin estado legible, Inicio simplemente no anuncia al agente todavía.
     }
-  }, [token]);
+  }, [token, isAuthenticated]);
 
   useEffect(() => {
     void refreshHomeAgent();
   }, [refreshHomeAgent]);
 
+  const setHomeConversationMode = useCallback(
+    async (sessionId: string, mode: "persistent" | "close-on-switch") => {
+      try {
+        const response = await fetch("./home-agent/mode", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...authHeaders(token) },
+          body: JSON.stringify({ sessionId, mode })
+        });
+        if (!response.ok) throw new Error(`home-agent/mode ${response.status}`);
+        await refreshHomeAgent();
+      } catch {
+        pushToast("no se pudo guardar el modo de la sesión", "error");
+      }
+    },
+    [token, refreshHomeAgent]
+  );
+
+
   useEffect(() => {
-    if (mainView.kind === "empty") void refreshHomeAgent();
+    if (mainView.kind === "empty" || mainView.kind === "home") void refreshHomeAgent();
   }, [mainView.kind, refreshHomeAgent]);
 
   const prevPluginKindRef = useRef(pluginUpdate.kind);
@@ -913,8 +1054,16 @@ function App() {
             boundary = buffer.indexOf("\n\n");
           }
         }
-      } catch {
+      } catch (err) {
         // Red caída, watchdog o abort: se cae al polling y se reintenta el stream.
+        if (!cancelled) {
+          const detail = extractErrorDetails(err);
+          void errorBridge?.reporter.report({
+            kind: "network",
+            message: detail.message,
+            context: { endpoint: "/events" }
+          });
+        }
       } finally {
         if (idleTimer) {
           clearTimeout(idleTimer);
@@ -933,11 +1082,39 @@ function App() {
       if (retryTimer) clearTimeout(retryTimer);
       stopFallback();
     };
-  }, [isAuthenticated, token, refresh, applySessions, fetchQuota, fetchPluginUpdate]);
+  }, [isAuthenticated, token, refresh, applySessions, fetchQuota, fetchPluginUpdate, errorBridge]);
+
+  useEffect(() => {
+    errorBridge?.onTokenChange(token);
+  }, [token, errorBridge]);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      void errorBridge?.reporter.flushPending();
+    }
+  }, [isAuthenticated, errorBridge]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
-  }, [selectedId]);
+    errorBridge?.onSessionIdChange(selectedId);
+  }, [selectedId, errorBridge]);
+
+  const prevSelectedIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = prevSelectedIdRef.current;
+    prevSelectedIdRef.current = selectedId;
+    if (!prev || prev === selectedId) return;
+    const mode =
+      (homeAgent.conversations ?? []).find((c) => c.sessionId === prev)?.mode ?? "persistent";
+    if (mode !== "close-on-switch") return;
+    void fetch("./sessions/stop", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders(token) },
+      body: JSON.stringify({ sessionId: prev })
+    }).catch(() => {
+      pushToast("no se pudo cerrar la sesión anterior", "error");
+    });
+  }, [selectedId, homeAgent.conversations, token]);
 
   useEffect(() => {
     const liveIds = new Set(sessions.map((session) => session.sessionId));
@@ -1376,12 +1553,33 @@ function App() {
           thinkingLevel={selected.thinkingLevel}
           workspaceId={selectedWorkspace?.id}
           openSessionIds={openSessionIds}
+          onOpenGit={selectedWorkspace ? () => setGitWorkspace(selectedWorkspace) : undefined}
+          onOpenFiles={selectedWorkspace ? () => setFilesWorkspace(selectedWorkspace) : undefined}
           onResumeSession={
             selectedWorkspace
               ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
               : undefined
           }
+          onClientError={handleClientError}
         />
+        {gitWorkspace && (
+          <Suspense fallback={null}>
+            <WorkspaceGitDrawer
+              workspace={gitWorkspace}
+              token={token}
+              onClose={() => setGitWorkspace(null)}
+            />
+          </Suspense>
+        )}
+        {filesWorkspace && (
+          <Suspense fallback={null}>
+            <WorkspaceFilesDrawer
+              workspace={filesWorkspace}
+              token={token}
+              onClose={() => setFilesWorkspace(null)}
+            />
+          </Suspense>
+        )}
       </main>
     );
   }
@@ -1402,13 +1600,36 @@ function App() {
   // Conversaciones anteriores en Inicio: solo conversaciones del agente
   // libre (ids persistidos por el daemon), nunca sesiones publicadas desde
   // otro host aunque su cwd no caiga en ningún workspace.
-  const homeConversations = [...allSessions]
-    .filter((session) => isHomeAgentSession(session))
-    .map((session) => ({
-      sessionId: session.sessionId,
-      name: sessionLabel(session),
-      at: Math.max(session.startedAt * 1000, session.livePartial?.updatedAtMs ?? 0)
-    }))
+  const liveHomeIds = new Set(
+    allSessions.filter((session) => isHomeAgentSession(session)).map((session) => session.sessionId)
+  );
+  const offlineHomeConversations = (homeAgent.conversations ?? [])
+    .filter((conversation) => !liveHomeIds.has(conversation.sessionId))
+    .map((conversation) => ({
+      sessionId: conversation.sessionId,
+      name: conversation.name?.trim() ? conversation.name : "Conversación anterior",
+      at: conversation.updatedAt
+        ? conversation.updatedAt < 1_000_000_000_000
+          ? conversation.updatedAt * 1000
+          : conversation.updatedAt
+        : 0,
+      live: false,
+      mode: conversation.mode ?? "persistent"
+    }));
+  const homeConversations = [
+    ...[...allSessions]
+      .filter((session) => isHomeAgentSession(session))
+      .map((session) => ({
+        sessionId: session.sessionId,
+        name: sessionLabel(session),
+        at: Math.max(session.startedAt * 1000, session.livePartial?.updatedAtMs ?? 0),
+        live: true,
+        mode:
+          (homeAgent.conversations ?? []).find((c) => c.sessionId === session.sessionId)?.mode ??
+          "persistent"
+      })),
+    ...offlineHomeConversations
+  ]
     .sort((a, b) => b.at - a.at)
     .slice(0, 12);
   const homePendingApprovals = allSessions.flatMap((session) =>
@@ -1437,6 +1658,37 @@ function App() {
     return <BootSkeletonScreen />;
   }
 
+  if (mainView.kind === "home" && isNarrow) {
+    return (
+      <main className="anim-view-enter flex h-full w-full flex-col overflow-hidden bg-canvas" style={rootStyle}>
+        <div className="flex min-h-[52px] shrink-0 items-center gap-1 border-b border-line px-2">
+          <button
+            type="button"
+            aria-label="Volver a sesiones"
+            onClick={() => withViewTransition(() => setMainView({ kind: "empty" }))}
+            className="btn-spring inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <span className="text-[15px] font-semibold tracking-[-0.015em] text-ink">Inicio</span>
+        </div>
+        <HomeView
+          token={token}
+          conversations={homeConversations}
+          pendingApprovals={homePendingApprovals}
+          notifications={homeNotifications}
+          onOpenSession={setSelectedId}
+          onSetConversationMode={(sessionId, mode) => void setHomeConversationMode(sessionId, mode)}
+          onNewWorkspace={() => withViewTransition(() => setPickerOpen(true))}
+          onOpenEngram={() => withViewTransition(() => setMainView({ kind: "engram" }))}
+          onNotice={(message) => pushToast(message, "error")}
+        />
+      </main>
+    );
+  }
+
   return (
     <div className="roam-app" style={rootStyle}>
       {updateReady && <UpdatePill />}
@@ -1455,9 +1707,9 @@ function App() {
             <div className="roam-rail-actions">
             <button
               type="button"
-              className={`roam-line has-lead${mainView.kind === "empty" ? " is-selected" : ""}`}
-              aria-current={mainView.kind === "empty" ? "page" : undefined}
-              onClick={() => withViewTransition(() => setMainView({ kind: "empty" }))}
+              className={`roam-line has-lead${mainView.kind === "empty" || mainView.kind === "home" ? " is-selected" : ""}`}
+              aria-current={mainView.kind === "empty" || mainView.kind === "home" ? "page" : undefined}
+              onClick={() => withViewTransition(() => setMainView(isNarrow ? { kind: "home" } : { kind: "empty" }))}
             >
               <span className="roam-lead" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -1612,6 +1864,57 @@ function App() {
                 <p className="truncate text-[13px] text-ink-3">Agente libre y notificaciones</p>
               </div>
             )}
+            {selected && selectedWorkspace && (
+              <button
+                type="button"
+                onClick={() => setGitWorkspace(selectedWorkspace)}
+                aria-label={`Estado de git en ${selectedWorkspace.name}`}
+                title="Ver grafo y ramas de git"
+                className="btn-spring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="6" y1="3" x2="6" y2="15" />
+                  <circle cx="18" cy="6" r="3" />
+                  <circle cx="6" cy="18" r="3" />
+                  <path d="M18 9a9 9 0 0 1-9 9" />
+                </svg>
+                <span>Ramas</span>
+              </button>
+            )}
+            {selected && selectedWorkspace && (
+              <button
+                type="button"
+                onClick={() => setFilesWorkspace(selectedWorkspace)}
+                aria-label={`Archivos de ${selectedWorkspace.name}`}
+                title="Ver archivos del proyecto"
+                className="btn-spring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                </svg>
+                <span>Archivos</span>
+              </button>
+            )}
           </header>
           {(() => {
             switch (mainView.kind) {
@@ -1621,15 +1924,16 @@ function App() {
                     <EngramView token={token} embedded />
                   </Suspense>
                 );
+              case "home":
               case "empty":
                 return (
                   <HomeView
                     token={token}
-                    homeAgent={homeAgent}
-                    conversations={homeConversations}
+                              conversations={homeConversations}
                     pendingApprovals={homePendingApprovals}
                     notifications={homeNotifications}
                     onOpenSession={setSelectedId}
+                    onSetConversationMode={(sessionId, mode) => void setHomeConversationMode(sessionId, mode)}
                     onNewWorkspace={() => withViewTransition(() => setPickerOpen(true))}
                     onOpenEngram={() => withViewTransition(() => setMainView({ kind: "engram" }))}
                     onNotice={(message) => pushToast(message, "error")}
@@ -1666,6 +1970,7 @@ function App() {
                         ? (target) => resumeFromEmptySession(selected.sessionId, selectedWorkspace, target)
                         : undefined
                     }
+                    onClientError={handleClientError}
                   />
                 ) : (
                   <div className="roam-main-empty">Elige una sesión del panel izquierdo</div>
@@ -1681,13 +1986,115 @@ function App() {
           onCreated={() => setWorkspacesRefresh((current) => current + 1)}
         />
       )}
+      {gitWorkspace && (
+        <Suspense fallback={null}>
+          <WorkspaceGitDrawer
+            workspace={gitWorkspace}
+            token={token}
+            onClose={() => setGitWorkspace(null)}
+          />
+        </Suspense>
+      )}
+      {filesWorkspace && (
+        <Suspense fallback={null}>
+          <WorkspaceFilesDrawer
+            workspace={filesWorkspace}
+            token={token}
+            onClose={() => setFilesWorkspace(null)}
+          />
+        </Suspense>
+      )}
       <ToastViewport />
     </div>
   );
 }
 
+function Root() {
+  const tokenRef = useRef<string>(readToken());
+  const sessionIdRef = useRef<string | null>(null);
+  const reporter = useMemo(
+    () =>
+      createClientErrorReporter({
+        getToken: () => tokenRef.current,
+        getSessionId: () => sessionIdRef.current,
+        appVersion: APP_VERSION
+      }),
+    []
+  );
+
+  const handleTokenChange = useCallback((next: string) => {
+    tokenRef.current = next;
+  }, []);
+
+  const handleSessionIdChange = useCallback((next: string | null) => {
+    sessionIdRef.current = next;
+  }, []);
+
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      const detail = event.error ? extractErrorDetails(event.error) : { message: event.message || "Script error" };
+      void reporter.report({
+        kind: "js_error",
+        message: detail.message,
+        ...(detail.stack ? { stack: detail.stack } : {}),
+        context: {
+          ...(event.filename ? { filename: event.filename } : {}),
+          ...(event.lineno ? { lineno: event.lineno } : {}),
+          ...(event.colno ? { colno: event.colno } : {})
+        }
+      });
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const detail = extractErrorDetails(event.reason);
+      void reporter.report({
+        kind: "unhandled_rejection",
+        message: detail.message,
+        ...(detail.stack ? { stack: detail.stack } : {})
+      });
+    };
+    const onOnline = () => {
+      void reporter.flushPending();
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [reporter]);
+
+  const bridge = useMemo<ClientErrorBridge>(
+    () => ({
+      reporter,
+      onTokenChange: handleTokenChange,
+      onSessionIdChange: handleSessionIdChange
+    }),
+    [reporter, handleTokenChange, handleSessionIdChange]
+  );
+
+  return (
+    <ErrorBoundary
+      onError={(error, componentStack) => {
+        const detail = extractErrorDetails(error);
+        return reporter.report({
+          kind: "react_boundary",
+          message: detail.message,
+          ...(detail.stack ? { stack: detail.stack } : {}),
+          componentStack
+        });
+      }}
+    >
+      <ClientErrorContext.Provider value={bridge}>
+        <App />
+      </ClientErrorContext.Provider>
+    </ErrorBoundary>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>
 );

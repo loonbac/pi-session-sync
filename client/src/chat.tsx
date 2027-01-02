@@ -33,7 +33,11 @@ interface SessionViewCache {
 }
 
 const sessionViewCache = new Map<string, SessionViewCache>();
-const SESSION_VIEW_CACHE_LIMIT = 20;
+// Bounds are deliberately small: a single PC thread can be ~1MB of JSON
+// (images base64), and retaining 20 of them keeps tens of MB of parsed
+// objects alive in the PWA, enough to OOM WebKit on iOS.
+const SESSION_VIEW_CACHE_LIMIT = 6;
+const SESSION_VIEW_CACHE_MAX_ENTRIES = 250;
 
 function readSessionView(sessionId: string): SessionViewCache | undefined {
   const hit = sessionViewCache.get(sessionId);
@@ -46,6 +50,10 @@ function readSessionView(sessionId: string): SessionViewCache | undefined {
 }
 
 function writeSessionView(sessionId: string, view: SessionViewCache): void {
+  if (view.entries.length > SESSION_VIEW_CACHE_MAX_ENTRIES) {
+    sessionViewCache.delete(sessionId);
+    return;
+  }
   sessionViewCache.delete(sessionId);
   sessionViewCache.set(sessionId, view);
   while (sessionViewCache.size > SESSION_VIEW_CACHE_LIMIT) {
@@ -314,7 +322,10 @@ export default function ChatView({
   thinkingLevel,
   workspaceId,
   openSessionIds = [],
-  onResumeSession
+  onOpenGit,
+  onOpenFiles,
+  onResumeSession,
+  onClientError
 }: {
   sessionId: string;
   name: string;
@@ -336,7 +347,15 @@ export default function ChatView({
   thinkingLevel?: string;
   workspaceId?: string;
   openSessionIds?: readonly string[];
+  onOpenGit?: () => void;
+  onOpenFiles?: () => void;
   onResumeSession?: (target: WorkspaceSession) => Promise<string | null>;
+  onClientError?: (input: {
+    kind: "network";
+    message: string;
+    sessionId: string;
+    context?: Record<string, string | number | boolean | null>;
+  }) => void;
 }) {
   const restoredView = useRef(readSessionView(sessionId)).current;
   const [entries, setEntries] = useState<ChatEntry[]>(() => restoredView?.entries ?? []);
@@ -514,13 +533,21 @@ export default function ChatView({
         if (initial) setInitialLoading(false);
         };
         if (initial) withViewTransition(applyFresh); else applyFresh();
-      } catch {
-        if (mountedRef.current && activityRef.current !== "starting") setError("sin conexión — reintentando…");
+      } catch (err) {
+        if (mountedRef.current && activityRef.current !== "starting") {
+          setError("sin conexión — reintentando…");
+          onClientError?.({
+            kind: "network",
+            message: err instanceof Error && err.message ? err.message : "thread fetch failed",
+            sessionId,
+            context: { endpoint: "/thread", initial }
+          });
+        }
       } finally {
         if (initial && mountedRef.current) setInitialLoading(false);
       }
     },
-    [token, sessionId]
+    [token, sessionId, onClientError]
   );
 
   useEffect(() => {
@@ -1616,6 +1643,55 @@ export default function ChatView({
             headerNote !== "" && <p className="text-[13px] text-ink-3">{headerNote}</p>
           )}
         </div>
+        {!embedded && onOpenFiles && (
+          <button
+            type="button"
+            onClick={onOpenFiles}
+            aria-label="Ver archivos del proyecto"
+            title="Ver archivos del proyecto"
+            className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            </svg>
+          </button>
+        )}
+        {!embedded && onOpenGit && (
+          <button
+            type="button"
+            onClick={onOpenGit}
+            aria-label="Ver grafo y ramas de git"
+            title="Ver grafo y ramas de git"
+            className="btn-spring inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-ink-2 hover:bg-hover hover:text-ink"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="6" y1="3" x2="6" y2="15" />
+              <circle cx="18" cy="6" r="3" />
+              <circle cx="6" cy="18" r="3" />
+              <path d="M18 9a9 9 0 0 1-9 9" />
+            </svg>
+          </button>
+        )}
         {!embedded && <ThemeToggle />}
       </header>
       )}
@@ -2407,14 +2483,20 @@ export default function ChatView({
           </div>
         ) : initialLoading && renderedEntries.length === 0 && !isStarting ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-            <div className="relative w-24">
-              <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-              <p className="invisible relative px-1 py-0.5 text-[13px] leading-[1.45]">Tareas</p>
-            </div>
+            <div className="flex items-center gap-2 p-1"><span className="relative w-14"><span className="anim-skeleton absolute inset-0 rounded-[5px]" /><span className="invisible relative text-[13px] font-medium">Tareas</span></span><span className="relative w-8"><span className="anim-skeleton absolute inset-0 rounded-[4px]" /><span className="invisible relative text-[13px]">1/3</span></span></div>
             {[0, 1, 2].map((row) => (
-              <div key={row} className="relative">
-                <div className="anim-skeleton absolute inset-0 rounded-[6px]" />
-                <p className="invisible relative px-2 py-2 text-[14px] leading-[1.45]">tarea en curso…</p>
+              <div key={row} className="flex min-h-11 items-center gap-2.5 rounded-[14px] bg-surface px-2.5 shadow-card">
+                <span className="relative size-6 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-full" />
+                </span>
+                <span className={`relative min-w-0 flex-1 ${row === 1 ? "max-w-[130px]" : "max-w-[165px]"}`}>
+                  <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+                  <span className="invisible relative block truncate text-[13.5px] leading-snug">tarea en curso…</span>
+                </span>
+                <span className="relative ml-auto w-12 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                  <span className="invisible relative text-[12px] leading-snug">Hecha</span>
+                </span>
               </div>
             ))}
           </div>

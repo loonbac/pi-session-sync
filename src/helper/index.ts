@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { resolveSyncConfig, type SyncConfig } from "../shared/config.js";
 import { createSessionRegistry, type SessionRegistry } from "../sync/registry.js";
-import { createSyncServer } from "../sync/server.js";
+import { createSyncServer, resumePersistentHomeSessions } from "../sync/server.js";
 import { createWorkspaceStore } from "../sync/workspaces.js";
 import { createSessionManager } from "../sync/session-manager.js";
 import { createCloudflareAccessVerifier } from "../sync/cloudflare-access.js";
@@ -10,6 +10,7 @@ import { createWebPushService, type WebPushService } from "../sync/web-push.js";
 import { createQuotaTracker } from "../sync/quota-tracker.js";
 import { createPluginUpdater, type PluginUpdater } from "../sync/plugin-updater.js";
 import { createPendingMessageStore } from "../sync/pending-messages.js";
+import { createClientErrorLog, formatClientErrorLogLine } from "../sync/client-errors.js";
 import { createEngramReader, type EngramReader } from "../sync/engram.js";
 import { defaultSubagentTasksDirectory, listSubagents, liveSubagentCount } from "../sync/subagents.js";
 import type { SubagentSummary } from "../shared/types.js";
@@ -119,6 +120,10 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
       const pendingMessages = createPendingMessageStore({
         file: join(config.stateDir, "pending-messages.json")
       });
+      const clientErrorLog = createClientErrorLog({
+        file: join(config.stateDir, "client-errors.jsonl"),
+        onRecord: (record) => console.warn(formatClientErrorLogLine(record))
+      });
       const server: Server = createSyncServer({
         registry,
         token: config.deviceToken,
@@ -129,6 +134,7 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
         pluginUpdater,
         engramReader,
         pendingMessages,
+        clientErrorLog,
         homeAgentFile: join(config.stateDir, "home-agent.json"),
         // S2-S3: los hijos Pi que este daemon lanza y los workspaces que la
         // PWA gestiona. El entorno del proceso lleva PI_SYNC_HOST/PORT/TOKEN,
@@ -148,6 +154,15 @@ export function createSyncDaemon(options: SyncDaemonOptions = {}) {
       const address = server.address() as AddressInfo;
       const base = `http://${address.address}:${address.port}`;
       pluginUpdater.startBackgroundCheck();
+      void resumePersistentHomeSessions(sessionManager, join(config.stateDir, "home-agent.json"))
+        .then((resumed) => {
+          if (resumed.length > 0) {
+            console.warn(`[home-agent] auto-resumed persistent sessions: ${resumed.join(", ")}`);
+          }
+        })
+        .catch((error: unknown) => {
+          console.warn("[home-agent] auto-resume failed:", error instanceof Error ? error.message : error);
+        });
       let closed = false;
       return {
         base,

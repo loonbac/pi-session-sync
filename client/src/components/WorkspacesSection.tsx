@@ -336,16 +336,32 @@ export default function WorkspacesSection({
     return (
       <section aria-label="Workspaces" className="roam-section mt-3 px-2.5 pb-2">
         <h2 className="roam-section-title">Workspaces</h2>
-        <div role="status" aria-label="Cargando workspaces" className="flex flex-col gap-1.5 pt-1">
+        <div role="status" aria-label="Cargando workspaces" className="flex flex-col gap-1 pt-1">
           {[0, 1, 2].map((row) => (
-            <div key={row} className="relative overflow-hidden rounded-[10px] border border-line bg-surface" aria-hidden="true">
-              <div className="anim-skeleton absolute inset-0" />
-              <div className="relative flex items-center gap-1 px-2.5 py-1.5">
-                <span className="invisible size-6 shrink-0" />
-                <span className="invisible size-7 shrink-0" />
-                <p className="invisible min-w-0 flex-1 truncate text-[14px] font-medium leading-snug">workspace</p>
-                <span className="invisible size-11 shrink-0" />
-                <span className="invisible size-11 shrink-0" />
+            <div key={row} className="rounded-[10px] border border-line bg-surface" aria-hidden="true">
+              <div className="flex items-center gap-1 pr-1">
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative h-3.5 w-2.5">
+                    <span className="anim-skeleton absolute inset-0 rounded-[2px]" />
+                  </span>
+                </span>
+                <span className="relative size-5 shrink-0">
+                  <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                </span>
+                <div className={`relative mx-1.5 min-w-0 flex-1 ${row === 1 ? "max-w-[96px]" : "max-w-[125px]"}`}>
+                  <span className="anim-skeleton absolute inset-0 rounded-[5px]" />
+                  <p className="invisible relative truncate text-[14px] font-medium leading-snug">workspace</p>
+                </div>
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative size-5">
+                    <span className="anim-skeleton absolute inset-0 rounded-control" />
+                  </span>
+                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center">
+                  <span className="relative size-5">
+                    <span className="anim-skeleton absolute inset-0 rounded-control" />
+                  </span>
+                </span>
               </div>
             </div>
           ))}
@@ -517,15 +533,21 @@ export default function WorkspacesSection({
                   {resumeLoading && (
                     <div role="status" aria-label="Cargando sesiones previas" className="anim-panel-enter flex flex-col gap-1 py-1">
                       {[0, 1].map((row) => (
-                        <div key={row} className="relative overflow-hidden rounded-[8px]" aria-hidden="true">
-                          <div className="anim-skeleton absolute inset-0" />
-                          <div className="relative flex flex-col gap-0.5 px-2.5 py-1.5">
-                            <div className="flex w-full items-baseline gap-2">
-                              <p className="invisible min-w-0 flex-1 truncate text-[13px] font-medium leading-snug">sesión previa</p>
-                              <p className="invisible shrink-0 text-[11px] leading-snug">30 dic</p>
-                            </div>
-                            <p className="invisible line-clamp-2 text-[12px] leading-[1.4]">Extracto invisible del último mensaje de la sesión anterior para reservar su alto real</p>
+                        <div key={row} className="flex min-h-11 flex-col justify-center gap-1 rounded-control px-2 py-1.5" aria-hidden="true">
+                          <div className="flex w-full items-baseline gap-2">
+                            <span className={`relative min-w-0 flex-1 ${row === 0 ? "max-w-[140px]" : "max-w-[115px]"}`}>
+                              <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                              <span className="invisible relative block truncate text-[13px] font-medium leading-snug">sesión previa</span>
+                            </span>
+                            <span className="relative ml-auto shrink-0">
+                              <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                              <span className="invisible relative text-[11px] leading-snug">30 dic</span>
+                            </span>
                           </div>
+                          <span className="relative w-4/5">
+                            <span className="anim-skeleton absolute inset-0 rounded-[4px]" />
+                            <span className="invisible relative block truncate text-[12px] leading-[1.4]">Extracto de la sesión previa</span>
+                          </span>
                         </div>
                       ))}
                     </div>

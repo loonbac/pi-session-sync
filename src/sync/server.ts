@@ -24,6 +24,12 @@ import { createSessionInbox, InboxDispatchError } from "./inbox.js";
 import { EngramUnavailableError, type EngramReader } from "./engram.js";
 import { listFolders, isGitDirectory, FolderListError } from "./folders.js";
 import type { WorkspaceRecord, WorkspaceStore } from "./workspaces.js";
+import { inspectWorkspaceGit, WorkspaceGitError } from "./workspace-git.js";
+import {
+  listWorkspaceFiles,
+  readWorkspaceTextFile,
+  WorkspaceFileError
+} from "./workspace-files.js";
 import { SessionManagerError, type SessionManager } from "./session-manager.js";
 import { createSessionNotifier } from "./notify-diff.js";
 import { validatePushSubscription, type WebPushService } from "./web-push.js";
@@ -32,6 +38,12 @@ import type { QuotaTracker } from "./quota-tracker.js";
 import type { PluginUpdater } from "./plugin-updater.js";
 import type { PendingMessageStore } from "./pending-messages.js";
 import { createTokenUsageAggregator, type TokenUsageAggregator } from "./token-usage.js";
+import {
+  createClientErrorLog,
+  formatClientErrorLogLine,
+  parseClientErrorKind,
+  type ClientErrorLog
+} from "./client-errors.js";
 
 const IDLE_PLUGIN_UPDATE_STATE: PluginUpdateState = {
   kind: "idle",
@@ -53,13 +65,20 @@ const IDLE_QUOTA_SNAPSHOT: QuotaSnapshot = {
  * id persists across daemon restarts (state file) so the same free-form
  * conversation resumes, and it never appears as a workspace session.
  */
+export type HomeSessionMode = "persistent" | "close-on-switch";
+
 interface HomeAgentState {
   latest: string | null;
   sessionIds: string[];
+  modes: Record<string, HomeSessionMode>;
+}
+
+export function homeSessionMode(state: HomeAgentState, sessionId: string): HomeSessionMode {
+  return state.modes[sessionId] ?? "persistent";
 }
 
 function readHomeAgentState(file: string | undefined): HomeAgentState {
-  const empty: HomeAgentState = { latest: null, sessionIds: [] };
+  const empty: HomeAgentState = { latest: null, sessionIds: [], modes: {} };
   if (!file) return empty;
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
@@ -71,7 +90,13 @@ function readHomeAgentState(file: string | undefined): HomeAgentState {
       typeof parsed.sessionId === "string" && parsed.sessionId.length > 0
         ? parsed.sessionId
         : (ids[0] ?? null);
-    return { latest, sessionIds: latest && !ids.includes(latest) ? [latest, ...ids] : ids };
+    const modes: Record<string, HomeSessionMode> = {};
+    if (isRecord(parsed.modes)) {
+      for (const [id, mode] of Object.entries(parsed.modes)) {
+        if (mode === "persistent" || mode === "close-on-switch") modes[id] = mode;
+      }
+    }
+    return { latest, sessionIds: latest && !ids.includes(latest) ? [latest, ...ids] : ids, modes };
   } catch {
     // Missing or corrupt state reads as "never started".
     return empty;
@@ -82,11 +107,43 @@ function writeHomeAgentState(file: string | undefined, state: HomeAgentState): v
   if (!file) return;
   try {
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ sessionId: state.latest, sessionIds: state.sessionIds }), "utf8");
+    writeFileSync(
+      tmp,
+      JSON.stringify({ sessionId: state.latest, sessionIds: state.sessionIds, modes: state.modes }),
+      "utf8"
+    );
     renameSync(tmp, file);
   } catch {
     // Persistence is best-effort: the spawn already succeeded.
   }
+}
+
+/**
+ * Auto-resumes persistent home conversations after a daemon restart (the
+ * deploy restart used to kill the free-agent session with no way back but
+ * manual resume). close-on-switch conversations stay dead until opened.
+ * Bounded to the most recent `max` persistent ids, spawned sequentially.
+ */
+export async function resumePersistentHomeSessions(
+  manager: SessionManager,
+  homeAgentFile: string | undefined,
+  max = 3
+): Promise<string[]> {
+  const state = readHomeAgentState(homeAgentFile);
+  const live = new Set(manager.list().map((session) => session.sessionId));
+  const targets = state.sessionIds
+    .filter((id) => !live.has(id) && homeSessionMode(state, id) === "persistent")
+    .slice(0, Math.max(1, max));
+  const resumed: string[] = [];
+  for (const sessionId of targets) {
+    try {
+      const result = await manager.start({ workspaceId: "home", path: homedir(), resumeSessionId: sessionId });
+      resumed.push(result.sessionId);
+    } catch {
+      // One failed resume must not block the others or daemon startup.
+    }
+  }
+  return resumed;
 }
 
 export interface SyncServerOptions {
@@ -133,6 +190,8 @@ export interface SyncServerOptions {
   engramReader?: EngramReader;
   /** Optional durable per-session pending queue for offline `/send` (`queueIfOffline: true`). */
   pendingMessages?: PendingMessageStore;
+  /** Optional client error log store for `POST /client-errors` and `GET /client-errors`. */
+  clientErrorLog?: ClientErrorLog;
   /** Hostname label reported by this hub (`daemonHost` in `/sessions`). Defaults to `resolveSyncConfig().hostLabel`. */
   daemonHost?: string;
   /** Auto-answer agent-declared reversible ask_user_* approvals (default true). */
@@ -770,6 +829,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
   const pluginClients = new Set<http.ServerResponse>();
   const pluginUpdater = options.pluginUpdater;
   const pendingMessages = options.pendingMessages;
+  const clientErrorLog =
+    options.clientErrorLog ??
+    createClientErrorLog({
+      ...(inTestRunner ? {} : { onRecord: (record) => console.warn(formatClientErrorLogLine(record)) })
+    });
   const drainingSessions = new Set<string>();
   const drainPendingMessages = async (sessionId: string): Promise<void> => {
     if (!pendingMessages || drainingSessions.has(sessionId)) return;
@@ -819,19 +883,30 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     client.destroy();
   };
 
+  // Node's res.write() returns false whenever a chunk exceeds the 16KB
+  // highWaterMark, even for perfectly healthy clients. Treating that as a
+  // disconnect destroyed every SSE stream on the first large /sessions
+  // broadcast (~536KB with PC sessions). Only drop a client whose buffered
+  // bytes prove it is actually stalled; otherwise let Node buffer/drain.
+  const writeSseFrame = (client: http.ServerResponse, frame: string): void => {
+    try {
+      if (client.writableLength > 1_048_576) {
+        dropEventClient(client);
+        return;
+      }
+      client.write(frame);
+    } catch {
+      dropEventClient(client);
+    }
+  };
+
   const quotaBody = (): string => JSON.stringify(quotaTracker ? quotaTracker.getSnapshot() : IDLE_QUOTA_SNAPSHOT);
 
   const broadcastQuota = (snapshot: QuotaSnapshot): void => {
     if (quotaClients.size === 0) return;
     const frame = `event: quota\ndata: ${JSON.stringify(snapshot)}\n\n`;
     for (const client of quotaClients) {
-      try {
-        if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          dropEventClient(client);
-        }
-      } catch {
-        dropEventClient(client);
-      }
+      writeSseFrame(client, frame);
     }
   };
 
@@ -844,13 +919,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     if (pluginClients.size === 0) return;
     const frame = `event: plugins\ndata: ${JSON.stringify(state)}\n\n`;
     for (const client of pluginClients) {
-      try {
-        if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          dropEventClient(client);
-        }
-      } catch {
-        dropEventClient(client);
-      }
+      writeSseFrame(client, frame);
     }
   };
 
@@ -930,16 +999,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
     lastBroadcastBody = body;
     const frame = `event: sessions\ndata: ${body}\n\n`;
     for (const client of eventClients) {
-      try {
-        // A stalled phone must not grow Node's writable buffer without bound:
-        // if the kernel cannot take the frame (or the queue is already large),
-        // drop the client; it reconnects and gets a fresh snapshot.
-        if (client.writableLength > 1_048_576 || !client.write(frame)) {
-          dropEventClient(client);
-        }
-      } catch {
-        dropEventClient(client);
-      }
+      writeSseFrame(client, frame);
     }
   };
 
@@ -969,13 +1029,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       if (now - lastPingAt >= 10_000) {
         lastPingAt = now;
         for (const client of eventClients) {
-          try {
-            if (!client.write(": ping\n\n")) {
-              dropEventClient(client);
-            }
-          } catch {
-            dropEventClient(client);
-          }
+          writeSseFrame(client, ": ping\n\n");
         }
       }
     }, 1000);
@@ -1131,6 +1185,56 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "token_usage_failed" }));
         }
       );
+      return;
+    }
+
+    if (path === "/client-errors") {
+      if (req.method === "GET") {
+        const url = new URL(req.url ?? "/client-errors", "http://127.0.0.1");
+        const limitRaw = url.searchParams.get("limit");
+        const limit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined;
+        const sessionId = url.searchParams.get("sessionId") ?? undefined;
+        const kindParam = url.searchParams.get("kind");
+        const kind = kindParam ? parseClientErrorKind(kindParam) : null;
+        if (kindParam && !kind) {
+          sendJson(req, res, 400, JSON.stringify({ error: "invalid_kind" }), { "cache-control": "no-store" });
+          return;
+        }
+        const errors = clientErrorLog.list({
+          ...(limit && Number.isFinite(limit) ? { limit } : {}),
+          ...(sessionId ? { sessionId } : {}),
+          ...(kind ? { kind } : {})
+        });
+        sendJson(req, res, 200, JSON.stringify({ errors }), { "cache-control": "no-store" });
+        return;
+      }
+      if (req.method === "POST") {
+        readBody(req, 16_384).then(
+          (text) => {
+            let value: unknown;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            const userAgent = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined;
+            const recorded = clientErrorLog.record(value, userAgent);
+            if (!recorded) {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            sendJson(req, res, 201, JSON.stringify({ id: recorded.id, receivedAt: recorded.receivedAt }), {
+              "cache-control": "no-store"
+            });
+          },
+          () => {
+            res.writeHead(400).end("Bad Request");
+          }
+        );
+        return;
+      }
+      res.writeHead(405).end("Method Not Allowed");
       return;
     }
 
@@ -1548,6 +1652,90 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
         return;
       }
       const rest = path.slice("/workspaces/".length);
+      if (req.method === "GET" && rest.endsWith("/git")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/git".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        inspectWorkspaceGit(workspace).then(
+          (snapshot) => {
+            sendJson(req, res, 200, JSON.stringify(snapshot), { "cache-control": "no-cache" });
+          },
+          (error: unknown) => {
+            if (error instanceof WorkspaceGitError && error.code === "not_git_repo") {
+              res.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_git_repo" }));
+              return;
+            }
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "git_failed" }));
+          }
+        );
+        return;
+      }
+      if (req.method === "GET" && rest.endsWith("/files")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/files".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        const prefixParam = new URL(req.url ?? "", "http://127.0.0.1").searchParams.get("prefix");
+        listWorkspaceFiles(workspace.path, prefixParam ?? undefined).then(
+          (files) => {
+            sendJson(req, res, 200, JSON.stringify({ files }), { "cache-control": "no-cache" });
+          },
+          (error: unknown) => {
+            if (error instanceof WorkspaceFileError) {
+              const status = error.code === "invalid_path" ? 400 : 404;
+              res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+              return;
+            }
+            res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "io_error" }));
+          }
+        );
+        return;
+      }
+      if (req.method === "GET" && rest.endsWith("/file")) {
+        let id: string;
+        try {
+          id = decodeURIComponent(rest.slice(0, -"/file".length));
+        } catch {
+          res.writeHead(400).end("Bad Request");
+          return;
+        }
+        const workspace = store.get(id);
+        if (!workspace) {
+          res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+          return;
+        }
+        const requested = new URL(req.url ?? "", "http://127.0.0.1").searchParams.get("path") ?? "";
+        try {
+          const file = readWorkspaceTextFile(workspace.path, requested);
+          sendJson(req, res, 200, JSON.stringify(file), { "cache-control": "no-cache" });
+        } catch (error) {
+          if (error instanceof WorkspaceFileError) {
+            const status =
+              error.code === "invalid_path" ? 400 : error.code === "not_found" || error.code === "not_file" ? 404 : error.code === "too_large" ? 413 : 422;
+            res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: error.code }));
+            return;
+          }
+          res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "io_error" }));
+        }
+        return;
+      }
       if (req.method === "GET" && rest.endsWith("/sessions")) {
         let id: string;
         try {
@@ -1743,7 +1931,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       return;
     }
 
-    if (path === "/home-agent" || path === "/home-agent/start") {
+    if (path === "/home-agent" || path === "/home-agent/start" || path === "/home-agent/mode") {
       const manager = options.sessionManager;
       if (!manager) {
         res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_configured" }));
@@ -1752,6 +1940,21 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       const homeState = readHomeAgentState(options.homeAgentFile);
       const isHomeLive = (id: string): boolean => manager.list().some((session) => session.sessionId === id);
       if (path === "/home-agent") {
+        // Offline conversations must still appear as recent conversations in
+        // Inicio: enrich each persisted id with its transcript name/date so
+        // the PWA can list (and resume) sessions that are not live.
+        const homeSessionsDir = effectiveSessionsDir ?? join(homedir(), ".pi", "agent", "sessions");
+        let metaById = new Map<string, { name: string; updatedAt: number }>();
+        try {
+          metaById = new Map(
+            listWorkspaceSessions(homeSessionsDir, homedir()).map((item) => [
+              item.sessionId,
+              { name: item.name, updatedAt: item.updatedAt }
+            ])
+          );
+        } catch {
+          metaById = new Map();
+        }
         sendJson(
           req,
           res,
@@ -1759,8 +1962,58 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           JSON.stringify({
             sessionId: homeState.latest,
             live: homeState.latest !== null && isHomeLive(homeState.latest),
-            conversations: homeState.sessionIds.map((sessionId) => ({ sessionId, live: isHomeLive(sessionId) }))
+            conversations: homeState.sessionIds.map((sessionId) => {
+              const meta = metaById.get(sessionId);
+              return {
+                sessionId,
+                live: isHomeLive(sessionId),
+                name: meta?.name ?? "Conversación anterior",
+                updatedAt: meta?.updatedAt ?? 0,
+                mode: homeSessionMode(homeState, sessionId)
+              };
+            })
           })
+        );
+        return;
+      }
+      if (path === "/home-agent/mode") {
+        if (req.method !== "POST") {
+          res.writeHead(405).end("Method Not Allowed");
+          return;
+        }
+        readBody(req).then(
+          (text) => {
+            let value: unknown = {};
+            try {
+              value = text.trim() ? JSON.parse(text) : {};
+            } catch {
+              res.writeHead(400).end("Bad Request");
+              return;
+            }
+            const modeSessionId =
+              isRecord(value) && typeof value.sessionId === "string" ? value.sessionId : null;
+            const mode =
+              isRecord(value) && (value.mode === "persistent" || value.mode === "close-on-switch")
+                ? value.mode
+                : null;
+            if (!modeSessionId || !mode) {
+              res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "invalid_mode" }));
+              return;
+            }
+            if (!homeState.sessionIds.includes(modeSessionId)) {
+              res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+              return;
+            }
+            writeHomeAgentState(options.homeAgentFile, {
+              latest: homeState.latest,
+              sessionIds: homeState.sessionIds,
+              modes: { ...homeState.modes, [modeSessionId]: mode }
+            });
+            sendJson(req, res, 200, JSON.stringify({ sessionId: modeSessionId, mode }));
+          },
+          () => {
+            res.writeHead(400).end("Bad Request");
+          }
         );
         return;
       }
@@ -1787,7 +2040,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           const targetId = fresh ? null : (requestedId ?? homeState.latest);
           if (targetId && isHomeLive(targetId)) {
             if (homeState.latest !== targetId) {
-              writeHomeAgentState(options.homeAgentFile, { latest: targetId, sessionIds: homeState.sessionIds });
+              writeHomeAgentState(options.homeAgentFile, {
+                latest: targetId,
+                sessionIds: homeState.sessionIds,
+                modes: homeState.modes
+              });
               refreshHomeAgentIds();
             }
             sendJson(
@@ -1822,7 +2079,11 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
                   sessionIds: [
                     result.sessionId,
                     ...homeState.sessionIds.filter((id) => id !== result.sessionId)
-                  ].slice(0, 50)
+                  ].slice(0, 50),
+                  modes: {
+                    ...homeState.modes,
+                    [result.sessionId]: homeState.modes[result.sessionId] ?? "persistent"
+                  }
                 });
                 refreshHomeAgentIds();
                 sendJson(req, res, 200, JSON.stringify(result));
@@ -1893,7 +2154,7 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
           command: "read-thread",
           ...(sinceParam !== undefined ? { since: sinceParam } : {})
         };
-        void sessionInbox.dispatch(sessionId, frame, 5_000).then(
+        void sessionInbox.dispatch(sessionId, frame, 20_000).then(
           (response) => {
             if (res.writableEnded || res.destroyed) return;
             const thread = response.thread;
@@ -2542,8 +2803,8 @@ export function createSyncServer(options: SyncServerOptions): http.Server {
       path === "/folders" ||
       path === "/workspaces" ||
       path.startsWith("/workspaces/") ||
-      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path.startsWith("/engram/"))) ||
-      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start"));
+      (req.method === "GET" && (path === "/sessions" || path === "/thread" || path === "/files" || path === "/subagents" || path === "/quota" || path === "/plugins/status" || path === "/autoanswers" || path === "/home-agent" || path === "/client-errors" || path.startsWith("/engram/"))) ||
+      (req.method === "POST" && (path === "/publish" || path === "/retire" || path === "/inbox/ack" || path === "/send" || path === "/abort" || path === "/model" || path === "/thinking" || path === "/compact" || path === "/reload" || path === "/image" || path === "/answer" || path === "/sessions/start" || path === "/sessions/stop" || path === "/quota/refresh" || path === "/plugins/check" || path === "/plugins/update" || path === "/home-agent/start" || path === "/home-agent/mode" || path === "/client-errors"));
 
     if (isApiRoute) {
       const presented = req.headers.authorization?.startsWith("Bearer ")

@@ -69,6 +69,20 @@ export interface StubAnswer {
 }
 
 /**
+ * Congela animaciones/transiciones de entrada para que ninguna captura o
+ * medición del probe pueda tomarse a mitad de vuelo (el error recurrente:
+ * screenshots con blur/opacity de anim-* porque el presupuesto virtual
+ * expiraba antes de que la animación terminara en el reloj del compositor).
+ * Todo probe visual nuevo debe inyectar esto vía `settledInject`.
+ */
+export const SETTLED_PROBE_STYLE =
+  "<style>*,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}</style>";
+
+export function settledInject(script: string): string {
+  return `${SETTLED_PROBE_STYLE}${script}`;
+}
+
+/**
  * Sirve el shell desplegado. `respond` decide las rutas de API: devolver
  * `null` significa «esto no es API, serví el archivo de pwa/».
  * `inject` mete un script al final del index.html, que es cómo las pruebas
@@ -116,7 +130,7 @@ export async function serveShell(
  * spawnSync bloquearía el event loop y Chromium se quedaría esperando una
  * respuesta que Node ya no puede dar. Ese cuelgue no es un fallo del producto.
  */
-export async function openApp(options: { base: string; query?: string; timeoutMs?: number }): Promise<string> {
+export async function openApp(options: { base: string; query?: string; timeoutMs?: number; windowSize?: { width: number; height: number }; virtualTimeBudgetMs?: number }): Promise<string> {
   if (!probeBrowser) {
     throw new Error(
       "el probe no encontró un navegador compatible en PATH (helium, chromium, chromium-browser o google-chrome)"
@@ -136,7 +150,8 @@ export async function openApp(options: { base: string; query?: string; timeoutMs
         "--password-store=basic",
         "--use-mock-keychain",
         `--user-data-dir=${profile}`,
-        "--virtual-time-budget=6000",
+        `--virtual-time-budget=${options.virtualTimeBudgetMs ?? 6000}`,
+        ...(options.windowSize ? [`--window-size=${options.windowSize.width},${options.windowSize.height}`] : []),
         "--dump-dom",
         `${options.base}/${options.query ?? ""}`
       ],

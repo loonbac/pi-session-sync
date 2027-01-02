@@ -29,7 +29,11 @@ export function withViewTransition(update: () => void, origin?: ViewTransitionOr
   if (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    (window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      // Narrow (phone) layouts skip the snapshot/transition entirely:
+      // capturing a heavy chat DOM in startViewTransition can OOM-kill
+      // WebKit's WebContent process, which restarts the installed PWA.
+      window.matchMedia("(max-width: 47.99rem)").matches)
   ) {
     update();
     return;

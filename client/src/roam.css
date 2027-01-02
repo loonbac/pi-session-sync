@@ -955,6 +955,15 @@ body {
   padding: 8px 12px;
   border-right: 1px solid var(--grid-line);
   vertical-align: middle;
+  /* El contenedor del chat hereda overflow-wrap:anywhere: en celdas rompia
+     palabras a mitad ("Proyec-to", "Hyper-emia"). Restaurar corte normal
+     (espacios y guiones) para que la primera columna no se parta. */
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.md-table th {
+  white-space: nowrap;
 }
 
 .md-table th:last-child,

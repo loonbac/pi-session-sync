@@ -55,5 +55,7 @@ describe("renderMarkdown GFM tables", () => {
     assert.match(css, /\.md-table-wrap\s*\{/);
     assert.match(css, /--grid-line/);
     assert.match(css, /tabular-nums/);
+    assert.match(css, /\.md-table th,\s*\.md-table td \{[^}]*overflow-wrap:\s*normal/, "las celdas no heredan overflow-wrap:anywhere del chat (no partir palabras)");
+    assert.match(css, /\.md-table th \{[^}]*white-space:\s*nowrap/, "el encabezado no se parte a mitad de palabra");
   });
 });

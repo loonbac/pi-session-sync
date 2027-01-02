@@ -97,6 +97,28 @@
   }
 }
 
+@keyframes backdrop-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes surface-exit {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+    filter: blur(2px);
+  }
+}
+
 @keyframes msg-enter {
   0% {
     opacity: 0;
@@ -117,6 +139,44 @@
     opacity: 1;
     transform: translateX(0);
   }
+}
+
+@keyframes drawer-slide-in {
+  0% {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes drawer-slide-out {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+}
+
+.anim-drawer-in {
+  animation: drawer-slide-in 220ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+
+.anim-drawer-out {
+  animation: drawer-slide-out 180ms cubic-bezier(0.55, 0, 1, 0.45) both;
+}
+
+.anim-backdrop-out {
+  animation: backdrop-fade-out 180ms ease-in both;
+}
+
+.anim-panel-out {
+  animation: surface-exit 180ms cubic-bezier(0.55, 0, 1, 0.45) both;
 }
 
 @keyframes session-enter {
