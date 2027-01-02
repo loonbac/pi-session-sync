@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { authHeaders } from "./lib/auth-headers";
+import { sendButtonStyle } from "./lib/send-button";
 import { useKeyboardHeight } from "./lib/use-keyboard-height";
 import { useScrollLock } from "./lib/use-scroll-lock";
 import { renderMarkdown } from "./lib/markdown";
@@ -2490,10 +2491,7 @@ export default function ChatView({
                 onMouseDown={() => { if (isReachable) triggerPreLift(); }}
                 onClick={() => { if (isReachable) void send(); }}
                 className="btn-spring col-start-5 row-start-2 flex size-11 sm:size-7 shrink-0 items-center justify-center justify-self-center rounded-[8px]"
-                style={{
-                  background: canSend ? "var(--ink)" : "var(--line-strong)",
-                  color: canSend ? "var(--surface)" : "var(--ink-2)"
-                }}
+                style={sendButtonStyle(canSend)}
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
               </button>
